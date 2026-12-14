@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
     createResolver,
+    validateDestination,
     validateRouteGeometry,
     type RouteFrame,
     type RouteGeometry,
@@ -33,6 +34,7 @@ import {
 } from "./timelineLanes";
 import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
 import { assertNoTimelineCommitViolationsInTransaction } from "./timelineChanges";
+import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitionsInTransaction";
 
 /**
  * **Keeping turning shapes true after an edit** (#355, bean council D1 and D5). When the move
@@ -58,14 +60,20 @@ import { assertNoTimelineCommitViolationsInTransaction } from "./timelineChanges
  * layout changed, the turn back to zero, the member gone off its slot) the lane, route and link
  * removed, so it walks straight. Ungrouping keeps the turn (owner taste call 4): a lane next to an
  * ungrouped mark of the shape loses only its link, and plays on as it did. A link whose route a
- * path tool has since redrawn (no frame) is only dropped.
+ * path tool has since redrawn (no frame) is only dropped. A stop between two of a shape's rides
+ * (a cut's, a page split's) that a change to the marks left off the turn's walk moves onto it;
+ * one the edit set there by hand is the member's own, and it walks straight (`riderRun`).
+ *
+ * **The report** lists every rider's link the edit ended: those this pass ended, and those the
+ * edit's own writes took away and the pass didn't lay again (`readTurnLinksBefore` snapshots them
+ * before the edit runs).
  *
  * **A mark inserted between two** of a shape's marks keeps the turn its own edit drew (none for a
  * nudge on a held page), and the later mark keeps the rest of the turn between them
  * (`shareOfTurn`), before the pairs are read.
  */
 
-/** Why the upkeep ended a rider's link */
+/** Why a rider's link ended */
 export type EndedTurnReason =
     /** Its lane stays and plays on as it did: ungrouped (taste call 4), or a path replaced the turn */
     | "unlinked"
@@ -74,7 +82,7 @@ export type EndedTurnReason =
     /** Its turn can't be stored (E-R1): its lane, route and link went, and the member walks straight */
     | "invalid";
 
-/** A rider's link the upkeep ended */
+/** A rider's link an edit ended, by its own writes or in the upkeep after them */
 export interface EndedTurnLink {
     readonly shapeKey: number;
     /** Who walked the link's lane, or null when its lane was already gone */
@@ -95,7 +103,11 @@ export interface ShapeTurnReport {
     readonly removed: number;
     /** Links it ended while keeping the lane (ungrouped) or because a path replaced the frame */
     readonly unlinked: number;
-    /** Every link it ended, with whose it was and why */
+    /**
+     * Every link the edit ended, with whose it was and why: those the pass ended, and those the
+     * edit's own writes took away (a rider's row cleared or rebuilt, its marcher or page deleted)
+     * that the pass didn't lay again
+     */
     readonly ended: readonly EndedTurnLink[];
 }
 
@@ -112,10 +124,19 @@ export function onShapeTurnReport(
     return () => reportListeners.delete(listener);
 }
 
-/** Hands `report` to the listeners: `transactionWithHistory` calls it after the commit */
+/**
+ * Hands `report` to the listeners: `transactionWithHistory` calls it after the commit. A listener
+ * that throws is logged and the others still hear it, as with `emitTimelineChange`.
+ */
 export function notifyShapeTurnReport(report: ShapeTurnReport | null): void {
     if (!report || (report.written === 0 && report.ended.length === 0)) return;
-    for (const listener of reportListeners) listener(report);
+    for (const listener of Array.from(reportListeners)) {
+        try {
+            listener(report);
+        } catch (error) {
+            console.error("A shape turn report listener failed", error);
+        }
+    }
 }
 
 /** The link's `data` (spec J.1 `recipe`) */
@@ -200,6 +221,44 @@ async function marchersWithChangedMoves(tx: DbTransaction): Promise<number[]> {
             ),
         )
         .filter((id) => Number.isInteger(id));
+}
+
+/**
+ * The moves whose end spot the edit wrote, by slot (`slotKey`), from the change log: a spot moved,
+ * or a new one that isn't where a spot the edit took away stood (a rebuilt row keeps its stops).
+ * A stop off the turn's walk that the edit wrote is the member's own.
+ */
+async function stopsWrittenIn(tx: DbTransaction): Promise<Set<string>> {
+    const rows = (await tx.all(sql`
+        SELECT "before" AS b, "after" AS a FROM timeline_change_log
+         WHERE tbl = 'slot_destinations'
+    `)) as unknown[];
+    interface Spot {
+        transition: number;
+        slot: number;
+        x: number;
+        y: number;
+    }
+    const images = rows.map((row) => {
+        const [b, a] = Array.isArray(row)
+            ? row
+            : [(row as { b: unknown }).b, (row as { a: unknown }).a];
+        const parse = (v: unknown) =>
+            typeof v === "string" ? (JSON.parse(v) as Spot) : null;
+        return { before: parse(b), after: parse(a) };
+    });
+    const gone = images.flatMap(({ before, after }) =>
+        before && !after ? [before] : [],
+    );
+    const written = new Set<string>();
+    for (const { before, after } of images) {
+        if (!after) continue;
+        const moved = before
+            ? before.x !== after.x || before.y !== after.y
+            : !gone.some((g) => g.x === after.x && g.y === after.y);
+        if (moved) written.add(slotKey(after.transition, after.slot));
+    }
+    return written;
 }
 
 /** The shape keys whose marks list any of `marcherIds` */
@@ -366,7 +425,10 @@ async function shareTurnsWithInsertedMarks(
 }
 
 /** Whether link `link`'s lane is on a move between the marks of `pair` */
-const linkIn = (link: BlendLink, pair: TurnPair): boolean =>
+const linkIn = (
+    link: Pick<BlendLink, "shapeKey" | "start" | "end">,
+    pair: TurnPair,
+): boolean =>
     link.shapeKey === pair.key &&
     link.start !== null &&
     link.end !== null &&
@@ -383,6 +445,12 @@ interface TurnPlan {
         /** The rider's link, when it has one to rewrite */
         readonly link: BlendLink | undefined;
     }[];
+    /** Stops between two of a shape's rides carried onto the turn's walk */
+    readonly stops: readonly {
+        readonly transitionId: number;
+        readonly slot: number;
+        readonly point: XY;
+    }[];
     readonly end: readonly {
         readonly link: BlendLink;
         /** `unlinked` ends the link only (ungrouped, taste call 4, or a path tool drew over it) */
@@ -393,9 +461,9 @@ interface TurnPlan {
 
 /**
  * Plans a pass over the shapes `keys` (see the module comment): every turning pair of a shape in
- * `edited`, and of the others only the pairs that already have a rider's link (or are named in
- * `turning`), so an edit to moves keeps a turn true but never starts one. `links` are the shapes'
- * blend links.
+ * `edited`, and of the others only the pairs that already have a rider's link, so an edit to moves
+ * keeps a turn true but never starts one. `links` are the shapes' blend links. The fuzzer's
+ * `turning` adds pairs that had riders before the edit, for those riders only.
  */
 // One plan, read in order
 // eslint-disable-next-line max-lines-per-function
@@ -405,16 +473,16 @@ async function planTurns(
     edited: ReadonlySet<number>,
     marks: ReadonlyMap<number, TurnMark[]>,
     links: readonly BlendLink[],
-    turning: ReadonlySet<string> = new Set(),
+    turning: ReadonlyMap<string, ReadonlySet<number>> = new Map(),
+    written: ReadonlySet<string> = new Set(),
 ): Promise<TurnPlan> {
+    const whole = (pair: TurnPair) =>
+        edited.has(pair.key) || links.some((link) => linkIn(link, pair));
     const pairs = turningPairs(marks).filter(
-        (pair) =>
-            edited.has(pair.key) ||
-            turning.has(pairId(pair)) ||
-            links.some((link) => linkIn(link, pair)),
+        (pair) => whole(pair) || turning.has(pairId(pair)),
     );
     if (pairs.length === 0 && links.length === 0)
-        return { keys, lay: [], end: [] };
+        return { keys, lay: [], stops: [], end: [] };
 
     // Who rides what: the moves as they stand after the edit
     const { snapshot } = await readTimelineTables(tx);
@@ -430,9 +498,11 @@ async function planTurns(
     );
     const marchers = new Set(resolver.marcherIds());
     const want = new Map<string, { key: number; part: RiderPart }>();
-    for (const pair of pairs)
+    for (const pair of pairs) {
+        const only = whole(pair) ? undefined : turning.get(pairId(pair));
         for (const marcherId of sameSlotMembers(pair.a, pair.b)) {
-            if (!marchers.has(marcherId)) continue;
+            if (!marchers.has(marcherId) || (only && !only.has(marcherId)))
+                continue;
             const run = riderRun({
                 marcherId,
                 from: pair.a.beat,
@@ -465,12 +535,15 @@ async function planTurns(
                 linked: (transitionId, slot) =>
                     ours.get(slotKey(transitionId, slot))?.shapeKey ===
                     pair.key,
+                wrote: (transitionId, slot) =>
+                    written.has(slotKey(transitionId, slot)),
             });
             for (const part of run ?? []) {
                 const k = slotKey(part.transitionId, part.slot);
                 if (!want.has(k)) want.set(k, { key: pair.key, part });
             }
         }
+    }
     const walker = new Map(
         snapshot.assignments.map((a) => [
             slotKey(a.transition, a.slot),
@@ -479,16 +552,14 @@ async function planTurns(
     );
     return {
         keys,
-        ...layAndEnd(want, links, ours, marks, walker, (id, beat) =>
-            resolver.positionAt(id, beat),
-        ),
+        ...layAndEnd(want, links, ours, marks, walker),
     };
 }
 
 /**
- * The routes to lay for the rides `want` (by slot), and the links of `links` that no longer ride,
- * with why. A ride whose route wouldn't be valid (E-R1) isn't laid, and its link ends as
- * `invalid`.
+ * The routes to lay for the rides `want` (by slot), the stops they carry, and the links of `links`
+ * that no longer ride, with why. A member whose ride wouldn't be valid (a route E-R1 refuses, a
+ * carried stop off the field) doesn't ride at all, and its links end as `invalid`.
  */
 function layAndEnd(
     want: ReadonlyMap<string, { key: number; part: RiderPart }>,
@@ -496,20 +567,35 @@ function layAndEnd(
     ours: ReadonlyMap<string, BlendLink>,
     marks: ReadonlyMap<number, TurnMark[]>,
     walker: ReadonlyMap<string, number>,
-    positionAt: (marcherId: number, beat: number) => XY,
-): Pick<TurnPlan, "lay" | "end"> {
-    const lay: TurnPlan["lay"][number][] = [];
-    const invalid = new Set<string>();
+): Pick<TurnPlan, "lay" | "stops" | "end"> {
+    const geometryOf = new Map<string, RouteGeometry>();
+    const badRides = new Set<string>();
+    const ride = (key: number, part: RiderPart) => `${key}:${part.marcherId}`;
     for (const [k, { key, part }] of want) {
-        const geometry = riderGeometry(
-            positionAt(part.marcherId, part.start),
-            positionAt(part.marcherId, part.end),
-            part.frame,
-        );
-        if (!validateRouteGeometry(geometry).ok) {
-            invalid.add(k);
-            continue;
-        }
+        const geometry = riderGeometry(part.from, part.to, part.frame);
+        geometryOf.set(k, geometry);
+        if (
+            !validateRouteGeometry(geometry).ok ||
+            (part.stop !== undefined && !validateDestination(part.stop).ok)
+        )
+            badRides.add(ride(key, part));
+    }
+    const invalid = new Set(
+        [...want]
+            .filter(([, { key, part }]) => badRides.has(ride(key, part)))
+            .map(([k]) => k),
+    );
+    const lay: TurnPlan["lay"][number][] = [];
+    const stops: TurnPlan["stops"][number][] = [];
+    for (const [k, { key, part }] of want) {
+        if (invalid.has(k)) continue;
+        if (part.stop)
+            stops.push({
+                transitionId: part.transitionId,
+                slot: part.slot,
+                point: part.stop,
+            });
+        const geometry = geometryOf.get(k)!;
         const link = ours.get(k);
         const mine = link && link.shapeKey === key ? link : undefined;
         if (mine && mine.geometry === JSON.stringify(geometry)) continue;
@@ -534,7 +620,7 @@ function layAndEnd(
             marcherId: k !== null ? (walker.get(k) ?? null) : null,
         });
     }
-    return { lay, end };
+    return { lay, stops, end };
 }
 
 /** Writes plan `plan` */
@@ -544,6 +630,13 @@ async function applyTurns(
 ): Promise<ShapeTurnReport> {
     const L = schema.timeline_lanes;
     const R = schema.timeline_routes;
+    for (const { transitionId, slot, point } of plan.stops)
+        await updateTimelineSlotDestinationInTransaction({
+            tx,
+            transitionId,
+            slotIndex: slot,
+            point,
+        });
     let added = false;
     for (const { key, part, geometry, link } of plan.lay) {
         if (link) {
@@ -608,13 +701,137 @@ async function anyShapeMark(tx: DbConnection | DbTransaction) {
     return row !== undefined;
 }
 
+/** A rider's link as an edit found it: whose, and over which counts */
+export interface TurnLinkBefore {
+    readonly linkId: number;
+    readonly routeId: number;
+    readonly shapeKey: number;
+    readonly marcherId: number | null;
+    readonly start: number | null;
+    readonly end: number | null;
+}
+
+/** Every rider's link, with who walks its lane and over which counts */
+async function turnLinksNow(
+    tx: DbConnection | DbTransaction,
+): Promise<TurnLinkBefore[]> {
+    const L = schema.timeline_lanes;
+    const T = schema.timeline_transitions;
+    const A = schema.timeline_assignments;
+    const rows = await tx
+        .select({
+            linkId: S.id,
+            routeId: S.route_id,
+            shapeKey: sql<number>`json_extract(${S.data}, '$.shapeKey')`,
+            marcherId: sql<
+                number | null
+            >`(SELECT min(${A.marcher_id}) FROM ${A} WHERE ${A.transition_id} = ${L.transition_id} AND ${A.slot_index} = ${L.slot_index})`,
+            start: T.start_beat,
+            end: T.end_beat,
+        })
+        .from(S)
+        .leftJoin(L, eq(L.route_id, S.route_id))
+        .leftJoin(T, eq(T.id, L.transition_id))
+        .where(and(eq(S.kind, "recipe"), isRiderLinkSql(S.data)))
+        .all();
+    return rows.map((r) => ({
+        ...r,
+        shapeKey: Number(r.shapeKey),
+        marcherId: r.marcherId === null ? null : Number(r.marcherId),
+    }));
+}
+
+/**
+ * The riders' links before an edit, for its report (`transactionWithHistory` reads them before
+ * the edit runs), or null in a show with no shape marks
+ */
+export async function readTurnLinksBefore(
+    tx: DbTransaction,
+): Promise<TurnLinkBefore[] | null> {
+    if (!(await anyShapeMark(tx))) return null;
+    return turnLinksNow(tx);
+}
+
+/**
+ * The links of `before` that the edit's own writes took away and the pass didn't lay again for the
+ * same member and counts, and didn't end itself (`endedIds`): `unlinked` when the lane stays,
+ * `removed` when it went
+ */
+async function linksTheEditEnded(
+    tx: DbTransaction,
+    before: readonly TurnLinkBefore[],
+    endedIds: readonly number[],
+): Promise<EndedTurnLink[]> {
+    const now = await turnLinksNow(tx);
+    const kept = new Set(now.map((link) => link.linkId));
+    const endedByPass = new Set(endedIds);
+    const gone = before.filter(
+        (link) =>
+            !kept.has(link.linkId) &&
+            !endedByPass.has(link.linkId) &&
+            !now.some(
+                (n) =>
+                    n.shapeKey === link.shapeKey &&
+                    n.marcherId === link.marcherId &&
+                    (link.start === null ||
+                        link.end === null ||
+                        n.start === null ||
+                        n.end === null ||
+                        (n.start < link.end && n.end > link.start)),
+            ),
+    );
+    if (gone.length === 0) return [];
+    const L = schema.timeline_lanes;
+    const laned = new Set(
+        (
+            await tx
+                .select({ route: L.route_id })
+                .from(L)
+                .where(
+                    inArray(
+                        L.route_id,
+                        gone.map((link) => link.routeId),
+                    ),
+                )
+                .all()
+        ).map((row) => row.route),
+    );
+    return gone.map((link) => ({
+        shapeKey: link.shapeKey,
+        marcherId: link.marcherId,
+        reason: laned.has(link.routeId) ? "unlinked" : "removed",
+    }));
+}
+
 /**
  * Keeps every turning move true after an edit (see the module comment). Returns what it did, or
  * null when no shape needed it.
  */
 export async function keepShapeTurnsTrueInTransaction(
     tx: DbTransaction,
+    /** The riders' links before the edit (`readTurnLinksBefore`), to report those it took away */
+    before: readonly TurnLinkBefore[] | null = null,
 ): Promise<ShapeTurnReport | null> {
+    const pass = await keepTurnsTrue(tx);
+    const report = pass?.report ?? null;
+    if (!before?.length) return report;
+    const ended = await linksTheEditEnded(tx, before, pass?.endedIds ?? []);
+    if (ended.length === 0) return report;
+    return report
+        ? { ...report, ended: [...report.ended, ...ended] }
+        : {
+              shapes: [],
+              written: 0,
+              removed: 0,
+              unlinked: 0,
+              ended,
+          };
+}
+
+/** The pass itself (see `keepShapeTurnsTrueInTransaction`), with the ids of the links it ended */
+async function keepTurnsTrue(
+    tx: DbTransaction,
+): Promise<{ report: ShapeTurnReport; endedIds: number[] } | null> {
     // A show with no shape marks reads nothing more
     if (!(await anyShapeMark(tx))) return null;
     const edited = shapeMarksEditedIn(tx);
@@ -632,15 +849,27 @@ export async function keepShapeTurnsTrueInTransaction(
     await assertNoTimelineCommitViolationsInTransaction(tx);
     const marks = await marksOf(tx, scope);
     await shareTurnsWithInsertedMarks(tx, marks);
-    return applyTurns(tx, await planTurns(tx, scope, edited, marks, links));
+    const plan = await planTurns(
+        tx,
+        scope,
+        edited,
+        marks,
+        links,
+        undefined,
+        await stopsWrittenIn(tx),
+    );
+    return {
+        report: await applyTurns(tx, plan),
+        endedIds: plan.end.map(({ link }) => link.linkId),
+    };
 }
 
 /** The shape marks and turns as they stand, to compare with after an edit (the fuzzer's) */
 export interface ShapeTurnState {
-    /** The turning pairs that have a rider's link */
-    readonly turning: ReadonlySet<string>;
-    /** Each shape's marks, as one comparable string */
-    readonly marks: ReadonlyMap<number, string>;
+    /** The turning pairs that have a rider's link, each with the members whose links they are */
+    readonly turning: ReadonlyMap<string, ReadonlySet<number>>;
+    /** Each shape's marks */
+    readonly marks: ReadonlyMap<number, readonly TurnMark[]>;
 }
 
 /** Every shape with a mark or a rider's link, and their marks and links */
@@ -669,27 +898,27 @@ export async function shapeTurnState(
     db: DbConnection | DbTransaction,
 ): Promise<ShapeTurnState> {
     if (!(await anyShapeMark(db)))
-        return { turning: new Set(), marks: new Map() };
-    const { marks, links } = await everyTurn(db);
-    return {
-        turning: new Set(
-            turningPairs(marks)
-                .filter((pair) => links.some((link) => linkIn(link, pair)))
-                .map(pairId),
-        ),
-        marks: new Map(
-            [...marks].map(([key, list]) => [key, JSON.stringify(list)]),
-        ),
-    };
+        return { turning: new Map(), marks: new Map() };
+    const { marks } = await everyTurn(db);
+    const links = await turnLinksNow(db);
+    const turning = new Map<string, Set<number>>();
+    for (const pair of turningPairs(marks))
+        for (const link of links) {
+            if (!linkIn(link, pair) || link.marcherId === null) continue;
+            const riders = turning.get(pairId(pair));
+            if (riders) riders.add(link.marcherId);
+            else turning.set(pairId(pair), new Set([link.marcherId]));
+        }
+    return { turning, marks };
 }
 
 /**
  * "Turns are true" (the history fuzzer's invariant): what a pass over every shape would change,
  * which is nothing when each turn's riders, routes and links are as its marks and riders' moves
  * say. Given `before`, the state before an edit, the pass also lays every pair of a shape whose
- * marks the edit changed and every pair that was turning before it, so a turn whose riders' links
- * all went is caught; a pair an edit to moves made able to turn still needn't start (D5). Writes
- * nothing.
+ * marks the edit changed (not counting members deleted with their marchers), and lays again each
+ * member that rode a pair before it, so a turn whose riders' links all went is caught. A member an
+ * edit to moves made able to ride still needn't start (D5). Writes nothing.
  */
 export async function shapeTurnsOutOfTrue(
     db: DbConnection | DbTransaction,
@@ -697,14 +926,29 @@ export async function shapeTurnsOutOfTrue(
 ): Promise<{ lay: number; end: number }> {
     if (!(await anyShapeMark(db))) return { lay: 0, end: 0 };
     const { keys, marks, links } = await everyTurn(db);
+    // A member deleted with its marcher isn't an edit to the marks (D5: it starts no turn)
+    const alive = new Set(
+        (
+            await db
+                .select({ id: schema.marchers.id })
+                .from(schema.marchers)
+                .all()
+        ).map((m) => m.id),
+    );
+    const asEdited = (list: readonly TurnMark[] | undefined) =>
+        list &&
+        JSON.stringify(
+            list.map((mark) => ({
+                ...mark,
+                members: mark.members.filter((m) => alive.has(m.marcherId)),
+            })),
+        );
     const edited = new Set(
         before
             ? keys.filter(
                   (key) =>
-                      before.marks.get(key) !==
-                      (marks.has(key)
-                          ? JSON.stringify(marks.get(key))
-                          : undefined),
+                      asEdited(before.marks.get(key)) !==
+                      asEdited(marks.get(key)),
               )
             : [],
     );
@@ -716,7 +960,10 @@ export async function shapeTurnsOutOfTrue(
         links,
         before?.turning,
     );
-    return { lay: plan.lay.length, end: plan.end.length };
+    return {
+        lay: plan.lay.length + plan.stops.length,
+        end: plan.end.length,
+    };
 }
 
 /**

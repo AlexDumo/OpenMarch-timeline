@@ -183,11 +183,13 @@ describe("who rides", () => {
             blocked = false,
             at = onWalk(spans),
             linked,
+            wrote,
         }: {
             followsLeader?: boolean;
-            blocked?: boolean;
+            blocked?: boolean | ((transitionId: number) => boolean);
             at?: (beat: number) => [number, number];
             linked?: () => boolean;
+            wrote?: (transitionId: number) => boolean;
         } = {},
     ) =>
         riderRun({
@@ -200,9 +202,11 @@ describe("who rides", () => {
                 const s = spans.find((x) => x.transitionId === id)!;
                 return { start: s.start, end: s.end, followsLeader };
             },
-            blocked: () => blocked,
+            blocked: (id) =>
+                typeof blocked === "function" ? blocked(id) : blocked,
             at,
             linked,
+            wrote,
         });
 
     it("a member listed at the same slot in both marks", () => {
@@ -260,8 +264,48 @@ describe("who rides", () => {
         const own = (beat: number): [number, number] =>
             beat === 12 ? [walk(12)[0] + 2, walk(12)[1]] : walk(beat);
         expect(run(spans, { at: own })).toBeNull();
-        // Unless both moves are already the shape's rides: the halves Split at a count made
-        expect(run(spans, { at: own, linked: () => true })).toHaveLength(2);
+    });
+
+    it("a stop between two of the shape's rides that the edit didn't write is carried onto the walk", () => {
+        const spans = [span(8, 12), span(12, 16)];
+        const walk = onWalk(spans);
+        // A cut's stop, left off the walk by a change to the marks
+        const left = (beat: number): [number, number] =>
+            beat === 12 ? [walk(12)[0] + 2, walk(12)[1]] : walk(beat);
+        const parts = run(spans, { at: left, linked: () => true })!;
+        expect(parts).toHaveLength(2);
+        expect(parts[0]!.stop![0]).toBeCloseTo(walk(12)[0], 12);
+        expect(parts[0]!.stop![1]).toBeCloseTo(walk(12)[1], 12);
+        expect(parts[0]!.to).toEqual(parts[0]!.stop);
+        expect(parts[1]!.from).toEqual(parts[0]!.stop);
+        expect(parts[1]!.stop).toBeUndefined();
+        // On the walk already, it stays where it is
+        expect(run(spans, { linked: () => true })![0]!.stop).toBeUndefined();
+        // Set there by hand in this edit, it's its own: the member walks straight
+        expect(
+            run(spans, {
+                at: left,
+                linked: () => true,
+                wrote: (id) => id === 8,
+            }),
+        ).toBeNull();
+    });
+
+    it("a move with another lane keeps it; the run's other moves still ride their parts", () => {
+        const spans = [span(8, 12), span(12, 16)];
+        const parts = run(spans, { blocked: (id) => id === 8 })!;
+        expect(parts.map((p) => [p.start, p.end])).toEqual([[12, 16]]);
+        expect(parts[0]!.frame.turn).toBeCloseTo(QUARTER / 2, 12);
+        // Unless its stop is off the walk: then it's the member's own
+        const walk = onWalk(spans);
+        expect(
+            run(spans, {
+                blocked: (id) => id === 8,
+                linked: () => true,
+                at: (beat) =>
+                    beat === 12 ? [walk(12)[0] + 2, walk(12)[1]] : walk(beat),
+            }),
+        ).toBeNull();
     });
 });
 

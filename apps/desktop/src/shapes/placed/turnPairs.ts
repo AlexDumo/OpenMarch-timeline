@@ -30,12 +30,16 @@ import { placedOf } from "./placedBox";
  *   as the same numbers, so the riders export as true arcs.
  * - **A member rides** when both marks list it at the same slot, and from the earlier mark to the
  *   later one it walks one unbroken run of founding moves (holds before or after are fine), each
- *   over its whole transition, none follow-the-leader, none on a slot with another lane. Each move
- *   of the run takes its share of the turn by counts (`framePart`). Everyone else walks straight.
- * - **A stop of its own** inside the run (D5, "no other lane") means it walks straight: where one
+ *   over its whole transition, none follow-the-leader. Each move of the run takes its share of the
+ *   turn by counts (`framePart`). Everyone else walks straight.
+ * - **A move with another lane** (a drawn path, Straight or Arc on one half of a cut, a group
+ *   path) keeps it; the run's other moves still ride their parts.
+ * - **A stop of its own** inside the run (D5, "no other lane") means it walks straight. Where one
  *   move of the run ends and the next starts, it must stand on the turn's walk, as a cut at a count
- *   or a page split leaves it. Two moves that are both already the shape's rides (the halves Split
- *   at a count made, which carry the link from the cut) ride on through their stop.
+ *   or a page split leaves it. Off the walk, the stop is its own when the edit wrote it (set there
+ *   by hand) or when it isn't between two of the shape's rides. Between two rides that the edit
+ *   didn't write (a cut's stop that a change to the marks left behind) it's carried onto the walk
+ *   as the walk now runs, and the member rides on.
  */
 
 /** Below this a turn is no turn (radians), so float noise never writes a frame */
@@ -146,6 +150,14 @@ export interface RiderPart {
     readonly start: number;
     readonly end: number;
     readonly frame: RouteFrame;
+    /** Where it walks from and to: its spots as they stand once any carried stop has moved */
+    readonly from: FieldXY;
+    readonly to: FieldXY;
+    /**
+     * Where its end spot goes: a stop between two of the shape's rides that the edit didn't write,
+     * carried onto the turn's walk as it now runs. Absent when the stop stays where it is.
+     */
+    readonly stop?: FieldXY;
 }
 
 /** What the planner reads of a transition */
@@ -159,7 +171,8 @@ export interface TurnTransition {
  * The moves member `marcherId` rides from count `from` to count `to` (see the module comment), each
  * with its part of `frame`, or null when it walks straight. `spans` are its spans as the resolver
  * plays them (R-2, R-3); `blocked` says whether a move's slot has a lane that isn't this pair's,
- * `linked` whether it is already this pair's ride, and `at` where the member stands at a count.
+ * `linked` whether it is already this pair's ride, `wrote` whether the edit wrote the move's end
+ * spot, and `at` where the member stands at a count.
  */
 // One walk over the spans, rule by rule
 // eslint-disable-next-line max-lines-per-function
@@ -173,6 +186,7 @@ export function riderRun({
     blocked,
     at,
     linked = () => false,
+    wrote = () => false,
 }: {
     marcherId: number;
     from: number;
@@ -183,6 +197,7 @@ export function riderRun({
     blocked: (transitionId: number, slot: number) => boolean;
     at: (beat: number) => FieldXY;
     linked?: (transitionId: number, slot: number) => boolean;
+    wrote?: (transitionId: number, slot: number) => boolean;
 }): RiderPart[] | null {
     const moving = spans
         .filter(
@@ -193,12 +208,7 @@ export function riderRun({
         )
         .sort((a, b) => a.start - b.start);
     if (moving.length === 0) return null;
-    const run: {
-        span: SpanInfo;
-        transitionId: number;
-        slot: number;
-        assignmentId: number;
-    }[] = [];
+    const run: RunMove[] = [];
     for (const span of moving) {
         if (
             span.kind !== "founding" ||
@@ -217,8 +227,7 @@ export function riderRun({
             !t ||
             t.followsLeader ||
             Math.abs(t.start - span.start) > SAME_COUNT ||
-            Math.abs(t.end - span.end) > SAME_COUNT ||
-            blocked(span.transitionId, span.slot)
+            Math.abs(t.end - span.end) > SAME_COUNT
         )
             return null;
         const last = run.at(-1);
@@ -230,63 +239,94 @@ export function riderRun({
             transitionId: span.transitionId,
             slot: span.slot,
             assignmentId: span.assignmentId,
+            // A move with another lane keeps it; the run's other moves still ride
+            blocked: blocked(span.transitionId, span.slot),
         });
     }
+    if (run.every((move) => move.blocked)) return null;
     const s = run[0]!.span.start;
     const e = run.at(-1)!.span.end;
     const length = e - s;
     if (!(length > 0)) return null;
-    if (!stopsOnWalk(run, frame, s, length, at, linked)) return null;
-    return run.map(({ span, transitionId, slot, assignmentId }) => ({
-        marcherId,
-        assignmentId,
-        transitionId,
-        slot,
-        start: span.start,
-        end: span.end,
-        frame: framePart(
-            frame,
-            (span.start - s) / length,
-            (span.end - s) / length,
-        ),
-    }));
+    const stops = stopsOf(run, frame, s, length, at, linked, wrote);
+    if (!stops) return null;
+    const parts: RiderPart[] = [];
+    run.forEach(({ span, transitionId, slot, assignmentId, blocked }, i) => {
+        if (blocked) return;
+        const end = stops[i + 1]!;
+        parts.push({
+            marcherId,
+            assignmentId,
+            transitionId,
+            slot,
+            start: span.start,
+            end: span.end,
+            frame: framePart(
+                frame,
+                (span.start - s) / length,
+                (span.end - s) / length,
+            ),
+            from: stops[i]!.at,
+            to: end.at,
+            ...(end.carried ? { stop: end.at } : {}),
+        });
+    });
+    return parts;
+}
+
+/** A move of a run, as `riderRun` reads it */
+interface RunMove {
+    readonly span: SpanInfo;
+    readonly transitionId: number;
+    readonly slot: number;
+    readonly assignmentId: number;
+    readonly blocked: boolean;
 }
 
 /**
- * Whether every stop between two moves of `run` (from count `s`, `length` counts long) is on the
- * turn's walk from where the member stands at `s` to where it stands at the end, or is between two
- * moves that are both already this pair's rides (see the module comment)
+ * Where the member stands at each end of each move of `run` (from count `s`, `length` counts long), or
+ * null when a stop between two of them is its own (see the module comment). A stop on the turn's
+ * walk stays. A stop off it that the edit wrote, or that isn't between two of the pair's rides,
+ * is its own. One between two of the pair's rides that the edit didn't write (a cut's, a page
+ * split's, left behind by a change to the marks) is carried onto the walk.
  */
-function stopsOnWalk(
-    run: readonly { span: SpanInfo; transitionId: number; slot: number }[],
+function stopsOf(
+    run: readonly RunMove[],
     frame: RouteFrame,
     s: number,
     length: number,
     at: (beat: number) => FieldXY,
     linked: (transitionId: number, slot: number) => boolean,
-): boolean {
-    if (run.length < 2) return true;
-    const motion = frameMotion(frame);
+    wrote: (transitionId: number, slot: number) => boolean,
+): { at: FieldXY; carried: boolean }[] | null {
     const A = at(s);
+    const out = [{ at: A, carried: false }];
+    const motion = frameMotion(frame);
     const end = motion.pull(at(s + length));
     for (let i = 0; i + 1 < run.length; i++) {
         const here = run[i]!;
         const next = run[i + 1]!;
-        if (
-            linked(here.transitionId, here.slot) &&
-            linked(next.transitionId, next.slot)
-        )
-            continue;
         const u = (here.span.end - s) / length;
         const on = motion.push(u, [
             A[0] + (end[0] - A[0]) * u,
             A[1] + (end[1] - A[1]) * u,
         ]);
         const stop = at(here.span.end);
-        if (Math.hypot(on[0] - stop[0], on[1] - stop[1]) > ON_WALK)
-            return false;
+        if (Math.hypot(on[0] - stop[0], on[1] - stop[1]) <= ON_WALK) {
+            out.push({ at: stop, carried: false });
+            continue;
+        }
+        const carried =
+            !wrote(here.transitionId, here.slot) &&
+            !here.blocked &&
+            !next.blocked &&
+            linked(here.transitionId, here.slot) &&
+            linked(next.transitionId, next.slot);
+        if (!carried) return null;
+        out.push({ at: on, carried: true });
     }
-    return true;
+    out.push({ at: at(s + length), carried: false });
+    return out;
 }
 
 /** The members both marks list at the same slot: the candidates to ride (D5) */

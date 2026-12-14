@@ -1,5 +1,5 @@
 /* eslint-disable max-lines-per-function */
-import { afterEach, expect } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
@@ -30,7 +30,10 @@ import {
     validateRouteGeometry,
     type RouteGeometry,
 } from "@openmarch/core";
-import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
+import {
+    deleteMarchers,
+    getMarcherRowsIncludingItems,
+} from "@/db-functions/marcher";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { queryClient } from "@/global/queryClient";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
@@ -431,6 +434,92 @@ describeDbTests("turning shapes", (it) => {
         expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
     });
 
+    it("Basic: a split's stop moves with the turn when the later page changes, and splitting again keeps the turn", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        useEditorModeStore.setState({ mode: "basic" });
+        const { page3, onPage3 } = await turnedBox(db);
+        expect(
+            await callAgent("split_page", {
+                page: `pg_${page3}`,
+                at_count: 4,
+            }),
+        ).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect((await blends(db)).links).toHaveLength(2 * IDS.length);
+        // The later page's shape moves: the walk runs elsewhere, and the cut's stops go with it
+        const moved = await callAgent("edit_shape", {
+            shape: onPage3,
+            when: { page: `pg_${await pageAt(db, 21)}` },
+            center: { x_steps: 6, y_steps: 24 },
+        });
+        expect(moved).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect((await blends(db)).links).toHaveLength(2 * IDS.length);
+        const middle = centerOf(IDS.map((id) => positionAt(id, 21)));
+        const start = centerOf(IDS.map((id) => positionAt(id, 17)));
+        const end = centerOf(IDS.map((id) => positionAt(id, 25)));
+        expect(middle[0]).toBeCloseTo((start[0] + end[0]) / 2, 6);
+        expect(middle[1]).toBeCloseTo((start[1] + end[1]) / 2, 6);
+        expectRigid(IDS, 17, 19, Math.PI / 8);
+        expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+        // Splitting the first half again rebuilds the rows: everyone still turns, in three moves
+        expect(
+            await callAgent("split_page", {
+                page: `pg_${page3}`,
+                at_count: 2,
+            }),
+        ).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect((await blends(db)).links).toHaveLength(3 * IDS.length);
+        expectRigid(IDS, 17, 18, Math.PI / 16);
+        expectRigid(IDS, 17, 20, (3 * Math.PI) / 16);
+        expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("Basic: a stop set by hand where a split left one is the member's own: it walks straight, the rest turn", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        useEditorModeStore.setState({ mode: "basic" });
+        const { page3 } = await turnedBox(db);
+        await callAgent("split_page", { page: `pg_${page3}`, at_count: 4 });
+        await timelineResolverSettled();
+        const reports: ShapeTurnReport[] = [];
+        const off = onShapeTurnReport((report) => reports.push(report));
+        try {
+            const [own, ...rest] = IDS;
+            const [x, y] = positionAt(own!, 21);
+            await transactionWithHistory(db, "setPositionsAtBeat", (tx) =>
+                setPositionsAtBeatInTransaction({
+                    tx,
+                    beat: 21,
+                    box: { start: 17, end: 21 },
+                    moves: [{ marcherId: own!, x: x + 20, y }],
+                }),
+            );
+            await timelineResolverSettled();
+            expect((await blends(db)).links).toHaveLength(2 * rest.length);
+            expect(positionAt(own!, 21)[0]).toBeCloseTo(x + 20, 9);
+            expectStraight([own!], 17, 21, 19);
+            expectStraight([own!], 21, 25, 23);
+            expectRigid(rest, 17, 21, Math.PI / 4);
+            expect(await shapeTurnsOutOfTrue(db)).toEqual({
+                lay: 0,
+                end: 0,
+            });
+            expect(reports.at(-1)!.ended).toEqual([
+                expect.objectContaining({ marcherId: own, reason: "removed" }),
+                expect.objectContaining({ marcherId: own, reason: "removed" }),
+            ]);
+        } finally {
+            off();
+        }
+    });
+
     it("a member given a stop of its own inside the turn walks straight to it and on; the rest turn", async ({
         db,
         marchersAndPages: _,
@@ -584,6 +673,89 @@ describeDbTests("turning shapes", (it) => {
             );
         } finally {
             off();
+        }
+    });
+
+    it("the report lists the links an edit's own writes took away: a stop of its own, a cleared page, a deleted marcher, deleted pages", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3 } = await turnedBox(db);
+        const key = (await markAt(db, 25)).shapeKey;
+        const reports: ShapeTurnReport[] = [];
+        const off = onShapeTurnReport((report) => reports.push(report));
+        const endedBy = async (edit: () => Promise<unknown>) => {
+            reports.length = 0;
+            await edit();
+            await timelineResolverSettled();
+            expect(reports).toHaveLength(1);
+            return [...reports[0]!.ended].sort(
+                (a, b) => a.marcherId! - b.marcherId!,
+            );
+        };
+        try {
+            // Basic sets marcher 1 somewhere of its own inside the turn: its row is rebuilt
+            useEditorModeStore.setState({ mode: "basic" });
+            const [x, y] = positionAt(1, 21);
+            expect(
+                await endedBy(() => setOnPage3(db, 21, [1], () => [x + 20, y])),
+            ).toEqual([{ shapeKey: key, marcherId: 1, reason: "removed" }]);
+            useEditorModeStore.setState({ mode: "expert" });
+            // Marcher 2's page 3 cleared
+            expect(
+                await endedBy(() =>
+                    callAgent("clear_positions", {
+                        performers: ["m_2"],
+                        page: `pg_${page3}`,
+                    }),
+                ),
+            ).toEqual([{ shapeKey: key, marcherId: 2, reason: "removed" }]);
+            // Marcher 3 deleted
+            expect(
+                await endedBy(() =>
+                    deleteMarchers({ db, marcherIds: new Set([3]) }),
+                ),
+            ).toEqual([{ shapeKey: key, marcherId: 3, reason: "removed" }]);
+            // Page 3 and its moves deleted
+            expect(
+                await endedBy(() =>
+                    callAgent("delete_pages", {
+                        pages: [`pg_${page3}`],
+                        moves: "delete",
+                    }),
+                ),
+            ).toEqual(
+                [4, 5, 6].map((marcherId) => ({
+                    shapeKey: key,
+                    marcherId,
+                    reason: "removed",
+                })),
+            );
+            expect((await blends(db)).links).toEqual([]);
+        } finally {
+            off();
+        }
+    });
+
+    it("a report listener that throws doesn't stop the others hearing it, nor the edit", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const heard: ShapeTurnReport[] = [];
+        const failing = onShapeTurnReport(() => {
+            throw new Error("listener failed");
+        });
+        const hearing = onShapeTurnReport((report) => heard.push(report));
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await turnedBox(db);
+            expect(heard).toHaveLength(1);
+            expect(heard[0]!.written).toBe(IDS.length);
+            expect(logged).toHaveBeenCalled();
+        } finally {
+            failing();
+            hearing();
+            logged.mockRestore();
         }
     });
 
@@ -903,6 +1075,39 @@ describeDbTests("turning shapes", (it) => {
         await performUndo(db);
         await timelineResolverSettled();
         expect((await blends(db)).links).toHaveLength(IDS.length);
+    });
+
+    it("Straight on one half of a cut turn walks that half straight; the other half keeps turning", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        await splitTimelineAtBeat({
+            db,
+            timelineId: await riddenMove(db),
+            beat: 21,
+        });
+        await timelineResolverSettled();
+        const T = schema.timeline_transitions;
+        const halves = await db
+            .select({ timeline: T.timeline_id, start: T.start_beat })
+            .from(T)
+            .where(eq(T.end_beat, 21))
+            .all();
+        const first = halves.find((h) => h.start === 17)!.timeline;
+        const at21 = IDS.map((id) => positionAt(id, 21));
+        expect(
+            await setMovePath({ db, timelineId: first, style: "direct" }),
+        ).toBeGreaterThan(0);
+        await timelineResolverSettled();
+        expect((await blends(db)).links).toHaveLength(IDS.length);
+        expectStraight(IDS, 17, 21, 19);
+        IDS.forEach((id, i) => {
+            expect(positionAt(id, 21)[0]).toBeCloseTo(at21[i]![0], 9);
+            expect(positionAt(id, 21)[1]).toBeCloseTo(at21[i]![1], 9);
+        });
+        expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
     });
 
     it("a mark put in between two keeps the turn its own edit drew; the later mark keeps the rest", async ({
