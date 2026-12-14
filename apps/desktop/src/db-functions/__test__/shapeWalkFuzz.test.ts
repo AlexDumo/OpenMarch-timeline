@@ -150,6 +150,18 @@ type Step =
     | { kind: "retime"; by: number; next: boolean }
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
+    | {
+          /**
+           * The walk's move cut at `at`, the walk's own mark of the shape saved at the cut (a member
+           * dragged off its spot there, or the shape there saved as it is), then the circle where
+           * the walk starts edited with its members on it: the mark at the cut follows the walk
+           */
+          kind: "cutOwnMark";
+          at: number;
+          drag: boolean;
+          member: number;
+          interval: number;
+      }
     | { kind: "walkPart"; at: number; again: boolean; spots: number }
     | { kind: "deleteMark" }
     | { kind: "turn"; angle: number }
@@ -240,6 +252,16 @@ const step: fc.Arbitrary<Step> = fc.oneof(
             at: fc.integer({ min: 1, max: 3 }),
             again: fc.boolean(),
             spots: fc.constantFrom(1, 5, -2),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("cutOwnMark" as const),
+            at: fc.integer({ min: 1, max: 4 }),
+            drag: fc.boolean(),
+            member,
+            interval: fc.constantFrom(16, 32),
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
@@ -811,6 +833,69 @@ async function run(
                     beat: move.start_beat + s.at,
                 });
                 return said;
+            }
+            case "cutOwnMark": {
+                if (walkMove.end_beat - walkMove.start_beat <= s.at)
+                    return `${said} (too short)`;
+                const cut = walkMove.start_beat + s.at;
+                await splitTimelineAtBeat({
+                    db,
+                    timelineId: walkMove.id,
+                    beat: cut,
+                });
+                const part = { start_beat: walkMove.start_beat, end_beat: cut };
+                if (s.drag) {
+                    const m = members[s.member]!;
+                    const [x, y] = (await resolverOf(db)).positionAt(m, cut);
+                    await dragAsCanvas(db, range(part), cut, [
+                        { marcherId: m, x: x + 3, y: y - 40 },
+                    ]);
+                } else {
+                    // The shape in force at the cut saved there as it is, each member listed on
+                    // the spot it stands on there
+                    const marks =
+                        (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
+                    const from = markInForce(marks, cut);
+                    const loop =
+                        from && !isUngrouped(from) ? loopOf(from) : null;
+                    if (!from || !loop) return `${said} (no loop at the cut)`;
+                    const r = await resolverOf(db);
+                    const on = members.flatMap((marcherId) => {
+                        const [x, y] = r.positionAt(marcherId, cut);
+                        for (let slot = 0; slot < loopSpots(loop); slot++) {
+                            const p = loopSpot(loop, slot)!;
+                            if (Math.hypot(p.x - x, p.y - y) <= 0.01)
+                                return [{ marcherId, slot, x: p.x, y: p.y }];
+                        }
+                        return [];
+                    });
+                    if (on.length === 0)
+                        return `${said} (no one on a spot there)`;
+                    await transactionWithHistory(db, "editShape", (tx) =>
+                        saveShapeRecipeInTransaction({
+                            tx,
+                            beat: cut,
+                            recipe: {
+                                kind: from.kind,
+                                kindVersion: from.kindVersion,
+                                params: withDrawnTurn(from.params, undefined),
+                                orderMode: from.orderMode,
+                                reverse: from.reverse,
+                            },
+                            shapeKey,
+                            members: on,
+                        }),
+                    );
+                }
+                return `${said}: ${await run(
+                    db,
+                    show,
+                    { kind: "reshape", interval: s.interval, move: true },
+                    shapeKey,
+                    members,
+                    extra,
+                    floor,
+                )}`;
             }
             case "walkPart": {
                 // The walk's move cut in two (or three), and walked again over exactly its first
@@ -1673,6 +1758,8 @@ async function checkSteps(
     steps: readonly Step[],
 ): Promise<void> {
     const done: string[] = [];
+    // A sequence that failed before its walk's checks ran leaves its walk behind: never this one's
+    lastWalk = null;
     try {
         for (const s of steps) {
             // Undo and redo restore a state already checked, where a turn may rightly not have
@@ -2107,6 +2194,52 @@ const FOUND: readonly {
             { kind: "reshape", interval: 32, move: true },
         ],
     },
+    // Found in review, not by a seed: the walk's own mark at a cut went stale when the circle
+    // where the walk starts was edited, so the next edit ended every part (`markInside`)
+    ...inBothShows(
+        0,
+        "the walk cut halfway, a member dragged off its spot at the cut, then the circle where the walk starts made smaller and saved again: the mark at the cut follows the walk",
+        [
+            {
+                kind: "walk",
+                spots: 4,
+                next: false,
+                basic: false,
+                span: "move",
+                at: 2,
+            },
+            {
+                kind: "cutOwnMark",
+                at: 4,
+                drag: true,
+                member: 6,
+                interval: 16,
+            },
+            { kind: "reshape", interval: 16, move: true },
+        ],
+    ),
+    ...inBothShows(
+        0,
+        "the walk cut halfway, the circle saved as it is at the cut, then the circle where the walk starts made bigger and saved again: the mark at the cut follows the walk",
+        [
+            {
+                kind: "walk",
+                spots: 4,
+                next: false,
+                basic: false,
+                span: "move",
+                at: 2,
+            },
+            {
+                kind: "cutOwnMark",
+                at: 4,
+                drag: false,
+                member: 0,
+                interval: 32,
+            },
+            { kind: "reshape", interval: 32, move: true },
+        ],
+    ),
 ];
 
 describeDbTests("Walks are true (property)", (it) => {

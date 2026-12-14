@@ -23,6 +23,7 @@ import { DEFAULT_PIVOT } from "@/shapes/frame/frame";
 import { turnShape } from "@/shapes/frame/gestures";
 import { loopSpot, loopSpots } from "@/shapes/geometry/loopWalk";
 import type { LineParams } from "@/shapes/line/lineGeometry";
+import { lineTool } from "@/shapes/line/lineTool";
 import { placedOf } from "@/shapes/placed/placedBox";
 import { writeMatchPreviousPage } from "@/shapes/placed/matchPreviousPage";
 import type { AnyToolKind, ToolEnv } from "@/shapes/tool/toolKind";
@@ -35,6 +36,7 @@ import { performRedo, performUndo } from "../history";
 import { shapeTurnsOutOfTrue } from "../shapeTurnUpkeep";
 import {
     readShapeMarks,
+    sameBeat,
     saveShapeRecipeInTransaction,
     type ShapeRecipeRecord,
     type StoredShapeRecipe,
@@ -791,9 +793,10 @@ async function ovalBean(db: DbConnection) {
 
 /**
  * The show's circle walked 3 round, then turned a quarter where the walk ends with one member
- * fewer there: 11 spots against 12, so the frame fits the spots only nearly
+ * fewer there (member 5): 11 spots against 12, so the frame fits the spots only nearly. `swap`:
+ * members 9 and 2, which would stand on slots 0 and 5 there, swapped
  */
-async function elevenSpotBean(db: DbConnection) {
+async function elevenSpotBean(db: DbConnection, swap = false) {
     const { shapeKey, members } = await placeCircle(db);
     await walk(db, shapeKey, 3);
     const { b } = await moves(db);
@@ -806,6 +809,7 @@ async function elevenSpotBean(db: DbConnection) {
         .map((m, i) => ({ m, slot: (i + 3) % N }))
         .filter((x) => x.m !== members[5])
         .sort((p, q) => p.slot - q.slot);
+    if (swap) [order[0], order[5]] = [order[5]!, order[0]!];
     await moveMarchersInTarget({
         db,
         target: { kind: "range", start: b.start_beat, end: b.end_beat },
@@ -830,7 +834,7 @@ async function elevenSpotBean(db: DbConnection) {
             });
         },
     });
-    return { shapeKey, members };
+    return { shapeKey, members, at, order: order.map((o) => o.m) };
 }
 
 describeDbTests("The bean cut in two", (it) => {
@@ -945,16 +949,17 @@ describe("whose are the end spots where a walk ends", () => {
     });
 });
 
-/** The spots of `kind`'s loop for `params` with `N` spots, in slot order */
+/** The spots of `kind`'s loop for `params` with `n` spots, in slot order */
 function kindSpots(
     kind: AnyToolKind,
     params: unknown,
+    n = N,
 ): { x: number; y: number }[] {
     const placed = placedOf({
         id: 0,
         kind: kind.shape.id,
         kindVersion: kind.shape.version,
-        params: { ...(params as object), spots: N },
+        params: { ...(params as object), spots: n },
         members: [],
     })!;
     const loop = placed.kind.loop!(placed.params, placed.spots)!;
@@ -964,19 +969,29 @@ function kindSpots(
     });
 }
 
-const kindRecipe = (kind: AnyToolKind, params: unknown): ShapeRecipeRecord => ({
+const kindRecipe = (
+    kind: AnyToolKind,
+    params: unknown,
+    n = N,
+): ShapeRecipeRecord => ({
     kind: kind.shape.id,
     kindVersion: kind.shape.version,
-    params: { ...(params as object), spots: N },
+    params: { ...(params as object), spots: n },
     orderMode: "keep",
     reverse: false,
 });
 
-/** Twelve marchers placed on `kind` with `params` at the end of the first move: member i on slot i */
-async function placeKind(db: DbConnection, kind: AnyToolKind, params: unknown) {
+/** `n` marchers placed on `kind` with `params` at the end of the first move: member i on slot i */
+async function placeKind(
+    db: DbConnection,
+    kind: AnyToolKind,
+    params: unknown,
+    n = N,
+) {
     const { a } = await moves(db);
-    const members = (await resolverOf(db)).marcherIds().slice(0, N);
-    const at = kindSpots(kind, params);
+    const members = (await resolverOf(db)).marcherIds().slice(0, n);
+    expect(members).toHaveLength(n);
+    const at = kindSpots(kind, params, n);
     let shapeKey = -1;
     await moveMarchersInTarget({
         db,
@@ -991,7 +1006,7 @@ async function placeKind(db: DbConnection, kind: AnyToolKind, params: unknown) {
             shapeKey = await saveShapeRecipeInTransaction({
                 tx,
                 beat,
-                recipe: kindRecipe(kind, params),
+                recipe: kindRecipe(kind, params, n),
                 members: members.map((marcherId, i) => ({
                     marcherId,
                     slot: i,
@@ -1015,6 +1030,18 @@ const turnedAs = (kind: AnyToolKind, start: unknown, deg: number) =>
 
 const outlineBox = () =>
     withMode(boxTool, filesBox(4, 30, 30, CENTER, 0), N, "outline", env);
+
+/** A closed line round four corners, the third at (`x`, `y`) */
+const quad = (x: number, y: number): LineParams => ({
+    points: [
+        { x: 300, y: 200, tension: 0 },
+        { x: 500, y: 200, tension: 0 },
+        { x, y, tension: 0 },
+        { x: 300, y: 400, tension: 0 },
+    ],
+    closed: true,
+    spacing: { mode: "fit" },
+});
 
 describeDbTests("A designer's end spot the walk can't reach", (it) => {
     const swaps: {
@@ -1109,24 +1136,125 @@ describeDbTests("A designer's end spot the walk can't reach", (it) => {
                 expect(await tables(db)).toEqual(after);
             });
 
-    it("an Arc closed to a circle stretched into an oval where the walk ends: the frame fits its spots only nearly, and everyone still rides it onto their spot", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        const did = await reported(() => ovalBean(db));
-        expect(did.ended).toEqual([]);
-        expect(await walkGeometries(db)).toHaveLength(N);
-        const oval = arcSpots(withStretch(roundArc(), 1.6));
-        const { b } = await moves(db);
-        const r = await resolverOf(db);
-        const members = r.marcherIds().slice(0, N);
-        members.forEach((m, i) =>
+    // The frame fitted to a stretch or a reshape misses the spots by a distance of its own (12
+    // field units for the round Arc stretched 1.6 times), however close together they are: the
+    // slot each member lands on is what counts, never how far
+    const reshapes: {
+        name: string;
+        kind: AnyToolKind;
+        start: unknown;
+        end: unknown;
+        n: number;
+        basic: boolean;
+    }[] = [
+        ...(
+            [
+                [12, 1.6],
+                [20, 3],
+                [24, 3],
+                [32, 2],
+                [48, 1.6],
+                [48, 1.2],
+            ] as const
+        ).flatMap(([n, k]) =>
+            [false, true].map((basic) => ({
+                name: `an Arc closed to a circle, ${n} on it, stretched ${k} times into an oval`,
+                kind: arcTool,
+                start: roundArc(),
+                end: withStretch(roundArc(), k),
+                n,
+                basic,
+            })),
+        ),
+        ...(
+            [
+                [12, 600, 500],
+                [24, 540, 440],
+                [24, 450, 350],
+            ] as const
+        ).map(([n, x, y]) => ({
+            name: `a closed line of ${n} with its corner moved to (${x}, ${y})`,
+            kind: lineTool,
+            start: quad(500, 400),
+            end: quad(x, y),
+            n,
+            basic: false,
+        })),
+    ];
+    for (const s of reshapes)
+        it(`${s.basic ? "Basic" : "Expert"}, ${s.name} where the walk ends: the frame fits its spots only nearly, and nobody leaves, everyone riding it onto their spot`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeKind(
+                db,
+                s.kind,
+                s.start,
+                s.n,
+            );
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const at = kindSpots(s.kind, s.end, s.n);
+            const slotOf = (i: number) => (i + 3) % s.n;
+            const did = await reported(() =>
+                markWalkEnd(
+                    db,
+                    shapeKey,
+                    members,
+                    kindRecipe(s.kind, s.end, s.n),
+                    at,
+                    slotOf,
+                    s.basic,
+                ),
+            );
+            expect(did.ended).toEqual([]);
+            expect(await walkGeometries(db)).toHaveLength(s.n);
+            const r = await resolverOf(db);
+            members.forEach((m, i) =>
+                expect(
+                    near(r.positionAt(m, b.end_beat), at[slotOf(i)]!, 1e-9),
+                ).toBe(true),
+            );
+            expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+        });
+
+    for (const swap of [false, true])
+        it(`11 spots against 12 where the walk ends${swap ? ", two members swapped" : ""}: the spots don't pair, so the members both marks list keep their order round the loop${swap ? ", and the two out of turn leave the walk (endOffWalk)" : ", and nobody leaves but the one taken out"}`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            let bean: Awaited<ReturnType<typeof elevenSpotBean>> | undefined;
+            const did = await reported(async () => {
+                bean = await elevenSpotBean(db, swap);
+            });
+            const { members, at, order } = bean!;
             expect(
-                near(r.positionAt(m, b.end_beat), oval[(i + 3) % N]!, 1e-9),
-            ).toBe(true),
-        );
-        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
-    });
+                did.ended
+                    .map((e) => [members.indexOf(e.marcherId!), e.reason])
+                    .sort(),
+            ).toEqual(
+                swap
+                    ? [
+                          [2, "endOffWalk"],
+                          [5, "offSpot"],
+                          [9, "endOffWalk"],
+                      ]
+                    : [[5, "offSpot"]],
+            );
+            expect(await walkGeometries(db)).toHaveLength(swap ? N - 3 : N - 1);
+            const { b } = await moves(db);
+            const r = await resolverOf(db);
+            order.forEach((m, s) =>
+                expect(near(r.positionAt(m, b.end_beat), at[s]!, 1e-9)).toBe(
+                    true,
+                ),
+            );
+            if (swap) {
+                await expectStraight(db, members[2]!);
+                await expectStraight(db, members[9]!);
+            }
+            expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+        });
 });
 
 describeDbTests("A designer's mark where a walk is cut", (it) => {
@@ -1146,8 +1274,10 @@ describeDbTests("A designer's mark where a walk is cut", (it) => {
             const split = await tables(db);
             const r0 = await resolverOf(db);
             const ends = members.map((m) => r0.positionAt(m, b.end_beat));
-            // Where each member stands at the cut, on the form there (two spots on)
-            const turn = bean ? 45 + 30 : 30;
+            // Where each member stands at the cut, on the form there (two spots on). The turn is
+            // no whole number of spots (a spot is 30°), so no spot of the turned circle is one of
+            // the old one's
+            const turn = bean ? 45 + 20 : 20;
             const form = bean ? turnedAs(circleTool, circle, 45) : circle;
             const there = kindSpots(circleTool, form);
             const slotAt = members.map((m) => {
@@ -1177,8 +1307,8 @@ describeDbTests("A designer's mark where a walk is cut", (it) => {
             expect(await walkGeometries(db)).toEqual([]);
             expect(await walksAreTrue(db, { playing: true })).toEqual([]);
             expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
-            // Straight to their spot on the turned circle at the cut, and straight on to the end
-            // spot they had
+            // Straight to their spot on the turned circle at the cut (where the first part now
+            // ends, not the old circle's spot), and straight on to the end spot they had
             const r = await resolverOf(db);
             members.forEach((m, i) => {
                 const legs = [
@@ -1209,6 +1339,97 @@ describeDbTests("A designer's mark where a walk is cut", (it) => {
             expect(await tables(db)).toEqual(split);
             expect(await walksAreTrue(db)).toEqual([]);
             await performRedo(db);
+            expect(await tables(db)).toEqual(after);
+        });
+});
+
+describeDbTests("The walk's own mark where it's cut", (it) => {
+    for (const how of [
+        "a member dragged off its spot there",
+        "the same circle saved there",
+    ] as const)
+        it(`${how}: the mark follows the walk as the circle where it starts is moved and made bigger, so the walk stays linked and true`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 4);
+            const { b } = await moves(db);
+            const cut = b.start_beat + (b.end_beat - b.start_beat) / 2;
+            await splitTimelineAtBeat({ db, timelineId: b.id, beat: cut });
+            if (how === "a member dragged off its spot there") {
+                const [x, y] = (await resolverOf(db)).positionAt(
+                    members[6]!,
+                    cut,
+                );
+                await dragAsCanvas(
+                    db,
+                    { kind: "range", start: b.start_beat, end: cut },
+                    cut,
+                    [{ marcherId: members[6]!, x: x + 3, y: y - 40 }],
+                );
+            } else
+                await markWalkEnd(
+                    db,
+                    shapeKey,
+                    members,
+                    circleRecipe(circle),
+                    circleSpots(circle, N),
+                    2,
+                    false,
+                    { start: b.start_beat, end: cut },
+                );
+            const walkers = members.filter(
+                (m) =>
+                    how !== "a member dragged off its spot there" ||
+                    m !== members[6],
+            );
+            const routes = 2 * walkers.length;
+            expect(await walkGeometries(db)).toHaveLength(routes);
+            const ownMark = (await readShapeMarks(db, [shapeKey])).find((m) =>
+                sameBeat(m.beat, cut),
+            )!;
+            expect(ownMark).toBeDefined();
+            const before = await tables(db);
+            for (const [i, params] of [
+                outlineCircle({ x: CENTER.x + 10, y: CENTER.y }, 24, 0),
+                outlineCircle({ x: CENTER.x + 10, y: CENTER.y }, 24, 0),
+                outlineCircle({ x: CENTER.x + 10, y: CENTER.y }, 32, 0),
+            ].entries()) {
+                const did = await reported(() =>
+                    editCircle(db, shapeKey, members, params),
+                );
+                expect(did.ended, `edit ${i}`).toEqual([]);
+                expect(await walkGeometries(db)).toHaveLength(routes);
+                expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+                // The mark there is the walk's own still: the loop it starts on, with the
+                // walkers on the spots they stand on there
+                const marks = await readShapeMarks(db, [shapeKey]);
+                const start = marks.find((m) => m.beat < cut - 1e-9)!;
+                const there = marks.find((m) => sameBeat(m.beat, cut))!;
+                expect(ownsEndSpots(there, [start])).toBe(false);
+                expect(there.members.map((m) => m.marcherId).sort()).toEqual(
+                    ownMark.members.map((m) => m.marcherId).sort(),
+                );
+                const spotsThere = circleSpots(params, N);
+                const r = await resolverOf(db);
+                for (const m of walkers) {
+                    const listed = there.members.find(
+                        (x) => x.marcherId === m,
+                    )!;
+                    expect(
+                        near(
+                            r.positionAt(m, cut),
+                            spotsThere[listed.slot]!,
+                            1e-9,
+                        ),
+                    ).toBe(true);
+                }
+            }
+            const after = await tables(db);
+            for (let i = 0; i < 3; i++) await performUndo(db);
+            expect(await tables(db)).toEqual(before);
+            for (let i = 0; i < 3; i++) await performRedo(db);
             expect(await tables(db)).toEqual(after);
         });
 });

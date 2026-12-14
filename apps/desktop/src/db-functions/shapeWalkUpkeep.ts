@@ -65,14 +65,16 @@
  * turned a mark of the shape at the walk's end (`ownsEndSpots`), the end spots are that mark's:
  * the link leaves them where they are, and a member dragged off its spot in that mark, or that it
  * doesn't list, leaves (`offSpot`), as does one the walk doesn't take onto its spot there: carried
- * by its frame, the walk lands it nearer another of the mark's spots (`endOffWalk`, `endReachOf`:
- * members swapped there, say). It walks straight to its spot. A member added where the walk starts
- * doesn't join (`endMarkSet`). The walk's own mark there (written as members left or joined)
- * follows the walk instead, listing only who stands on its spots, one to a spot
- * (`followEndMarksInTransaction`), and walking again there writes over it (`changesInsideWalk`). A
- * mark the designer placed there that is the start's loop with no turn can't be told from the
- * walk's own by its geometry, and is taken as the walk's own: following it changes nothing the
- * designer drew.
+ * by its frame, the walk lands it on another slot of the mark than the one it lists it on
+ * (`endOffWalk`, `landsOnItsSlot`: members swapped there, say). It walks straight to its spot. A
+ * member added where the walk starts doesn't join (`endMarkSet`). The walk's own mark there
+ * (written as members left or joined) follows the walk instead, listing only who stands on its
+ * spots, one to a spot (`followEndMarksInTransaction`), and walking again there writes over it
+ * (`changesInsideWalk`). So does its own mark where it's cut (`followCutMarksInTransaction`), so
+ * an edit of the shape where it starts never leaves that mark looking like the designer's. A mark
+ * the designer placed there that is the start's loop with no turn can't be told from the walk's
+ * own by its geometry, and is taken as the walk's own: following it changes nothing the designer
+ * drew.
  *
  * **The bean** (P8, #1174). Where the designer's mark where the walk ends differs from the shape
  * where it starts, the walk rides the frame from the one to the other (`walkFrameBetween`):
@@ -361,11 +363,12 @@ export type WalkEndReason =
     | "markInside"
     /**
      * The designer's mark where the walk ends owns the member's end spot there, and the walk can't
-     * land on it even carried by its frame (P8): carried by the frame, the walk lands the member
-     * nearer another of that mark's spots than its own (`endReachOf`: within half the smallest gap
-     * between two of them, where the marks have as many spots), or its path can't be put on the
-     * spot. A turn, a move, a resize or a stretch there alone doesn't end it: the walk rides the
-     * frame onto its spot (the bean). It leaves the walk and walks straight to its spot there
+     * land on it even carried by its frame (P8): it lands the member on another slot of that mark
+     * than the one the mark lists it on (`landsOnItsSlot`: the frame takes each slot onto the same
+     * slot where the marks have as many spots; else the members keep their order round the loop),
+     * or its path can't be put on the spot. A turn, a move, a resize or a stretch there alone
+     * doesn't end it: the walk rides the frame onto its spot (the bean), however far the frame
+     * misses it. It leaves the walk and walks straight to its spot there
      */
     | "endOffWalk"
     /** Unlinked by hand (Unlink from shape): its path stays as it plays */
@@ -668,7 +671,7 @@ function spotHolders(
  * says whether another shape lists marcher `m` at a count in `(after, upTo]`: since the shape's
  * mark (it isn't this shape's member any more), or inside the move (`taken`). `bend` puts the
  * whole walk's ends where its walker stands and lands (`deriveSites`) before a part of a walk cut
- * in two is taken from it.
+ * in two is taken from it; it's told the slot of the loop the whole walk lands on.
  */
 export function deriveWalk(
     site: Pick<WalkSite, "link" | "lane" | "marcherId">,
@@ -676,7 +679,7 @@ export function deriveWalk(
     claimed: (marcherId: number, after: number, upTo: number) => boolean,
     positionAt: PositionAt,
     walkStart: number | null = site.lane?.start ?? null,
-    bend: (whole: ExactPath) => ExactPath = (whole) => whole,
+    bend: (whole: ExactPath, endSlot: number) => ExactPath = (whole) => whole,
 ): Derived {
     const { link, lane, marcherId } = site;
     if (!lane) return { ended: "notOwnPath" };
@@ -708,11 +711,11 @@ export function deriveWalk(
     const ticks = Math.round((lane.end - lane.start) * TICKS_PER_BEAT);
     // The whole walk, its ends put on its walker's spots (`bend`), and then this part of it, so
     // the parts of a walk cut in two play as the whole
+    const endSlot = walkEndSlot(n, slot, spots);
     const round = loopWalkPath(loop, slot, spots, link.part?.of ?? ticks);
-    const whole = round && bend(round);
+    const whole = round && bend(round, endSlot);
     const path = whole && (link.part ? partOf(whole, link.part, ticks) : whole);
     if (!path) return { ended: "noLoop" };
-    const endSlot = walkEndSlot(n, slot, spots);
     const end = loopSpot(loop, endSlot)!;
     return { path, endSlot, endAt: [end.x, end.y], spots, n };
 }
@@ -1248,67 +1251,118 @@ type WalkFrameOf =
 interface MarkPairs {
     readonly owns: Map<string, boolean>;
     readonly frames: Map<string, WalkFrameOf>;
-    /** `endReachOf`, by the two marks' `pairKey` */
-    readonly reach: Map<string, number>;
+    /** `landingSlotsOf`, by the two marks' `pairKey` and the walk's start */
+    readonly slots: Map<string, WalkSlots>;
 }
 
 const newMarkPairs = (): MarkPairs => ({
     owns: new Map(),
     frames: new Map(),
-    reach: new Map(),
+    slots: new Map(),
 });
 
 /**
- * How near a walk carried by its frame must land to a member's spot in the designer's mark where
- * it ends to land it there, as a share of the smallest gap between two of that mark's spots
- * (`endReachOf`). Half a gap is as far as a landing can be and still be nearer that spot than any
- * other (every other spot is at least a gap from it), so a walk that takes the member onto another
- * spot, a swap, is never taken for one that takes it onto its own. A frame fitted to a stretched
- * loop misses its spots by far less: an Arc closed to a circle stretched 1.6 times into an oval by
- * an eighth of a gap, stretched 3 times by a third.
+ * Which slot of the designer's mark where a walk ends the walk lands each of its members on (P8,
+ * `landingSlotsOf`): `paired` where that mark and the mark in force where the walk starts have as
+ * many spots, so the frame takes each spot of the one onto the same slot of the other (fitted to
+ * them, `walkFrameBetween`) and the walk lands a member on the slot it reaches round the loop;
+ * otherwise the members the walk doesn't land on the spots the mark lists them on (`off`).
  */
-const END_REACH = 0.5;
+type WalkSlots = "paired" | { readonly off: ReadonlySet<number> };
 
 /**
- * How far from a member's spot in the designer's mark `end` a walk round `from` (the mark in force
- * where it starts), carried by its frame, may land and still land it there: `END_REACH` of the
- * smallest gap between two of `end`'s spots, where the two marks have as many spots. The frame then
- * takes each spot of `from` onto the same slot's spot of `end` (fitted to them, `walkFrameBetween`),
- * so the walk lands each member on a spot of `end`: its own, or another. Where they have different
- * counts (a member added or taken out at one of them) the frame is read from the two marks' frames
- * and their spots don't pair up: no spot is the walk's, and the walk's last leg is bent onto the
- * member's spot whatever the distance (infinite, as for a loop with one spot). Worked out once per
- * pair of marks (`pairs`).
+ * Which slots the walk round `from` (the mark in force where it starts, at count `start`) lands its
+ * members on in the designer's mark `end` where it ends (`WalkSlots`). Where the two have different
+ * counts (a member added or taken out at one of them) the frame is read from the marks' own frames
+ * and their spots don't pair up, so the members both list are paired instead: ranked round the loop
+ * by the spot each stands on where the walk starts, and round `end` by the slot it lists them on.
+ * The walk keeps them in order round the loop, so the rotation between the two rankings most of
+ * them share is the walk's, and a member off it (members swapped there) is off the walk. With no
+ * one rotation most of them share, nobody is. Worked out once per pair of marks and start
+ * (`reads.pairs`).
  */
-function endReachOf(
-    pairs: MarkPairs,
+function landingSlotsOf(
+    reads: Pick<WalkReads, "pairs" | "positionAt">,
+    end: StoredShapeRecipe,
+    from: StoredShapeRecipe,
+    start: number,
+): WalkSlots {
+    const key = `${pairKey([end, from])}@${start}`;
+    const known = reads.pairs.slots.get(key);
+    if (known) return known;
+    const fromLoop = loopOf(from);
+    const endLoop = loopOf(end);
+    let out: WalkSlots = { off: new Set() };
+    if (fromLoop && endLoop && loopSpots(fromLoop) === loopSpots(endLoop))
+        out = "paired";
+    else if (fromLoop && endLoop) {
+        const both = end.members.flatMap((m) => {
+            const slot = startSlot(
+                from,
+                fromLoop,
+                m.marcherId,
+                start,
+                reads.positionAt,
+            );
+            return typeof slot === "number"
+                ? [{ marcherId: m.marcherId, from: slot, to: m.slot }]
+                : [];
+        });
+        out = { off: outOfTurn(both) };
+    }
+    reads.pairs.slots.set(key, out);
+    return out;
+}
+
+/**
+ * Of `members` (each on slot `from` of one loop and `to` of another), the ones off the rotation
+ * most of them share between their order round the one and round the other (`landingSlotsOf`); none
+ * where no rotation is shared by more of them than any other
+ */
+function outOfTurn(
+    members: readonly { marcherId: number; from: number; to: number }[],
+): ReadonlySet<number> {
+    const k = members.length;
+    const bySource = [...members].sort((a, b) => a.from - b.from);
+    const targetRank = new Map(
+        [...members]
+            .sort((a, b) => a.to - b.to)
+            .map((m, i) => [m.marcherId, i]),
+    );
+    const shifts = bySource.map(
+        (m, i) => (((targetRank.get(m.marcherId)! - i) % k) + k) % k,
+    );
+    const count = new Map<number, number>();
+    for (const shift of shifts) count.set(shift, (count.get(shift) ?? 0) + 1);
+    const ranked = [...count.entries()].sort((a, b) => b[1] - a[1]);
+    if (ranked.length < 2) return new Set();
+    if (ranked[0]![1] === ranked[1]![1]) return new Set();
+    const best = ranked[0]![0];
+    return new Set(
+        bySource.filter((_, i) => shifts[i] !== best).map((m) => m.marcherId),
+    );
+}
+
+/**
+ * Whether the walk round `from` lands `marcherId` on the spot the designer's mark `end` where it
+ * ends lists it on (P8): on the same slot as the one it reaches round the loop, `endSlot`, where
+ * the marks have as many spots, else in turn with the others (`landingSlotsOf`). A member `end`
+ * doesn't list isn't asked here: it leaves (`offSpot`, `placeWalk`).
+ */
+function landsOnItsSlot(
+    reads: Pick<WalkReads, "pairs" | "positionAt">,
     end: StoredShapeRecipe,
     from: StoredShapeRecipe | undefined,
-): number {
-    const key = pairKey([end, from]);
-    const known = pairs.reach.get(key);
-    if (known !== undefined) return known;
-    const spotsOf = (mark: StoredShapeRecipe | undefined) => {
-        const loop = mark ? loopOf(mark) : null;
-        const at: { x: number; y: number }[] = [];
-        for (let slot = 0; loop && slot < loopSpots(loop); slot++) {
-            const p = loopSpot(loop, slot);
-            if (p) at.push(p);
-        }
-        return at;
-    };
-    const at = spotsOf(end);
-    let gap = Infinity;
-    if (at.length === spotsOf(from).length)
-        for (let i = 0; i < at.length; i++)
-            for (let j = i + 1; j < at.length; j++)
-                gap = Math.min(
-                    gap,
-                    Math.hypot(at[i]!.x - at[j]!.x, at[i]!.y - at[j]!.y),
-                );
-    const reach = END_REACH * gap;
-    pairs.reach.set(key, reach);
-    return reach;
+    start: number,
+    marcherId: number,
+    endSlot: number,
+): boolean {
+    const listed = end.members.find((m) => m.marcherId === marcherId);
+    if (!listed || !from) return true;
+    const slots = landingSlotsOf(reads, end, from, start);
+    return slots === "paired"
+        ? listed.slot === endSlot
+        : !slots.off.has(marcherId);
 }
 
 /** The ids of `marks` as one key (none for a missing one) */
@@ -1521,14 +1575,14 @@ function deriveSite(
         );
     // The whole walk starts where its member stands and lands on its last part's end spot
     // (`landingOf`), carried by its frame, before any part is cut from it. Where the designer's mark
-    // there owns that spot, the walk must take the member onto it: carried by its frame, the walk
-    // lands within `endReachOf` of it (a fitted frame, an oval's, misses its spots a little and the
-    // last leg is bent onto them). One that lands it on another spot (members swapped there), or
-    // can't be put on the spot (`onTheirSpots` keeps it as it was), can't reach it: every part of
-    // it ends (`endOffWalk`), and its member walks straight
+    // there owns that spot, the walk must take the member onto it: the walk lands it on the slot
+    // that mark lists it on (`landsOnItsSlot`; a fitted frame, an oval's, misses its spots a little
+    // and the last leg is bent onto them). One that lands it on another slot (members swapped
+    // there), or can't be put on the spot (`onTheirSpots` keeps it as it was), can't reach it:
+    // every part of it ends (`endOffWalk`), and its member walks straight
     let bent: ExactPath | null = null;
     let offWalk = false;
-    const bend = (round: ExactPath): ExactPath => {
+    const bend = (round: ExactPath, endSlot: number): ExactPath => {
         if ("ended" in carried || !last || last.broken) return round;
         const lane = last.last.lane!;
         const endMark = ownedAt(lane.end);
@@ -1541,12 +1595,15 @@ function deriveSite(
             landing,
         );
         if (endMark === undefined || landing === null || !stored) return bent;
-        const lands = landsAt({ path: round, frame });
         offWalk =
             offItsSpot(exactEnd(bent), landing) ||
-            !(
-                Math.hypot(lands[0] - stored[0], lands[1] - stored[1]) <=
-                endReachOf(reads.pairs, endMark, starting[0])
+            !landsOnItsSlot(
+                reads,
+                endMark,
+                starting[0],
+                start!,
+                site.marcherId!,
+                endSlot,
             );
         return bent;
     };
@@ -2325,6 +2382,19 @@ interface Kept {
     moved: { marcherId: number; beat: number }[];
     /** The walkers worked out so far that still walk, where they land: the end marks follow them */
     landed: Landed[];
+    /** Where the walkers worked out so far stand where their walks are cut: the cut marks follow */
+    cuts: AtCut[];
+}
+
+/** A walker worked out by the upkeep, still linked, and where it stands where its walk is cut */
+interface AtCut {
+    readonly shapeKey: number;
+    /** Where its walk starts, and the count it's cut at */
+    readonly start: number;
+    readonly cut: number;
+    readonly marcherId: number;
+    /** Where it stands there, carried by its frame */
+    readonly at: readonly [number, number];
 }
 
 /** A walker worked out by the upkeep, still linked, and where its walk lands */
@@ -2445,6 +2515,14 @@ async function writeKeptSiteInTransaction(
             marcherId: site.marcherId!,
             endSlot: d.endSlot,
             endAt: d.endAt,
+        });
+    else
+        kept.cuts.push({
+            shapeKey: site.link.shapeKey,
+            start: walkStartOfSite(site, everyone)!,
+            cut: lane.end,
+            marcherId: site.marcherId!,
+            at: landsAt(d),
         });
     // The path, and the frame it rides (P8): none takes any frame off
     const pathKept = sameRoute(stored.get(site.routeId), d);
@@ -2615,6 +2693,114 @@ async function followEndMarksInTransaction(
             },
             members,
             replaces: endMark.id,
+            keepOrderMarks: true,
+        });
+        if (!kept.marks.includes(shapeKey)) kept.marks.push(shapeKey);
+    }
+}
+
+/**
+ * **The walk's own marks where it's cut follow it**, as its end mark does
+ * (`followEndMarksInTransaction`): where the walks starting at a count that `cuts` worked out are
+ * cut at a count with a mark of their shape that isn't the designer's (written as members left or
+ * joined the shape there, or the same shape saved there), that mark is saved again as the loop the
+ * walks go round now (the mark in force where they start, with no turn as drawn). Each walker it
+ * lists is listed on the spot it stands on there; one between spots there (a cut between two, or a
+ * walk riding a frame) keeps its slot. Anyone else it lists keeps their slot only while they stand
+ * on its spot there and no walker stands on it. Nothing is written when it already says so. So a
+ * mark there stays the walk's own when the shape where it starts is edited, and only a mark the
+ * designer places there ends the walk (`markInside`).
+ */
+async function followCutMarksInTransaction(
+    tx: DbTransaction,
+    cuts: readonly AtCut[],
+    before: MarksByShape | null,
+    kept: Kept,
+): Promise<void> {
+    if (cuts.length === 0) return;
+    let resolver: Resolver | undefined;
+    const standsAt = async (marcherId: number, beat: number) => {
+        resolver ??= createResolver((await readTimelineTables(tx)).snapshot);
+        return resolver.positionAt(marcherId, beat) as [number, number];
+    };
+    const walks = new Map<string, AtCut[]>();
+    for (const c of cuts) {
+        const key = `${c.shapeKey}:${c.start}:${c.cut}`;
+        walks.set(key, [...(walks.get(key) ?? []), c]);
+    }
+    const marks = await marksOf(
+        tx,
+        cuts.map((c) => c.shapeKey),
+    );
+    for (const walk of walks.values()) {
+        const { shapeKey, start, cut } = walk[0]!;
+        const shape = marks.get(shapeKey) ?? [];
+        const cutMark = ownMarkAt(shape, cut);
+        const from = markInForce(shape, start);
+        if (!cutMark || !from || isUngrouped(from) || cutMark.id === from.id)
+            continue;
+        const was = before
+            ? markInForce(before.get(shapeKey) ?? [], start)
+            : undefined;
+        if (ownsEndSpots(cutMark, [from, was])) continue;
+        const loop = loopOf(from);
+        if (!loop) continue;
+        const n = loopSpots(loop);
+        const at = new Map(walk.map((c) => [c.marcherId, c.at]));
+        const members: ShapeRecipeMember[] = [];
+        const filled = new Set<number>();
+        const list = (marcherId: number, slot: number) => {
+            const spot = loopSpot(loop, slot)!;
+            filled.add(slot);
+            members.push({ marcherId, slot, x: spot.x, y: spot.y });
+        };
+        // Walkers on a spot there first, one to a spot
+        const between: ShapeRecipeMember[] = [];
+        for (const m of cutMark.members) {
+            const stands = at.get(m.marcherId);
+            if (!stands) continue;
+            const slot = spotUnder(loop, stands);
+            if (slot === null) between.push(m);
+            else if (!filled.has(slot)) list(m.marcherId, slot);
+        }
+        for (const m of between)
+            if (!filled.has(m.slot % n)) list(m.marcherId, m.slot % n);
+        for (const m of cutMark.members) {
+            if (at.has(m.marcherId)) continue;
+            const slot = m.slot % n;
+            if (
+                filled.has(slot) ||
+                !onSpot(await standsAt(m.marcherId, cut), loopSpot(loop, slot))
+            )
+                continue;
+            list(m.marcherId, slot);
+        }
+        members.sort((a, b) => a.slot - b.slot || a.marcherId - b.marcherId);
+        const listed = new Map(cutMark.members.map((m) => [m.marcherId, m]));
+        const same =
+            sameLoop(cutMark, from) &&
+            members.length === cutMark.members.length &&
+            members.every((m) => {
+                const was = listed.get(m.marcherId);
+                return (
+                    was !== undefined &&
+                    was.slot === m.slot &&
+                    onSpot([was.x, was.y], m)
+                );
+            });
+        if (same) continue;
+        await saveShapeRecipeInTransaction({
+            tx,
+            beat: cutMark.beat,
+            recipe: {
+                kind: from.kind,
+                kindVersion: from.kindVersion,
+                params: withDrawnTurn(from.params, undefined),
+                orderMode: cutMark.orderMode,
+                reverse: cutMark.reverse,
+            },
+            members,
+            replaces: cutMark.id,
             keepOrderMarks: true,
         });
         if (!kept.marks.includes(shapeKey)) kept.marks.push(shapeKey);
@@ -2946,6 +3132,7 @@ export async function keepLinkedWalksTrueInTransaction(
         endedRoutes: new Set(),
         moved: [],
         landed: [],
+        cuts: [],
     };
     const was = before?.marks ?? null;
     const starts = new Map(sites.map((s) => [s, walkStartOfSite(s, sites)]));
@@ -2968,6 +3155,7 @@ export async function keepLinkedWalksTrueInTransaction(
     ].sort((a, b) => a - b);
     for (const beat of beats) {
         const landedBefore = kept.landed.length;
+        const cutsBefore = kept.cuts.length;
         await settleWalksInTransaction(
             tx,
             sites.filter(
@@ -2988,7 +3176,14 @@ export async function keepLinkedWalksTrueInTransaction(
             was,
             kept,
         );
+        // And so do their own marks where they're cut
+        await followCutMarksInTransaction(
+            tx,
+            kept.cuts.slice(cutsBefore),
+            was,
+            kept,
+        );
     }
-    const { moved: _, endedRoutes: __, landed: ___, ...did } = kept;
+    const { moved: _, endedRoutes: __, landed: ___, cuts: ____, ...did } = kept;
     return did;
 }
