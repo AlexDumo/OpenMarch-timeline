@@ -54,7 +54,7 @@ import {
     type HeldHomeEdit,
 } from "./timelineHeldMarks";
 import { arrivalRowSql } from "./timelineHeldArrival";
-import { dropWalkLanesInTransaction } from "./shapeWalkUpkeep";
+import { dropWalkLanesInTransaction, lapsEndingAt } from "./shapeWalkUpkeep";
 import {
     arrivalHoldsLostInTransaction,
     readHeldArrivalsBefore,
@@ -797,6 +797,8 @@ export const ownPageMoves = async (
  *   (`ownPageMoves`), so a shape placed where its members start stays in a shared move (#485).
  *   One that has to stay in its move (the shape's own member, a shape changed so its spot is
  *   where it starts the page) is set there as a stay instead, and isn't named (#1264, #1276).
+ *   A marcher walking whole times round a shape to the box's end is set there too: such a walk
+ *   ends where it starts, and stays a walk (`lapsEndingAt`, P8).
  * - **`clearPage`** (Clear this page, which was Set to previous page): every moved marcher is
  *   taken out of every move over the box the same way, whatever the move says, and nothing else
  *   is written.
@@ -871,6 +873,10 @@ export const moveMarchersInRangeInTransaction = async ({
     const own = keepUnchanged
         ? await ownPageMoves(tx, grid, range, marcherIds)
         : null;
+    // A walk whole times round a shape ends where it starts: set there, it stays a walk (P8)
+    const laps = box
+        ? await lapsEndingAt(tx, range, marcherIds)
+        : new Set<number>();
     const takeOut: TimelineMarcherMove[] = [];
     const toMove: TimelineMarcherMove[] = [];
     for (const move of moves) {
@@ -884,6 +890,7 @@ export const moveMarchersInRangeInTransaction = async ({
         }
         if (
             (own ? own.has(move.marcherId) : hasRows) &&
+            !laps.has(move.marcherId) &&
             !samePosition(point, await positionAt(move.marcherId, range.end)) &&
             samePosition(point, await positionAt(move.marcherId, range.start))
         ) {

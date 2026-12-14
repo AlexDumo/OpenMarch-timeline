@@ -27,10 +27,15 @@ import {
     keepLinkedWalksTrueInTransaction,
     notifyShapeWalkReport,
     readWalkUpkeepBefore,
+    walkUpkeepWrote,
     type WalkUpkeep,
 } from "./shapeWalkUpkeep";
-import { keepOntoTrailsTrueInTransaction } from "./shapeOntoUpkeep";
 import {
+    keepOntoTrailsTrueInTransaction,
+    ontoUpkeepWrote,
+} from "./shapeOntoUpkeep";
+import {
+    keepShapeTurnsTrueAfterWalksInTransaction,
     keepShapeTurnsTrueInTransaction,
     readTurnLinksBefore,
     notifyShapeTurnReport,
@@ -377,16 +382,24 @@ export const transactionWithHistory = async <T>(
                 // #1208)
                 walks = await keepLinkedWalksTrueInTransaction(tx, walksBefore);
                 // Lines rippled onto a shape walk its own line: an edit to the shape writes their
-                // trails' shape part again, onto another form they walk straight (P10, K22);
-                // their ended links join the walk report
+                // trails' shape part again; onto another form, or re-dealt out of trail order,
+                // they walk straight (P10, K22). Their ended links join the walk report
                 const onto = await keepOntoTrailsTrueInTransaction(tx);
                 if (onto.ended.length > 0)
                     walks = {
-                        rewritten: walks?.rewritten ?? [],
-                        endsMoved: walks?.endsMoved ?? [],
-                        joined: walks?.joined ?? [],
-                        ended: [...(walks?.ended ?? []), ...onto.ended],
+                        ...walks,
+                        ended: [...walks.ended, ...onto.ended],
                     };
+                // What the walks wrote (end spots moved with them, their own end marks saved
+                // again), and the trails onto a shape taken away, are what turns ride from: the
+                // turns are laid again from it, once (the turns write nothing a walk or a line
+                // onto a shape reads)
+                if (walkUpkeepWrote(walks) || ontoUpkeepWrote(onto))
+                    turns = await keepShapeTurnsTrueAfterWalksInTransaction(
+                        tx,
+                        turns,
+                        turnLinksBefore,
+                    );
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 

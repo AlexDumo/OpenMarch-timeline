@@ -11,13 +11,15 @@
  * The shape is taken as it stands where the window starts; the window is the edit window the
  * Follow tool works in (the page in Basic). On the page where the shape is placed or changes, it
  * isn't slid (K29): the line's own Follow opens if the marchers stand in a line there, and
- * otherwise its refusal says to go to the next page. Inside isolation it's refused.
+ * otherwise its refusal says to go to the next page. A walker dragged off its end spot doesn't
+ * change it: the walk can be slid again. Inside isolation it's refused.
  *
  * The walk itself is P5's writer (`db-functions/timelineShapeWalk.ts`); this is the gesture over it.
  */
 import { useMemo } from "react";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
+import { walkChangeAt } from "@/db-functions/shapeWalkUpkeep";
 import {
     readShapeSlide,
     slideShapeRound,
@@ -51,7 +53,7 @@ import {
     placedBoxesAt,
     usePlacedBoxStore,
 } from "@/shapes/placed/placedBoxStore";
-import type { PlacedBox } from "@/shapes/placed/placedBox";
+import type { PlacedBox, PlacedRecipe } from "@/shapes/placed/placedBox";
 import { lapOf, walkRoundReason } from "@/shapes/placed/walkRoundBlock";
 import type { PathTarget } from "./pathTarget";
 import { usePathPenStore, type PathSession } from "./pathPenStore";
@@ -179,6 +181,26 @@ export const slideTooEarlyReason = (): string =>
     );
 
 /**
+ * K29: why the slide doesn't open on the shape whose marks are `marks` over the window `(start,
+ * end]`, or null when it does. Placed (or changed) inside the window, the shape doesn't stand there
+ * as it does where the window starts; the walk's own mark at the window's end doesn't count (a
+ * walker dragged off its end spot), so the walk can be slid again (`walkChangeAt`). Changed only
+ * where the window ends (a bean, P8), the reason says how to take that away.
+ */
+export function slideEarlyReason(
+    marks: readonly PlacedRecipe[],
+    start: number,
+    end: number,
+): string | null {
+    const change = walkChangeAt(marks, start, end);
+    if (change === null) return null;
+    if (!marks.some((r) => r.beat <= start + 1e-9))
+        return slideTooEarlyReason();
+    // The designer's mark where a walk ends (a bean, P8): taken away, the walk can be slid again
+    return walkRoundReason(change === "end" ? "changesAtEnd" : "changesHere");
+}
+
+/**
  * Opens the slide on shape `box` for the selection `openedFor` (`slideShapeFor`), or says why
  * not. The window is the canvas edit's (the page in Basic); the shape as it stands where it starts.
  */
@@ -195,17 +217,14 @@ export async function openFollowSlide(
     if (start === null)
         return { kind: "early", reason: walkRoundReason("pageOne") };
     const shapeKey = box.recipe.shapeKey;
-    const marks = usePlacedBoxStore
-        .getState()
-        .recipes.filter((r) => r.shapeKey === shapeKey);
-    // K29: placed (or changed) at the end of this move, so the shape doesn't stand where it starts
-    if (marks.some((r) => r.beat > start + 1e-9 && r.beat <= plan.beat + 1e-9))
-        return {
-            kind: "early",
-            reason: marks.some((r) => r.beat <= start + 1e-9)
-                ? walkRoundReason("changesHere")
-                : slideTooEarlyReason(),
-        };
+    const early = slideEarlyReason(
+        usePlacedBoxStore
+            .getState()
+            .recipes.filter((r) => r.shapeKey === shapeKey),
+        start,
+        plan.beat,
+    );
+    if (early !== null) return { kind: "early", reason: early };
     const resolver = useTimelineResolverStore.getState().resolver;
     let base: ShapeSlideBase;
     try {

@@ -374,11 +374,21 @@ export async function ontoTrailsAreTrue(
 export interface OntoUpkeep {
     /** The trail routes whose shape part it wrote again */
     readonly rewritten: readonly number[];
+    /** The trails it took away, so their members walk straight (their routes) */
+    readonly removed: readonly number[];
     /** Every link it ended, with why (nothing is shown) */
     readonly ended: readonly EndedWalkLink[];
 }
 
-const NOTHING: OntoUpkeep = { rewritten: [], ended: [] };
+const NOTHING: OntoUpkeep = { rewritten: [], removed: [], ended: [] };
+
+/**
+ * Whether the onto upkeep wrote anything a turn rides from (`report`): a trail it took away, whose
+ * members now walk straight, so a turning shape's riders may be laid on that move
+ * (`keepShapeTurnsTrueAfterWalksInTransaction`)
+ */
+export const ontoUpkeepWrote = (report: OntoUpkeep): boolean =>
+    report.removed.length > 0;
 
 /** The line of a trail's move: who's in it, by id */
 async function lineOf(
@@ -423,12 +433,14 @@ export async function keepOntoTrailsTrueInTransaction(
     const edited = shapeMarksEditedIn(tx);
     const S = schema.timeline_route_sources;
     const rewritten: number[] = [];
+    const removed: number[] = [];
     const ended: EndedWalkLink[] = [];
     const end = async (site: OntoSite, reason: OntoEndReason) => {
         const line = await lineOf(tx, site.trail?.transitionId);
         if (reason === "anotherForm" && site.trail) {
             // The members walk straight to their end spots (Remove trail); its link goes with it
             await removeTrailInTransaction({ tx, routeId: site.routeId });
+            removed.push(site.routeId);
         }
         await tx.delete(S).where(eq(S.id, site.linkId));
         for (const marcherId of line.length > 0 ? line : [null])
@@ -468,7 +480,7 @@ export async function keepOntoTrailsTrueInTransaction(
     }
     return rewritten.length === 0 && ended.length === 0
         ? NOTHING
-        : { rewritten, ended };
+        : { rewritten, removed, ended };
 }
 
 /**

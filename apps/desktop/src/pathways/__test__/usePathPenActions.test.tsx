@@ -486,6 +486,7 @@ describeDbTests("usePathPenActions: the slide (bean council D7, P7)", (it) => {
                 shapeKey: 1,
                 stored: 0,
                 offSpot: [],
+                taken: [],
             },
             track: loopTrack(loop)!,
             spots: 0,
