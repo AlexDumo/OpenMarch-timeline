@@ -13,13 +13,17 @@
  * - every transition ending at or before beat 1 goes, with its lanes, destinations and
  *   assignments, and so does any other assignment or Held mark ending there;
  * - a timeline ending at or before beat 1 then holds nothing and goes, with its page-move label
- *   (`timeline_page_moves`) and, in a file whose recipes still hang off a move, the shape recipes
- *   saved on it (both `ON DELETE CASCADE`, done by hand since foreign keys may be off here);
- * - a shape or ungroup mark standing after the starting spots but at or before beat 1 goes too
- *   when it lists a marcher whose deleted move ends exactly there: once recipes stand at a count
- *   (0032), that is where such a move's recipe was put (its move's end, or its timeline's). A mark
- *   there that lists none of them isn't that move's, so it stays, as does any designer data the
- *   moves don't explain. Order marks stand at a count of their own, not a move's end, so they stay;
+ *   (`timeline_page_moves`) and the shape recipes saved on it (both `ON DELETE CASCADE`, done by
+ *   hand since foreign keys may be off here). A file saved before 0032 says which recipes those
+ *   are (`timeline_id`), but the open runs 0032 first, which puts each at its move's end and drops
+ *   the column: so the open reads them before its migrations (`recipesOnMovesBeforeShowStart`)
+ *   and hands them to the cleanup;
+ * - in a file that already stood its recipes at a count (0032) when it was saved, nothing says
+ *   whose a recipe was, so a shape or ungroup mark standing after the starting spots but at or
+ *   before beat 1 goes when it lists a marcher whose deleted move ends exactly there: that is
+ *   where such a move's recipe was put (its move's end, or its timeline's). A mark there that
+ *   lists none of them isn't that move's, so it stays, as does any designer data the moves don't
+ *   explain. Order marks stand at a count of their own, not a move's end, so they stay;
  * - a route those moves walked that nobody walks any more goes too, with its lanes and links,
  *   as `sweepOrphanRoutesInTransaction` does after an edit (E-R3: every route is walked).
  *
@@ -72,14 +76,47 @@ export function movesBeforeShowStartPending(db: DatabaseSync): boolean {
     );
 }
 
-/** Deletes the moves that end before the show starts (see the file comment). */
-export function dropMovesBeforeShowStart(db: DatabaseSync): void {
+/**
+ * The shape recipes saved on a timeline that ends before the show starts, read while recipes
+ * still hang off a move (`timeline_id`, before 0032): the open reads them before its migrations
+ * and passes them to `dropMovesBeforeShowStart`, since 0032 puts each at its move's end and drops
+ * the column that says whose it was. Null when the file's recipes don't hang off a move, or
+ * nothing ends before the show starts.
+ */
+export function recipesOnMovesBeforeShowStart(
+    db: DatabaseSync,
+): readonly number[] | null {
+    if (
+        !movesBeforeShowStartPending(db) ||
+        !hasTable(db, "timeline_shape_recipes") ||
+        !hasColumn(db, "timeline_shape_recipes", "timeline_id")
+    )
+        return null;
+    return db
+        .prepare(
+            `SELECT id FROM timeline_shape_recipes
+              WHERE timeline_id IN (SELECT id FROM timelines WHERE end_beat <= ${SHOW_START_BEAT})
+              ORDER BY id`,
+        )
+        .all()
+        .map((r) => Number(r.id));
+}
+
+/**
+ * Deletes the moves that end before the show starts (see the file comment). `savedOnThem` is what
+ * `recipesOnMovesBeforeShowStart` read before the open's migrations: exactly those recipes go,
+ * whatever the file's recipes look like now. Without it, the file's own columns say.
+ */
+export function dropMovesBeforeShowStart(
+    db: DatabaseSync,
+    savedOnThem: readonly number[] | null = null,
+): void {
     if (!movesBeforeShowStartPending(db)) return;
     const early = `SELECT id FROM timeline_transitions WHERE end_beat <= ${SHOW_START_BEAT}`;
     const earlyTimelines = `SELECT id FROM timelines WHERE end_beat <= ${SHOW_START_BEAT}`;
     const lanes = hasTable(db, "timeline_lanes");
     const routes = hasTable(db, "timeline_routes");
-    const atCount = recipesStandAtCount(db);
+    const atCount = savedOnThem === null && recipesStandAtCount(db);
     db.exec("BEGIN IMMEDIATE");
     try {
         if (atCount) readEarlyEnds(db, early);
@@ -116,7 +153,12 @@ export function dropMovesBeforeShowStart(db: DatabaseSync): void {
             db.exec(
                 `DELETE FROM timeline_held_marks WHERE end_beat <= ${SHOW_START_BEAT}`,
             );
-        const earlyRecipes = earlyRecipesSql(db, earlyTimelines);
+        const earlyRecipes =
+            savedOnThem === null
+                ? earlyRecipesSql(db, earlyTimelines)
+                : hasTable(db, "timeline_shape_recipes")
+                  ? `SELECT value AS id FROM json_each('${JSON.stringify(savedOnThem.map(Number))}')`
+                  : null;
         if (earlyRecipes) deleteRecipes(db, earlyRecipes);
         const goneTimelines = `SELECT id FROM timelines WHERE end_beat <= ${SHOW_START_BEAT}
              AND id NOT IN (SELECT timeline_id FROM timeline_transitions)`;
@@ -191,8 +233,9 @@ function recipesStandAtCount(db: DatabaseSync): boolean {
 /**
  * The shape recipes the early moves leave behind (see the file comment), as a query of their ids,
  * or null when the file has no recipes. A recipe hangs off a move (`timeline_id`) before 0032 and
- * stands at a count (`beat`) after it: there, only a shape or ungroup mark that lists a marcher at
- * a count one of its early moves ends (`temp.early_ends`, filled by `dropMovesBeforeShowStart`).
+ * stands at a count (`beat`) after it: there, in a file saved that way, only a shape or ungroup
+ * mark that lists a marcher at a count one of its early moves ends (`temp.early_ends`, filled by
+ * `dropMovesBeforeShowStart`).
  */
 function earlyRecipesSql(
     db: DatabaseSync,
