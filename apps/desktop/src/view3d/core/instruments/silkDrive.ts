@@ -2,8 +2,8 @@
 /**
  * What moves a silk at a count ({@link SilkDriveInput}), worked out from
  * where its frame is now and where it was a short while ago: the guard moves
- * plan's "Silk". The three frames come from the bake at the count and at two
- * earlier instants ({@link silkLagCounts}), never from the frames drawn
+ * plan's "Silk". The frames come from the bake at the count and at five
+ * earlier moments ({@link silkLagCounts}), never from the frames drawn
  * before, so the same count gives the same silk however the clock got there.
  *
  * A frame here is the silk frame in its performer's own space (the
@@ -14,17 +14,26 @@
  * Also how a drive is laid out for the shader: {@link SILK_DRIVE_TEXELS}
  * RGBA texels a silk ({@link writeSilkDrive}). Pure: no three.js.
  */
-import { SILK_NO_GROUND, SILK_PHYSICS, type SilkDriveInput } from "./silkWave";
+import {
+    SILK_NO_GROUND,
+    SILK_PHYSICS,
+    silkHang,
+    type SilkDriveInput,
+} from "./silkWave";
 
 type Matrix = ArrayLike<number>;
 
-/** How far back the two earlier instants are, in counts lasting `secondsPerCount`. */
-export function silkLagCounts(secondsPerCount: number): [number, number] {
-    if (!(secondsPerCount > 0)) return [0, 0];
-    return [
-        SILK_PHYSICS.hoistWindow / secondsPerCount,
-        SILK_PHYSICS.flyWindow / secondsPerCount,
-    ];
+/** How far back each earlier read is, the nearest first, s. */
+export const SILK_READ_SECONDS: readonly number[] = Array.from(
+    { length: SILK_PHYSICS.reads },
+    (_, j) => (j + 1) * SILK_PHYSICS.readStep,
+);
+
+/** How far back the earlier reads are, in counts that all last `secondsPerCount`. */
+export function silkLagCounts(secondsPerCount: number): number[] {
+    return SILK_READ_SECONDS.map((s) =>
+        secondsPerCount > 0 ? s / secondsPerCount : 0,
+    );
 }
 
 /** The inverse of affine `m` (column-major 4 × 4) into `out` (12: 3 × 3 by columns, then the translation); false when it has none. */
@@ -77,16 +86,20 @@ function turnInto(
 
 const S = {
     inv: new Array<number>(12).fill(0),
-    v: [0, 0, 0],
     drive: {
-        top1: [0, 0, 0],
-        bottom1: [0, -1, 0],
-        top2: [0, 0, 0],
-        bottom2: [0, -1, 0],
+        tops: SILK_READ_SECONDS.map(() => [0, 0, 0]),
+        bottoms: SILK_READ_SECONDS.map(() => [0, -1, 0]),
         down: [0, -1, 0],
         drift: [0, 0, 0],
         height: SILK_NO_GROUND,
+        hang: [1, 0, 0],
     } as SilkDriveInput,
+    axes: [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+    ],
+    hang: [0, 0, 0],
 };
 
 /** Where `past` puts the silk point (0, y, 0), in the frame `inv` is the inverse of. */
@@ -104,57 +117,82 @@ function pastPoint(inv: number[], past: Matrix, y: number, out: number[]) {
 
 /**
  * The drive of a silk `header` m down its pole whose frame is `now`, and was
- * `past1` and `past2` at the two earlier instants. Its performer travels at
- * (`vx`, `vz`) m/s in their own space and turns at `turn` rad/s,
- * counterclockwise seen from above. Into `out`, which it returns; the same
- * object every call when none is given.
+ * `past[j]` at each earlier read, the nearest first (`SILK_PHYSICS.reads`
+ * of them). Its performer travels at (`vx`, `vz`) m/s in their own space and
+ * turns at `turn` rad/s, counterclockwise seen from above. `mirror` is −1
+ * for a mirror image. Into `out`, which it returns; the same object every
+ * call when none is given.
+ *
+ * Its hang is the mean of how it would hang from the pole as the pole stood
+ * at each read and stands now: a pole that leans over past upright takes
+ * the silk to its other side over what the silk remembers, not at once.
  */
 export function silkDrive(
     now: Matrix,
-    past1: Matrix,
-    past2: Matrix,
+    past: readonly Matrix[],
     header: number,
     vx = 0,
     vz = 0,
     turn = 0,
+    mirror = 1,
     out: SilkDriveInput = S.drive,
 ): SilkDriveInput {
-    const d = out as unknown as Record<
-        Exclude<keyof SilkDriveInput, "height">,
-        number[]
-    >;
+    const faceBias = (mirror < 0 ? -1 : 1) * SILK_PHYSICS.faceBias;
+    const hang = (out.hang ??= [0, 0, 0]) as number[];
+    const tops = out.tops as number[][];
+    const bottoms = out.bottoms as number[][];
+    const down = out.down as number[];
+    const drift = out.drift as number[];
     const inv = S.inv;
-    if (
-        !finite(now) ||
-        !finite(past1) ||
-        !finite(past2) ||
-        !invertAffine(now, inv)
-    ) {
+    const n = tops.length;
+    let readable = finite(now) && invertAffine(now, inv);
+    for (let j = 0; j < n && readable; j++)
+        readable = j < past.length && finite(past[j]);
+    if (!readable) {
         // nothing to read: a still pole standing up
-        for (const k of ["top1", "top2", "drift"] as const)
-            d[k][0] = d[k][1] = d[k][2] = 0;
-        for (const k of ["bottom1", "bottom2"] as const) {
-            d[k][0] = d[k][2] = 0;
-            d[k][1] = -header;
+        for (let j = 0; j < n; j++) {
+            tops[j][0] = tops[j][1] = tops[j][2] = 0;
+            bottoms[j][0] = bottoms[j][2] = 0;
+            bottoms[j][1] = -header;
         }
-        d.down[0] = d.down[2] = 0;
-        d.down[1] = -1;
+        drift[0] = drift[1] = drift[2] = 0;
+        down[0] = down[2] = 0;
+        down[1] = -1;
         out.height = SILK_NO_GROUND;
+        silkHang(down, faceBias, hang);
         return out;
     }
-    pastPoint(inv, past1, 0, d.top1);
-    pastPoint(inv, past1, -header, d.bottom1);
-    pastPoint(inv, past2, 0, d.top2);
-    pastPoint(inv, past2, -header, d.bottom2);
+    for (let j = 0; j < n; j++) {
+        pastPoint(inv, past[j], 0, tops[j]);
+        pastPoint(inv, past[j], -header, bottoms[j]);
+    }
     // the ground is under the performer's feet
     out.height = now[13];
-    turnInto(inv, 0, -1, 0, d.down, 0);
-    const l = Math.hypot(d.down[0], d.down[1], d.down[2]) || 1;
-    for (let k = 0; k < 3; k++) d.down[k] /= l;
+    turnInto(inv, 0, -1, 0, down, 0);
+    const l = Math.hypot(down[0], down[1], down[2]) || 1;
+    for (let k = 0; k < 3; k++) down[k] /= l;
     // the travel, and the turn about the performer's own upright where the hoist's middle is
     const rx = now[12] - (now[4] * header) / 2;
     const rz = now[14] - (now[6] * header) / 2;
-    turnInto(inv, vx + turn * rz, 0, vz - turn * rx, d.drift, 0);
+    turnInto(inv, vx + turn * rz, 0, vz - turn * rx, drift, 0);
+    // how it hangs from the pole as it stands now, and as it stood at each read
+    silkHang(down, faceBias, hang);
+    const [ax, ay, az] = S.axes;
+    for (let j = 0; j < n; j++) {
+        const m = past[j];
+        turnInto(inv, m[0], m[1], m[2], ax, 0);
+        turnInto(inv, m[4], m[5], m[6], ay, 0);
+        turnInto(inv, m[8], m[9], m[10], az, 0);
+        for (const a of S.axes) {
+            const al = Math.hypot(a[0], a[1], a[2]) || 1;
+            for (let k = 0; k < 3; k++) a[k] /= al;
+        }
+        silkHang(down, faceBias, S.hang, ax, ay, az);
+        for (let k = 0; k < 3; k++) hang[k] += S.hang[k];
+    }
+    const hl = Math.hypot(hang[0], hang[1], hang[2]);
+    if (hl > 1e-6) for (let k = 0; k < 3; k++) hang[k] /= hl;
+    else silkHang(down, faceBias, hang);
     return out;
 }
 
@@ -164,25 +202,26 @@ function finite(m: Matrix): boolean {
     return true;
 }
 
-/** RGBA texels a silk takes in the drive texture. */
-export const SILK_DRIVE_TEXELS = 6;
+/** RGBA texels a silk takes in the drive texture: one for each read's top, one for its bottom, and one for the hang. */
+export const SILK_DRIVE_TEXELS = 2 * SILK_PHYSICS.reads + 1;
 /** Floats a silk takes in the drive texture. */
 export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
 
 /**
  * Writes a silk's drive and phases into `data` from float `o`, as the shader
- * reads them:
+ * reads them: the five reads' tops, then their bottoms, the nearest read
+ * first, with the rest in the fourth float of each.
  *
- * | Texel | xyz     | w           |
- * | ----- | ------- | ----------- |
- * | 0     | top1    | drift x     |
- * | 1     | bottom1 | drift y     |
- * | 2     | top2    | drift z     |
- * | 3     | bottom2 | wave phase  |
- * | 4     | down    | belly phase |
- * | 5     | height  |             |
+ * | Texel | xyz      | w           |     | Texel | xyz         | w      |
+ * | ----- | -------- | ----------- | --- | ----- | ----------- | ------ |
+ * | 0     | tops[0]  | drift x     |     | 5     | bottoms[0]  | down x |
+ * | 1     | tops[1]  | drift y     |     | 6     | bottoms[1]  | down y |
+ * | 2     | tops[2]  | drift z     |     | 7     | bottoms[2]  | down z |
+ * | 3     | tops[3]  | wave phase  |     | 8     | bottoms[3]  | height |
+ * | 4     | tops[4]  | belly phase |     | 9     | bottoms[4]  |        |
  *
- * (the height in the last texel's x alone)
+ * and in texel 10 the hang. `mirror` (−1 for a mirror image) is for a drive
+ * with no hang of its own: it is given the one from its pole as it stands.
  */
 export function writeSilkDrive(
     data: Float32Array,
@@ -190,22 +229,28 @@ export function writeSilkDrive(
     d: SilkDriveInput,
     wavePhase: number,
     bellyPhase: number,
+    mirror = 1,
 ): void {
+    const n = SILK_PHYSICS.reads;
+    for (let j = 0; j < n; j++)
+        for (let k = 0; k < 3; k++) {
+            data[o + j * 4 + k] = d.tops[j][k];
+            data[o + (n + j) * 4 + k] = d.bottoms[j][k];
+        }
+    const h = d.height ?? SILK_NO_GROUND;
     for (let k = 0; k < 3; k++) {
-        data[o + k] = d.top1[k];
-        data[o + 4 + k] = d.bottom1[k];
-        data[o + 8 + k] = d.top2[k];
-        data[o + 12 + k] = d.bottom2[k];
-        data[o + 16 + k] = d.down[k];
+        data[o + k * 4 + 3] = d.drift[k];
+        data[o + (n + k) * 4 + 3] = d.down[k];
     }
-    data[o + 3] = d.drift[0];
-    data[o + 7] = d.drift[1];
-    data[o + 11] = d.drift[2];
     data[o + 15] = wavePhase;
     data[o + 19] = bellyPhase;
-    const h = d.height ?? SILK_NO_GROUND;
-    data[o + 20] = Number.isFinite(h) ? h : SILK_NO_GROUND;
-    data[o + 21] = data[o + 22] = data[o + 23] = 0;
+    data[o + (n + 3) * 4 + 3] = Number.isFinite(h) ? h : SILK_NO_GROUND;
+    data[o + (n + 4) * 4 + 3] = 0;
+    const hang =
+        d.hang ??
+        silkHang(d.down, (mirror < 0 ? -1 : 1) * SILK_PHYSICS.faceBias, S.hang);
+    for (let k = 0; k < 3; k++) data[o + 2 * n * 4 + k] = hang[k];
+    data[o + 2 * n * 4 + 3] = 0;
 }
 
 /** The drive and phases {@link writeSilkDrive} wrote at float `o` of `data`. */
@@ -213,38 +258,49 @@ export function readSilkDrive(
     data: ArrayLike<number>,
     o: number,
 ): { drive: SilkDriveInput; wavePhase: number; bellyPhase: number } {
+    const n = SILK_PHYSICS.reads;
     const v = (t: number) => [
         data[o + t * 4],
         data[o + t * 4 + 1],
         data[o + t * 4 + 2],
     ];
+    const w = (t: number) => data[o + t * 4 + 3];
     return {
         drive: {
-            top1: v(0),
-            bottom1: v(1),
-            top2: v(2),
-            bottom2: v(3),
-            down: v(4),
-            drift: [data[o + 3], data[o + 7], data[o + 11]],
-            height: data[o + 20],
+            tops: Array.from({ length: n }, (_, j) => v(j)),
+            bottoms: Array.from({ length: n }, (_, j) => v(n + j)),
+            down: [w(n), w(n + 1), w(n + 2)],
+            drift: [w(0), w(1), w(2)],
+            height: w(n + 3),
+            hang: v(2 * n),
         },
-        wavePhase: data[o + 15],
-        bellyPhase: data[o + 19],
+        wavePhase: w(3),
+        bellyPhase: w(4),
     };
 }
 
 /** The shader's copy of {@link readSilkDrive}: `silkDriveAt(tex, silk, phases)`. */
 export const silkDriveShader = (perRow: number) => /* glsl */ `
 SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
+  const int READS = ${SILK_PHYSICS.reads};
   ivec2 at = ivec2((silk % ${perRow}) * ${SILK_DRIVE_TEXELS}, silk / ${perRow});
-  vec4 a = texelFetch(tex, at, 0);
-  vec4 b = texelFetch(tex, at + ivec2(1, 0), 0);
-  vec4 c = texelFetch(tex, at + ivec2(2, 0), 0);
-  vec4 d = texelFetch(tex, at + ivec2(3, 0), 0);
-  vec4 e = texelFetch(tex, at + ivec2(4, 0), 0);
-  float height = texelFetch(tex, at + ivec2(5, 0), 0).x;
-  phases = vec2(d.w, e.w);
-  return SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w), height);
+  SilkDrive d;
+  float top[READS];
+  float bottom[READS];
+  for (int j = 0; j < READS; j++) {
+    vec4 a = texelFetch(tex, at + ivec2(j, 0), 0);
+    vec4 b = texelFetch(tex, at + ivec2(READS + j, 0), 0);
+    d.top[j] = a.xyz;
+    d.bottom[j] = b.xyz;
+    top[j] = a.w;
+    bottom[j] = b.w;
+  }
+  d.drift = vec3(top[0], top[1], top[2]);
+  d.down = vec3(bottom[0], bottom[1], bottom[2]);
+  d.height = bottom[3];
+  d.hang = texelFetch(tex, at + ivec2(2 * READS, 0), 0).xyz;
+  phases = vec2(top[3], top[4]);
+  return d;
 }
 `;
 

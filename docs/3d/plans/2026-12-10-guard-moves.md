@@ -221,6 +221,10 @@ position difference over a window is an average velocity, so the silk has a shor
 without state: scrubbing, playing backward, jumping and video export all draw the same
 silk for the same count.
 
+_As built (2026-12-14) it reads five earlier moments, every 0.12 s back to 0.6 s in time
+through the tempo map, and settles in about 0.6 s: [props-spec.md](../props-spec.md)
+section 7 has what is built._
+
 - It hangs toward the real ground at any pole angle, streams opposite the motion, curls
   behind in a spin, carries on briefly when the pole stops and settles in about a third
   of a second, and floats in a toss.

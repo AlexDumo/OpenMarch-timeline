@@ -22,6 +22,7 @@ import {
 } from "@/view3d/core/instruments/silkWave";
 import {
     SILK_DRIVE_FLOATS,
+    SILK_READ_SECONDS,
     readSilkDrive,
 } from "@/view3d/core/instruments/silkDrive";
 import { Composer } from "@/view3d/render/composer";
@@ -556,9 +557,10 @@ describe("SilkSet", () => {
         };
         const driveAt = (count: number) => {
             const m = motion.update(count);
-            // 120 bpm: 0.12 s and 0.30 s are 0.24 and 0.6 counts
+            // 120 bpm: every 0.12 s back to 0.6 s is every 0.24 counts back to 1.2
+            expect(m.past).toHaveLength(5);
             expect(count - m.past[0]).toBeCloseTo(0.24, 9);
-            expect(count - m.past[1]).toBeCloseTo(0.6, 9);
+            expect(count - m.past[4]).toBeCloseTo(1.2, 9);
             set.writeMotion(m, still, count, f.heading, f.scale);
             return readSilkDrive(set.drives, 0).drive;
         };
@@ -568,9 +570,11 @@ describe("SilkSet", () => {
         expect(speed(standing)).toBe(0);
         // nothing moved: both past hoists are where it is now
         const rest = silkRestDrive(0.9);
-        for (const k of ["top1", "bottom1", "top2", "bottom2"] as const)
-            for (let c = 0; c < 3; c++)
-                expect(standing[k][c]).toBeCloseTo(rest[k][c], 5);
+        for (const k of ["tops", "bottoms"] as const)
+            standing[k].forEach((was, j) => {
+                for (let c = 0; c < 3; c++)
+                    expect(was[c]).toBeCloseTo(rest[k][j][c], 5);
+            });
         // the ground is a unit vector away
         expect(Math.hypot(...Array.from(standing.down))).toBeCloseTo(1, 5);
         // marching 0.3 m a count at 120 bpm
@@ -585,11 +589,11 @@ describe("SilkSet", () => {
         const none = readSilkDrive(set.drives, 0).drive;
         expect(speed(none)).toBe(0);
         expect(Array.from(none.down)).toEqual([0, -1, 0]);
-        expect(none.bottom2[1]).toBeCloseTo(-0.9, 6);
+        expect(none.bottoms[4][1]).toBeCloseTo(-0.9, 6);
         set.dispose();
     });
 
-    it("reads the pole 0.12 s and 0.30 s back in time, whatever the tempo does between", () => {
+    it("reads the pole every 0.12 s back to 0.6 s in time, whatever the tempo does between", () => {
         // 8 counts at 180 bpm, then 90 bpm
         const beats = Array.from({ length: 24 }, (_, k) => ({
             id: k + 1,
@@ -601,17 +605,15 @@ describe("SilkSet", () => {
         const motion = new SilkMotion(showPlans, clock, [0]);
         for (const c of [3, 7.9, 8, 8.05, 8.2, 8.44, 9, 15]) {
             const { past } = motion.update(c);
-            expect(msAtCount(clock, c) - msAtCount(clock, past[0])).toBeCloseTo(
-                120,
-                6,
-            );
-            expect(msAtCount(clock, c) - msAtCount(clock, past[1])).toBeCloseTo(
-                300,
-                6,
+            past.forEach((p, j) =>
+                expect(msAtCount(clock, c) - msAtCount(clock, p)).toBeCloseTo(
+                    120 * (j + 1),
+                    6,
+                ),
             );
         }
-        // just after the change the far instant is still in the fast counts: 0.9 counts back, not 0.45
-        expect(8.05 - motion.update(8.05).past[1]).toBeGreaterThan(0.8);
+        // just after the change the reads are still in the fast counts: 0.36 s is 1.03 counts back, not 0.54
+        expect(8.05 - motion.update(8.05).past[2]).toBeGreaterThan(1);
     });
 
     it("reads what the hands played a moment ago, not what they play now", async () => {
@@ -634,7 +636,7 @@ describe("SilkSet", () => {
         set.writeMotion(
             {
                 seconds: 0,
-                past: [20 - 0.24, 20 - 0.6],
+                past: [0.24, 0.48, 0.72, 0.96, 1.2].map((lag) => 20 - lag),
                 velocity: new Float32Array(2),
                 turn: new Float32Array(1),
                 distance: new Float64Array(1),
@@ -643,11 +645,14 @@ describe("SilkSet", () => {
             bones,
             20,
         );
-        // now as the channel is, 0.12 s ago the same, 0.3 s (0.6 counts) ago the play before
+        // now as the channel is, 0.12 s and 0.24 s ago the same, before that the play before
         expect(asked).toEqual([
             [20, undefined],
             [20 - 0.24, undefined],
-            [20 - 0.6, before],
+            [20 - 0.48, undefined],
+            [20 - 0.72, before],
+            [20 - 0.96, before],
+            [20 - 1.2, before],
         ]);
         set.dispose();
     });
@@ -744,10 +749,9 @@ describe("silks over a real bake", () => {
             set.writeMotion(
                 {
                     seconds: msAtCount(clock, c) / 1000,
-                    past: [
-                        countBefore(clock, c, 0.12),
-                        countBefore(clock, c, 0.3),
-                    ],
+                    past: SILK_READ_SECONDS.map((lag) =>
+                        countBefore(clock, c, lag),
+                    ),
                     velocity: new Float32Array(2),
                     turn: new Float32Array(1),
                     distance: new Float64Array(1),
@@ -783,7 +787,7 @@ describe("silks over a real bake", () => {
                 Array.from({ length: 9 }, (_, j) =>
                     Array.from({ length: 9 }, (_, i) => point(i / 8, j / 8)),
                 );
-            return { drives: Array.from(set.drives), corners, grid };
+            return { drives: Array.from(set.drives), corners, grid, point };
         };
         return { events, at, set };
     }
@@ -810,6 +814,104 @@ describe("silks over a real bake", () => {
         }
         return { worst, where };
     }
+
+    /**
+     * The most the silk's free end turns in one frame (a sixtieth of a
+     * second) from count clock `from` to `to`, degrees, and the count it
+     * does: the way from the hoist to the fly's edge, along its top, middle
+     * and bottom strips, in the performer's space. A strip gathered short
+     * (on the ground, or slack) has no direction: it is taken up again
+     * where it has one, the turn spread over the frames between.
+     */
+    function mostTurn(
+        at: (c: number) => {
+            point: (u: number, v: number) => THREE.Vector3;
+        },
+        from: number,
+        to: number,
+    ) {
+        let worst = 0;
+        let where = from;
+        const last: ({ dir: THREE.Vector3; frame: number } | null)[] = [
+            null,
+            null,
+            null,
+        ];
+        let frame = 0;
+        for (let c = from; c <= to + 1e-9; c += SIXTIETH, frame++) {
+            const { point } = at(c);
+            for (let k = 0; k < 3; k++) {
+                const v = k / 2;
+                const along = point(1, v).sub(point(0, v));
+                if (along.length() < 0.2 * 1.37) continue;
+                along.normalize();
+                const before = last[k];
+                if (before) {
+                    const turn =
+                        THREE.MathUtils.radToDeg(before.dir.angleTo(along)) /
+                        (frame - before.frame);
+                    if (turn > worst) {
+                        worst = turn;
+                        where = c;
+                    }
+                }
+                last[k] = { dir: along, frame };
+            }
+        }
+        return { worst, where };
+    }
+
+    /**
+     * The most a silk's free end may turn in a frame at 60 a second through
+     * a stop: the end of a toss's prep, and its catch. 15 degrees is 900 a
+     * second: a half turn takes a fifth of a second or longer, some 12
+     * frames. It is well above anything the pole does to it there (the
+     * pole itself turns up to 9 degrees a frame in a toss) and a third of
+     * what it was when the silk went over in a frame or two (45 and 55
+     * degrees at this toss's prep and catch).
+     */
+    const STOP_TURN = 15;
+    /**
+     * And anywhere in a move: 20 degrees. The most is where a spin starts
+     * from rest, each stream coming to have its quarter of the cloth in a
+     * few frames while the pole turns under it.
+     */
+    const MOST_TURN = 20;
+
+    it.each([
+        ["a toss", "builtin:flag.toss", { turns: 2 }],
+        ["a pop", "builtin:flag.pop", {}],
+        ["a drop spin", "builtin:flag.dropSpin", {}],
+    ])(
+        "comes around at a bounded rate through %s: its prep, its air and its catch",
+        async (_, value, settings) => {
+            const { events, at, set } = await staged(value, settings);
+            const work = events.find((e) => e.work)!;
+            const release = work.work!.release;
+            // frame by frame at 60 a second: degrees the free end turns
+            const prep = mostTurn(at, work.from - 0.25, release);
+            const air = mostTurn(at, release, work.to - 0.25);
+            const caught = mostTurn(at, work.to - 0.25, work.to + 2);
+            if (process.env.SILK_TURNS)
+                // eslint-disable-next-line no-console -- the measurement this test exists to report
+                console.info(
+                    `${value}: prep ${prep.worst.toFixed(1)} at ${prep.where.toFixed(2)}, ` +
+                        `air ${air.worst.toFixed(1)} at ${air.where.toFixed(2)}, ` +
+                        `catch ${caught.worst.toFixed(1)} at ${caught.where.toFixed(2)} degrees a frame`,
+                );
+            expect(prep.worst, `prep, at count ${prep.where}`).toBeLessThan(
+                STOP_TURN,
+            );
+            expect(
+                caught.worst,
+                `catch, at count ${caught.where}`,
+            ).toBeLessThan(STOP_TURN);
+            expect(air.worst, `air, at count ${air.where}`).toBeLessThan(
+                MOST_TURN,
+            );
+            set.dispose();
+        },
+    );
 
     it.each([
         ["a drop spin", "builtin:flag.dropSpin", {}],

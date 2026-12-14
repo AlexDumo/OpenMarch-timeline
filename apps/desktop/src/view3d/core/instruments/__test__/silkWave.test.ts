@@ -10,7 +10,8 @@ import {
     silkPhases,
     silkPoint,
     silkRestDrive,
-    silkStripForces,
+    silkHang,
+    silkStreams,
     type SilkDriveInput,
     silkCutIndex,
     silkCutProfile,
@@ -30,32 +31,53 @@ const SIX_FT: SilkWaveInput = {
     wavePhase: 0,
     bellyPhase: 0,
 };
-const { hoistWindow: T1, flyWindow: T2 } = SILK_PHYSICS;
+const { reads: READS, readStep: STEP, streams: STREAMS } = SILK_PHYSICS;
 
-/** A pole that has moved at `v` m/s (in the silk frame) through both windows. */
-const moving = (v: number[], down = [0, -1, 0], header = SIX_FT.header) => ({
-    top1: v.map((x) => -x * T1),
-    bottom1: v.map((x, k) => (k === 1 ? -header : 0) - x * T1),
-    top2: v.map((x) => -x * T2),
-    bottom2: v.map((x, k) => (k === 1 ? -header : 0) - x * T2),
+/** A drive from where the hoist's top and bottom were `t` seconds ago, in the silk frame as it is now. */
+const history = (
+    top: (t: number) => number[],
+    bottom: (t: number) => number[],
+    down = [0, -1, 0],
+): SilkDriveInput => ({
+    tops: Array.from({ length: READS }, (_, j) => top((j + 1) * STEP)),
+    bottoms: Array.from({ length: READS }, (_, j) => bottom((j + 1) * STEP)),
     down,
     drift: [0, 0, 0],
 });
 
+/** A pole that has moved at `v` m/s (in the silk frame) for as long as the silk remembers. */
+const moving = (v: number[], down = [0, -1, 0], header = SIX_FT.header) =>
+    history(
+        (t) => v.map((x) => -x * t),
+        (t) => v.map((x, k) => (k === 1 ? -header : 0) - x * t),
+        down,
+    );
+
 /** A pole turning at `w` rad/s about the silk's face axis through the hoist's top. */
-const turning = (w: number, header = SIX_FT.header): SilkDriveInput => {
-    const bottom = (t: number) => [
-        -header * Math.sin(w * t),
-        -header * Math.cos(w * t),
-        0,
-    ];
+const turning = (w: number, header = SIX_FT.header): SilkDriveInput =>
+    history(
+        () => [0, 0, 0],
+        (t) => [-header * Math.sin(w * t), -header * Math.cos(w * t), 0],
+    );
+
+/** A pole that moved at `v` m/s until `ago` seconds ago and has been still since. */
+const stopped = (v: number[], ago: number, header = SIX_FT.header) =>
+    history(
+        (t) => v.map((x) => -x * Math.max(t - ago, 0)),
+        (t) =>
+            v.map((x, k) => (k === 1 ? -header : 0) - x * Math.max(t - ago, 0)),
+    );
+
+/** A drive with nothing lined up: the hoist's ends anywhere within `reach` m at each read. */
+const wild = (rnd: () => number, reach: number): SilkDriveInput => {
+    const v = () => [rnd() * reach, rnd() * reach, rnd() * reach];
+    const dn = [rnd(), rnd(), rnd()];
+    const l = Math.hypot(...dn) || 1;
     return {
-        top1: [0, 0, 0],
-        bottom1: bottom(T1),
-        top2: [0, 0, 0],
-        bottom2: bottom(T2),
-        down: [0, -1, 0],
-        drift: [0, 0, 0],
+        tops: Array.from({ length: READS }, v),
+        bottoms: Array.from({ length: READS }, v),
+        down: dn.map((x) => x / l),
+        drift: v(),
     };
 };
 
@@ -85,10 +107,12 @@ function fdNormal(u: number, v: number, s: SilkWaveInput) {
 }
 
 /**
- * The cosine a normal keeps with the finite-difference one (11 degrees): its
- * slopes come from strips a step away, not from the point itself.
+ * The cosine a normal keeps with the finite-difference one (20 degrees): its
+ * slopes come from strips a step away, not from the point itself, and the
+ * cloth has creases (where a stream comes to have all of a strip, where a
+ * bound takes hold) that a step can straddle.
  */
-const NORMAL_AGREES = 0.98;
+const NORMAL_AGREES = 0.94;
 
 const MOTIONS: [string, Partial<SilkWaveInput>][] = [
     ["at rest", {}],
@@ -155,16 +179,20 @@ describe("silk wave", () => {
             speedCoupling: 0.25,
         });
         expect(SILK_PHYSICS).toMatchObject({
-            hoistWindow: 0.12,
-            flyWindow: 0.3,
+            reads: 5,
+            readStep: 0.12,
+            streams: 4,
             terminalSpeed: 0.9,
+            streamSpeed: 1.8,
+            fastAir: [1.2, 2.4],
+            hangHold: 0.4,
+            rootLead: 0.6,
             inertia: 0.8,
             coupling: 0.5,
             sideBias: 0.3,
             maxTwist: 0.2,
             maxShear: 0.15,
             maxBend: 0.6,
-            stirred: [0.2, 1],
             faceBias: 0.08,
             groundClearance: 0.02,
             root: 0.25,
@@ -246,6 +274,23 @@ describe("silk wave", () => {
         for (let k = 0; k < 3; k++) expect(viaDrift[k]).toBeCloseTo(r[k], 9);
     });
 
+    it("streams about 45 degrees at the terminal speed, and nearly all the way in fast air", () => {
+        // across its face on a level pole, the ground on its fly side: weight and air square to each other
+        const lean = (speed: number) => {
+            const r = reach({
+                ...SIX_FT,
+                drive: moving([0, 0, speed], [1, 0, 0]),
+            });
+            return (Math.atan2(-r[2], r[0]) * 180) / Math.PI;
+        };
+        expect(lean(0)).toBeLessThan(5);
+        expect(lean(SILK_PHYSICS.terminalSpeed)).toBeGreaterThan(35);
+        expect(lean(SILK_PHYSICS.terminalSpeed)).toBeLessThan(50);
+        expect(lean(4)).toBeGreaterThan(75);
+        // faster, no farther: the streams have all of it but what its weight holds
+        expect(lean(8)).toBeCloseTo(lean(4), 6);
+    });
+
     it("trails a pole that turns, more the farther from the turn's center", () => {
         // turning about the hoist's top, the bottom of the hoist swings toward +X
         const s = { ...SIX_FT, drive: turning(6) };
@@ -257,91 +302,168 @@ describe("silk wave", () => {
         // the bottom strip is thrown back against the swing
         expect(lean(0)).toBeLessThan(-0.5 * SIX_FT.fly);
         // and feels more air than the top one, which is nearer the center
-        const air = (depth: number) =>
-            Math.hypot(...silkStripForces(depth, 0.9, s.drive).v1);
+        const air = (depth: number) => silkStreams(depth, 0.9, s.drive).speed;
         expect(air(1)).toBeGreaterThan(2 * air(0));
     });
 
-    it("curls: the fly follows the older motion, the cloth by the pole the newer", () => {
-        // moving along the face for the last 0.12 s only
-        const d = moving([0, 0, 2]);
-        d.top2 = [...d.top1];
-        d.bottom2 = [...d.bottom1];
-        const f = silkStripForces(0.5, 0.9, d);
-        expect(f.v1[2]).toBeCloseTo(2, 9);
-        expect(f.v2[2]).toBeCloseTo((2 * T1) / T2, 9);
+    it("remembers the air as four streams, each the pole's motion over two reads, a read apart", () => {
+        expect(STREAMS).toBe(4);
+        // 2 m/s along the face until 0.3 s ago, still since
+        const f = silkStreams(0.5, 0.9, stopped([0, 0, 2], 0.3));
+        // the newest covers the last 0.24 s: all still
+        expect(Math.hypot(...f.v[0])).toBeCloseTo(0, 9);
+        // the next, 0.12 to 0.36 s ago: moving for a quarter of it
+        expect(f.v[1][2]).toBeCloseTo(0.5, 9);
+        // 0.24 to 0.48 s ago: three quarters
+        expect(f.v[2][2]).toBeCloseTo(1.5, 9);
+        // the oldest, 0.36 to 0.6 s ago: all of it
+        expect(f.v[3][2]).toBeCloseTo(2, 9);
+        // each carries the cloth against its motion, and has it by its speed
+        expect(f.dir[3]).toEqual([-0, -0, -1]);
+        expect(f.pull[0]).toBe(0);
+        expect(f.pull[1]).toBeCloseTo(0.5 / SILK_PHYSICS.streamSpeed, 9);
+        expect(f.pull[3]).toBe(1);
+        expect(f.speed).toBeCloseTo(1, 9);
     });
 
-    it("has settled once the pole has been still for the fly's window", () => {
-        // it moved until 0.12 s ago: the cloth by the pole feels no air, the fly still does
-        const d = silkRestDrive(0.9) as { [k: string]: number[] };
-        d.top2 = [0, 0, -0.3];
-        d.bottom2 = [0, -0.9, -0.3];
-        const f = silkStripForces(0.5, 0.9, d as unknown as SilkDriveInput);
-        expect(Math.hypot(...f.v1)).toBe(0);
-        expect(Math.hypot(...f.v2)).toBeGreaterThan(0.5);
-        // still for 0.3 s: the same as a pole that never moved
-        const still = moving([0, 0, 0]);
-        expect(at(0.9, 0.2, { ...SIX_FT, drive: still })).toEqual(
-            at(0.9, 0.2, SIX_FT),
+    it("comes around over what it remembers when its pole stops, not all at once", () => {
+        // the pole fell at 5 m/s with the fly side down (level pole), then was caught:
+        // the silk streamed straight up from it and has a half turn to make
+        const rest = reach({
+            ...SIX_FT,
+            drive: silkRestDrive(0.9, [1, 0, 0]),
+        });
+        const up = (ago: number) => {
+            const d = history(
+                (t) => [5 * Math.max(t - ago, 0) * -1, 0, 0],
+                (t) => [5 * Math.max(t - ago, 0) * -1, -0.9, 0],
+                [1, 0, 0],
+            );
+            const r = reach({ ...SIX_FT, drive: d });
+            // degrees from how it hangs there at rest
+            return (
+                (Math.acos(
+                    Math.min(
+                        dot(r, rest) / Math.hypot(...r) / Math.hypot(...rest),
+                        1,
+                    ),
+                ) *
+                    180) /
+                Math.PI
+            );
+        };
+        expect(up(0)).toBeGreaterThan(150);
+        // a sixtieth of a second at a time, it never turns far
+        let most = 0;
+        let before = up(0);
+        for (let frame = 1; frame <= 45; frame++) {
+            const now = up(frame / 60);
+            most = Math.max(most, Math.abs(now - before));
+            // and it only ever comes down
+            expect(now).toBeLessThanOrEqual(before + 0.5);
+            before = now;
+        }
+        expect(most).toBeLessThan(12);
+        // halfway through what it remembers, it is still on its way
+        expect(up(0.3)).toBeGreaterThan(40);
+        expect(up(0.3)).toBeLessThan(140);
+        // and it has settled when the last read has caught up
+        expect(up(READS * STEP)).toBeLessThan(1);
+    });
+
+    it("has settled once the pole has been still for all it remembers", () => {
+        // it moved until 0.12 s ago: the newest stream has slowed, the oldest hasn't
+        const f = silkStreams(0.5, 0.9, stopped([0, 0, 2], 0.12));
+        expect(Math.hypot(...f.v[0])).toBeCloseTo(1, 9);
+        expect(Math.hypot(...f.v[3])).toBeCloseTo(2, 9);
+        // still for 0.6 s: the same as a pole that never moved
+        const still = stopped([0, 0, 2], READS * STEP);
+        const a = at(0.9, 0.2, { ...SIX_FT, drive: still });
+        const b = at(0.9, 0.2, SIX_FT);
+        for (let k = 0; k < 3; k++) {
+            expect(a.p[k]).toBeCloseTo(b.p[k], 9);
+            expect(a.n[k]).toBeCloseTo(b.n[k], 9);
+        }
+    });
+
+    it("forgets sooner in fast air: a spin's silk trails where the pole goes now", () => {
+        // the hoist's middle swinging at 3 m/s and more: what it did half a turn ago doesn't count
+        const f = silkStreams(0.5, 0.9, turning(8));
+        expect(f.fast).toBe(1);
+        // slow, each stream counts for itself
+        expect(silkStreams(0.5, 0.9, turning(1)).fast).toBe(0);
+    });
+
+    /** A pole that has had acceleration `acc` (m/s²) for as long as the silk remembers. */
+    const accelerating = (acc: number[]) =>
+        history(
+            (t) => acc.map((a) => 0.5 * a * t * t),
+            (t) => acc.map((a, k) => 0.5 * a * t * t - (k === 1 ? 0.9 : 0)),
         );
-    });
 
-    it("floats in free fall: only the drag and what the inertia share leaves of gravity", () => {
+    it("floats in free fall: what the inertia share leaves of its weight", () => {
         // a pole thrown up at 3 m/s, falling freely
         const g = SILK_PHYSICS.gravity;
         const was = (t: number) => -(3 * t) - 0.5 * g * t * t;
-        const d: SilkDriveInput = {
-            top1: [0, was(T1), 0],
-            bottom1: [0, was(T1) - 0.9, 0],
-            top2: [0, was(T2), 0],
-            bottom2: [0, was(T2) - 0.9, 0],
-            down: [0, -1, 0],
-            drift: [0, 0, 0],
-        };
-        const f = silkStripForces(0.3, 0.9, d);
-        expect(f.base[0]).toBeCloseTo(0, 9);
-        expect(f.base[1]).toBeCloseTo(-(1 - SILK_PHYSICS.inertia), 9);
-        expect(f.base[2]).toBeCloseTo(0, 9);
+        const d = history(
+            (t) => [0, was(t), 0],
+            (t) => [0, was(t) - 0.9, 0],
+        );
+        expect(silkStreams(0.3, 0.9, d).weight).toBeCloseTo(
+            1 - SILK_PHYSICS.inertia,
+            9,
+        );
     });
 
     it("is pushed by no other acceleration: a pole that stops, or is thrust, leaves its weight alone", () => {
         const g = SILK_PHYSICS.gravity;
-        // each: the pole's acceleration, m/s², as where it was 0.12 s and 0.30 s ago
-        const under = (acc: number[]) => {
-            const was = (t: number) => acc.map((a) => 0.5 * a * t * t);
-            const d: SilkDriveInput = {
-                top1: was(T1),
-                bottom1: was(T1).map((x, k) => x - (k === 1 ? 0.9 : 0)),
-                top2: was(T2),
-                bottom2: was(T2).map((x, k) => x - (k === 1 ? 0.9 : 0)),
-                down: [0, -1, 0],
-                drift: [0, 0, 0],
-            };
-            return silkStripForces(0.5, 0.9, d).base;
-        };
-        // thrust up, sideways, or stopped hard: its whole weight, straight down
+        const under = (acc: number[]) =>
+            silkStreams(0.5, 0.9, accelerating(acc)).weight;
+        // thrust up, sideways, or stopped hard: its whole weight
         for (const acc of [
             [0, 3 * g, 0],
             [40, 0, 0],
             [0, 0, -25],
             [12, 30, 7],
-        ]) {
-            const base = under(acc);
-            expect(base[0]).toBeCloseTo(0, 9);
-            expect(base[1]).toBeCloseTo(-1, 9);
-            expect(base[2]).toBeCloseTo(0, 9);
-        }
-        // falling faster than free fall: no lighter than free fall, never pulled up
-        expect(under([0, -4 * g, 0])[1]).toBeCloseTo(
-            -(1 - SILK_PHYSICS.inertia),
-            9,
-        );
+        ])
+            expect(under(acc)).toBeCloseTo(1, 9);
+        // falling faster than free fall: no lighter than free fall
+        expect(under([0, -4 * g, 0])).toBeCloseTo(1 - SILK_PHYSICS.inertia, 9);
         // falling at half of free fall: half as much lighter
-        expect(under([0, -0.5 * g, 0])[1]).toBeCloseTo(
-            -(1 - SILK_PHYSICS.inertia / 2),
+        expect(under([0, -0.5 * g, 0])).toBeCloseTo(
+            1 - SILK_PHYSICS.inertia / 2,
             9,
         );
+    });
+
+    it("isn't lightened by a spin about the hoist's bottom, by the middle of the pole", () => {
+        // a drop spin turns the pole about its middle: the hoist's top flies around, its bottom stays
+        const w = 2 * Math.PI;
+        const d = history(
+            (t) => [0.9 * Math.sin(w * t), 0.9 * Math.cos(w * t) - 0.9, 0],
+            () => [0, -0.9, 0],
+        );
+        for (const depth of [0, 0.5, 1])
+            expect(silkStreams(depth, 0.9, d).weight).toBe(1);
+    });
+
+    it("hangs by its weight and the pulls to its own side, no closer to the pole than the closest hang", () => {
+        const P = SILK_PHYSICS;
+        // upright: straight down but for the pulls, so held open
+        const up = silkHang([0, -1, 0]);
+        expect(up[1]).toBeCloseTo(-P.maxHang, 9);
+        expect(Math.hypot(...up)).toBeCloseTo(1, 9);
+        expect(up[0]).toBeGreaterThan(0);
+        // level, the fly side down: straight down it
+        const level = silkHang([1, 0, 0]);
+        expect(level[0]).toBeGreaterThan(0.99);
+        // a mirror image's face pull goes the other way
+        expect(silkHang([0, -1, 0], -P.faceBias)[2]).toBeCloseTo(-up[2], 9);
+        // a drive's own hang is the one used
+        const d = { ...silkRestDrive(0.9), hang: [0, 0, 1] };
+        expect(silkStreams(0.5, 0.9, d).hang).toEqual([0, 0, 1]);
+        const r = reach({ ...SIX_FT, drive: d });
+        expect(r[2]).toBeGreaterThan(0.9 * SIX_FT.fly);
     });
 
     it("is never longer than its cloth, whatever drives it", () => {
@@ -355,18 +477,7 @@ describe("silk wave", () => {
         const off = SILK_WAVE.amplitude * 0.5 + 1e-6;
         for (let n = 0; n < 300; n++) {
             // gentle to violent: a toss's release moves the pole over a meter in 0.3 s
-            const reach = n % 3 === 0 ? 0.2 : n % 3 === 1 ? 1.5 : 6;
-            const v = () => [rnd() * reach, rnd() * reach, rnd() * reach];
-            const dn = [rnd(), rnd(), rnd()];
-            const l = Math.hypot(...dn) || 1;
-            const drive: SilkDriveInput = {
-                top1: v(),
-                bottom1: v(),
-                top2: v(),
-                bottom2: v(),
-                down: dn.map((x) => x / l),
-                drift: v(),
-            };
+            const drive = wild(rnd, n % 3 === 0 ? 0.2 : n % 3 === 1 ? 1.5 : 6);
             for (const mirror of [1, -1])
                 for (const w of [0, 0.25, 0.5, 0.75, 1]) {
                     const p = at(1, w, { ...SIX_FT, mirror, drive }).p;
@@ -394,18 +505,7 @@ describe("silk wave", () => {
         };
         let widest = 0;
         for (let n = 0; n < 300; n++) {
-            const reach = n % 3 === 0 ? 0.2 : n % 3 === 1 ? 1.5 : 6;
-            const v = () => [rnd() * reach, rnd() * reach, rnd() * reach];
-            const dn = [rnd(), rnd(), rnd()];
-            const l = Math.hypot(...dn) || 1;
-            const drive: SilkDriveInput = {
-                top1: v(),
-                bottom1: v(),
-                top2: v(),
-                bottom2: v(),
-                down: dn.map((x) => x / l),
-                drift: v(),
-            };
+            const drive = wild(rnd, n % 3 === 0 ? 0.2 : n % 3 === 1 ? 1.5 : 6);
             widest = Math.max(widest, widestTurn({ ...SIX_FT, drive }));
         }
         // each within the most twist and shear of the middle strip, so of each other
@@ -453,17 +553,7 @@ describe("silk wave", () => {
         // the belly and wave at their fullest stand off the cloth by less than this
         const off = SILK_WAVE.amplitude * (1.8 * 3 + 0.5);
         for (let n = 0; n < 200; n++) {
-            const v = () => [rnd() * 4, rnd() * 4, rnd() * 4];
-            const dn = v();
-            const l = Math.hypot(...dn) || 1;
-            const drive: SilkDriveInput = {
-                top1: v(),
-                bottom1: v(),
-                top2: v(),
-                bottom2: v(),
-                down: dn.map((x) => x / l),
-                drift: v(),
-            };
+            const drive = wild(rnd, 4);
             for (const [u, w] of [
                 [1, 0],
                 [1, 1],
@@ -643,18 +733,15 @@ describe("silk wave", () => {
         const floats: [string, number][] = [
             ["SPEED_K", SILK_WAVE.speedCoupling],
             ["LIFT", SILK_LIFT_SPEED],
-            ["HOIST_WINDOW", P.hoistWindow],
-            ["FLY_WINDOW", P.flyWindow],
-            ["TERMINAL_SPEED", P.terminalSpeed],
+            ["READ_STEP", P.readStep],
+            ["STREAM_SPEED", P.streamSpeed],
+            ["HANG_HOLD", P.hangHold],
+            ["ROOT_LEAD", P.rootLead],
             ["INERTIA", P.inertia],
             ["MAX_TWIST", P.maxTwist],
             ["MAX_SHEAR", P.maxShear],
             ["BEND", P.maxBend],
-            ["STIRRED_FROM", P.stirred[0]],
-            ["STIRRED_TO", P.stirred[1]],
             ["COUPLING", P.coupling],
-            ["SIDE_BIAS", P.sideBias],
-            ["MAX_HANG", P.maxHang],
             ["ROOT", P.root],
             ["FACE_BIAS", P.faceBias],
             ["GRAVITY", P.gravity],
@@ -664,6 +751,8 @@ describe("silk wave", () => {
                 `const float ${name} = ${value.toFixed(6)};`,
             );
         expect(SILK_WAVE_SHADER).toContain(`const int STEPS = ${P.steps};`);
+        expect(SILK_WAVE_SHADER).toContain(`const int READS = ${P.reads};`);
+        expect(SILK_WAVE_SHADER).toContain(`const int STREAMS = ${P.streams};`);
         // nothing left of the droop and turn terms
         expect(SILK_WAVE_SHADER).not.toMatch(/DROOP|TURN_K/);
     });
@@ -736,7 +825,7 @@ describe("silk wave", () => {
             // streaming square to the pole, so heights read off the outline
             const s = {
                 ...SWING,
-                drive: moving([-30, 0, 0], [0, -1, 0], SWING.header),
+                drive: moving([-30, 0, 0], [1, 0, 0], SWING.header),
                 wavePhase: 0,
             };
             for (const i of [0, 4, 8, 12, 15]) {

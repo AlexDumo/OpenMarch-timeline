@@ -23,11 +23,11 @@
  * - No shadows at any quality (props-spec.md section 7, "Rendering").
  * - Each silk's drive (`silkDrive.ts`: where its pole was a moment ago,
  *   which way the ground is, how its performer travels) and wave phases are
- *   written from the count alone into a small float texture, six texels a
+ *   written from the count alone into a small float texture, eleven texels a
  *   silk, so a scrub back to a count draws the same silks as playing there.
  *   A texture, not attributes: the compiled program uses 14 of the 16 vertex
  *   attribute slots WebGL2 guarantees (the instance matrix takes four), and
- *   a drive is six more.
+ *   a drive is eleven more.
  * - A silk stops at the ground under its performer's feet.
  */
 import * as THREE from "three";
@@ -50,6 +50,7 @@ import {
 import {
     SILK_DRIVE_FLOATS,
     SILK_DRIVE_TEXELS,
+    SILK_READ_SECONDS,
     silkDrive,
     silkDriveShader,
     writeSilkDrive,
@@ -452,12 +453,12 @@ export interface SilkMotionFrame {
     /** The show clock, s. */
     seconds: number;
     /**
-     * The count clock at the two earlier instants the silks read their
-     * poles at, 0.12 s and 0.30 s before this one (`SILK_PHYSICS`), through
-     * the tempo map (`countBefore`). Both the count now: the poles are taken
-     * as still.
+     * The count clock at the earlier moments the silks read their poles
+     * at, the nearest first: every 0.12 s back to 0.6 s before this one
+     * (`SILK_READ_SECONDS`), through the tempo map (`countBefore`). All the
+     * count now: the poles are taken as still.
      */
-    past: readonly [number, number];
+    past: readonly number[];
     /** Per slot: ground velocity in the world, m/s (x, z interleaved). */
     velocity: Float32Array;
     /** Per slot: turn rate (rad/s), distance covered (m). */
@@ -651,12 +652,10 @@ export class SilkSet {
     private readonly driveTexture: THREE.DataTexture;
     private readonly scratch = {
         bone: new Float32Array(16),
-        frames: [0, 1, 2].map(() => new Float32Array(16)),
+        now: new Float32Array(16),
+        past: SILK_READ_SECONDS.map(() => new Float32Array(16)),
         phases: { wavePhase: 0, bellyPhase: 0 },
-        rest: silkRestDrive(1) as SilkDriveInput & {
-            bottom1: number[];
-            bottom2: number[];
-        },
+        rest: silkRestDrive(1) as SilkDriveInput & { bottoms: number[][] },
     };
     /** The slots that carry a silk, each once. */
     readonly slots: readonly number[];
@@ -720,7 +719,7 @@ export class SilkSet {
     /**
      * Each silk's drive and wave phases at count clock `count`, from its
      * slot's motion and from where `bones` puts its bone at the count and at
-     * two earlier instants (`frame.past`). Call it after the slots'
+     * earlier reads (`frame.past`). Call it after the slots'
      * channels are set for the count. `heading` and `scale` are the slots'
      * as `writeFrame` takes them. Every value comes from the arguments
      * alone, so the same moment writes the same numbers however the clock
@@ -733,7 +732,7 @@ export class SilkSet {
         heading: ArrayLike<number> | null = null,
         scale: ArrayLike<number> | null = null,
     ): void {
-        const { bone, frames, phases, rest } = this.scratch;
+        const { bone, now, past, phases, rest } = this.scratch;
         for (let i = 0; i < this.silks.length; i++) {
             const s = this.silks[i];
             silkPhases(
@@ -744,20 +743,23 @@ export class SilkSet {
             );
             const header = s.values.aSilk[1];
             let drive: SilkDriveInput = rest;
-            rest.bottom1[1] = rest.bottom2[1] = -header;
+            for (const b of rest.bottoms) b[1] = -header;
             // still or not, the bone says which way the ground is
             if (bones) {
                 const index = s.values.aSilk[3];
-                for (let k = 0; k < 3; k++) {
-                    const at = k === 0 ? count : frame.past[k - 1];
+                bones.boneInto(s.slot, count, index, bone);
+                silkFrameAt(bone, s.values, now);
+                for (let k = 0; k < past.length; k++) {
+                    // a show too short of reads to give: the pole as it is now
+                    const at = frame.past[k] ?? count;
                     bones.boneInto(
                         s.slot,
                         at,
                         index,
                         bone,
-                        k === 0 ? undefined : frame.hornAt?.(s.slot, at),
+                        frame.hornAt?.(s.slot, at),
                     );
-                    silkFrameAt(bone, s.values, frames[k]);
+                    silkFrameAt(bone, s.values, past[k]);
                 }
                 // the travel over the ground, in the performer's own space
                 const h = heading?.[s.slot] ?? 0;
@@ -767,13 +769,13 @@ export class SilkSet {
                 const vx = frame.velocity[s.slot * 2] ?? 0;
                 const vz = frame.velocity[s.slot * 2 + 1] ?? 0;
                 drive = silkDrive(
-                    frames[0],
-                    frames[1],
-                    frames[2],
+                    now,
+                    past,
                     header,
                     c * vx - sn * vz,
                     sn * vx + c * vz,
                     frame.turn[s.slot] ?? 0,
+                    s.values.aSilk[2],
                 );
             }
             writeSilkDrive(
@@ -782,6 +784,7 @@ export class SilkSet {
                 drive,
                 phases.wavePhase,
                 phases.bellyPhase,
+                s.values.aSilk[2],
             );
         }
         this.driveTexture.needsUpdate = true;
