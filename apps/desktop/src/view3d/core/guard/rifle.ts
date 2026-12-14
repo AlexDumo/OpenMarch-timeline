@@ -463,6 +463,7 @@ function spinKeys(
     spins: "right" | "left",
     sunk: number,
     palmTurns: boolean,
+    turns: 1 | 2 = 1,
 ): MoveKey[] {
     const other = spins === "right" ? "left" : "right";
     const [held, pushed] = [grips[spins], grips[other]];
@@ -509,8 +510,27 @@ function spinKeys(
             out: mix(a.out, b.out),
         };
     };
-    /** Keys (sixteenths of the turn) by which the arm is down at the side, and from which it comes back up. */
-    const [DOWN_BY, UP_FROM] = [5, 9];
+    // a key every sixteenth of a turn, through the count's `turns`
+    const KEYS = SPIN_KEYS * turns;
+    /** Keys by which the arm is down at the side (five sixteenths of the count), and from which it comes back up (nine). */
+    const [DOWN_BY, UP_FROM] = [(5 * KEYS) / 16, (9 * KEYS) / 16];
+    // At two turns a count the end comes round too fast to ride (0.12 m a
+    // sample, where a wrist may go 0.085): the hand comes in from just
+    // above and behind its grip and is on the end only on the count.
+    const lands = free([0, 0.03, -0.03]);
+    // the pushing hand just above its grip, about to take the end
+    const arrives = free([0, 0.004, 0]);
+    /** The pushing hand at key `k` of the count. */
+    const pusherAt = (k: number): MoveKey["right"] => {
+        if (k === 0 || k === KEYS) return pushing;
+        if (k < DOWN_BY) return between(lets, side, k / DOWN_BY);
+        if (k <= UP_FROM) return side;
+        if (turns === 1)
+            return k === KEYS - 1
+                ? pushing
+                : between(side, over, (k - UP_FROM) / (KEYS - 2 - UP_FROM));
+        return between(side, lands, (k - UP_FROM) / (KEYS - 1 - UP_FROM));
+    };
     /** The spinning hand `t` of the way through the turn. */
     const spinningAt = (t: number): MoveKey["right"] => {
         const turned = palmTurns ? (palmTurned(t) * Math.PI) / 2 : 0;
@@ -525,43 +545,31 @@ function spinKeys(
         };
     };
     const first = rifleSpun(pivot, held.on, 0);
-    const keys: MoveKey[] = [];
-    for (let k = 0; k <= SPIN_KEYS; k++) {
-        const t = k / SPIN_KEYS;
-        const spinning = spinningAt(t);
-        // on its end on the count, down to the side as it lets go, there for the middle of the turn, and back up over the end as it comes round
-        const pusher =
-            k === 0 || k >= SPIN_KEYS - 1
-                ? pushing
-                : k < DOWN_BY
-                  ? between(lets, side, k / DOWN_BY)
-                  : k <= UP_FROM
-                    ? side
-                    : between(
-                          side,
-                          over,
-                          (k - UP_FROM) / (SPIN_KEYS - 2 - UP_FROM),
-                      );
-        // Off the rifle from the first instant after the count: the end
-        // drops away faster than the arm can follow, and a hand still
-        // counted on it would be dragged after it.
-        if (k === 1)
-            keys.push({
-                at: 1 / (4 * SPIN_KEYS),
-                piece: rifleSpun(pivot, held.on, sign / (4 * SPIN_KEYS)),
-                ...(spins === "right"
-                    ? { right: spinningAt(1 / (4 * SPIN_KEYS)), left: lets }
-                    : { left: spinningAt(1 / (4 * SPIN_KEYS)), right: lets }),
-            });
-        keys.push({
+    /** The key at count `t`: the rifle `turns * t` round, the spinning hand that far through its turn. */
+    const keyAt = (t: number, pusher: MoveKey["right"], last = false) => {
+        const round = turns * t;
+        const spinning = spinningAt(round - Math.floor(round));
+        return {
             at: t,
             // the last key is the first, exactly
-            piece:
-                k === SPIN_KEYS ? first : rifleSpun(pivot, held.on, sign * t),
+            piece: last ? first : rifleSpun(pivot, held.on, sign * round),
             ...(spins === "right"
                 ? { right: spinning, left: pusher }
                 : { left: spinning, right: pusher }),
-        });
+        };
+    };
+    const keys: MoveKey[] = [];
+    for (let k = 0; k <= KEYS; k++) {
+        // Off the rifle from the first instant after the count: the end
+        // drops away faster than the arm can follow, and a hand still
+        // counted on it would be dragged after it.
+        if (k === 1) keys.push(keyAt(1 / (4 * KEYS), lets));
+        // And at two turns a count, on it only at the last instant before
+        // the count: a hand counted on the end sooner would be dragged up
+        // to meet it as it comes over.
+        if (k === KEYS && turns === 2)
+            keys.push(keyAt(1 - 1 / (4 * KEYS), arrives));
+        keys.push(keyAt(k / KEYS, pusherAt(k), k === KEYS));
     }
     return keys;
 }
@@ -612,6 +620,41 @@ const LEFT_SPIN: GuardMove = {
     keys: spinKeys(-1, LEFT_FLAT, "left", SPIN_SUNK.thirdFromTip, false),
 };
 
+/**
+ * Double time, a first take (2026-12-14): the drop spin at twice its
+ * speed, two turns a count, out of right flat. The left hand pushes the
+ * nose down on each count and its arm is by the side between (the owner's
+ * drop spin rule, 2026-12-12, applied here: this file's reading).
+ *
+ * The written technique has double time's grips alternate bottom, top. A
+ * hand that is under the rifle one turn and on top of it the next trades
+ * faces with no second hand holding, which the format can't say, so only
+ * the palm shows it: flat under the rifle on the count and on the "and",
+ * on its edge a quarter turn after each.
+ */
+const DOUBLE_TIME: GuardMove = {
+    id: "rifle.doubleTime",
+    family: "rifle",
+    kind: "spin",
+    lead: 0,
+    loop: 1,
+    plane: "toaster",
+    enters: SPIN_ENTERS,
+    keys: spinKeys(1, RIGHT_FLAT, "right", SPIN_SUNK.neck, true, 2),
+};
+
+/** Left double time, a first take (2026-12-14): the left spin at twice its speed, out of left flat. */
+const LEFT_DOUBLE_TIME: GuardMove = {
+    id: "rifle.leftDoubleTime",
+    family: "rifle",
+    kind: "spin",
+    lead: 0,
+    loop: 1,
+    plane: "toaster",
+    enters: SPIN_ENTERS,
+    keys: spinKeys(-1, LEFT_FLAT, "left", SPIN_SUNK.thirdFromTip, false, 2),
+};
+
 export const RIFLE: GuardFamily = {
     positions: {
         "rifle.rightFlat": RIGHT_FLAT_HOLD,
@@ -623,6 +666,8 @@ export const RIFLE: GuardFamily = {
         "rifle.toss": TOSS,
         "rifle.dropSpin": DROP_SPIN,
         "rifle.leftSpin": LEFT_SPIN,
+        "rifle.doubleTime": DOUBLE_TIME,
+        "rifle.leftDoubleTime": LEFT_DOUBLE_TIME,
     },
     defaultPosition: "rifle.rightFlat",
 };

@@ -17,6 +17,7 @@ import {
     smoothLathe,
     smoothTube,
     PART_BLACK,
+    PART_ALUMINUM,
     PART_CHROME,
     PART_METAL,
     PART_SILK,
@@ -790,7 +791,7 @@ function sabreBlade(s: SegmentCounts): Piece[] {
         profile.push([0.0125 - 0.003 * t, base + t * (length - 0.01)]);
     }
     profile.push([0, end]);
-    const blade = latheZ(profile, s.lathe, PART_CHROME, 1, 0.16);
+    const blade = latheZ(profile, s.lathe, PART_ALUMINUM, 1, 0.16);
     const tipCap = latheZ(
         [
             [0, end - 0.045],

@@ -539,7 +539,11 @@ function loopRate(
     return turnsIn(plane, step) / (2 * RATE_STEP);
 }
 
-/** Whether two holds pose the arms and the piece the same, to a hundredth of a millimeter. */
+/** How far apart two turns are, degrees from -180 to 180: a turn of 180 and one of -180 are the same turn. */
+const turnApart = (a: number, b: number): number =>
+    ((((a - b) % 360) + 540) % 360) - 180;
+
+/** Whether two holds pose the arms and the piece the same, to a hundredth of a millimeter and a thousandth of a degree of the hands' turn. */
 function sameHold(a: Hold, b: Hold): boolean {
     const near = (x: Vec3, y: Vec3) => Math.hypot(...sub(x, y)) < 1e-5;
     return (
@@ -550,7 +554,11 @@ function sameHold(a: Hold, b: Hold): boolean {
             (side) =>
                 near(a[side].wrist, b[side].wrist) &&
                 near(a[side].elbow, b[side].elbow) &&
-                near(a[side].fingers, b[side].fingers),
+                near(a[side].fingers, b[side].fingers) &&
+                // the sabre's two flats differ only in how the hands are turned
+                Math.abs(
+                    turnApart(a[side].handTurn ?? 0, b[side].handTurn ?? 0),
+                ) < 1e-3,
         )
     );
 }

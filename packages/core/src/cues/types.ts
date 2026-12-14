@@ -247,6 +247,12 @@ export interface CueValue {
     /** The length in counts a new momentary cue of the value starts with. 1 when omitted. */
     defaultLength?: number;
     /**
+     * The fewest counts a momentary cue of the value needs to play whole:
+     * shorter, its move has no time to do what it is. An editor keeps a
+     * cue of the value at least this long. Omitted: any length plays.
+     */
+    minLength?: number;
+    /**
      * The default transition length in counts (1 is a snap). Omitted, the
      * value cuts on its count and a cue's own transition is ignored.
      */

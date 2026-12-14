@@ -886,3 +886,108 @@ describe.each([
         expect(s.turnRate).toBe(0);
     });
 });
+
+describe.each([
+    {
+        id: "rifle.doubleTime",
+        name: "double time",
+        sign: 1,
+        flat: RIGHT_FLAT,
+        spins: "right",
+        pushes: "left",
+        single: "rifle.dropSpin",
+    },
+    {
+        id: "rifle.leftDoubleTime",
+        name: "left double time",
+        sign: -1,
+        flat: LEFT_FLAT,
+        spins: "left",
+        pushes: "right",
+        single: "rifle.leftSpin",
+    },
+] as const)("$name (first take, 2026-12-14)", (spin) => {
+    const move = guardMoveOf(`builtin:${spin.id}`)!;
+    const single = guardMoveOf(`builtin:${spin.single}`)!;
+    const at = (t: number, length = 2) => spinAt(move, t, length, spin.flat);
+
+    it("is a spin of two turns a count in the plane across the body, out of its flat's grips", () => {
+        expect(move).toMatchObject({
+            id: spin.id,
+            family: "rifle",
+            kind: "spin",
+            lead: 0,
+            loop: 1,
+            plane: "toaster",
+            enters: 0.5,
+        });
+    });
+
+    it("turns twice a count, the way its single-time spin turns once", () => {
+        for (const t of [0.1, 0.3, 0.6, 1.2, 1.9])
+            expect(at(t).turnRate, `t=${t}`).toBeCloseTo(2 * spin.sign, 2);
+        // the rifle is where the single-time spin has it at twice the count
+        for (let i = 1; i < 60; i++) {
+            const t = i / 60;
+            const [fast, slow] = [
+                at(t).hold.instrument,
+                spinAt(single, 2 * t, 4, spin.flat).hold.instrument,
+            ];
+            for (let k = 0; k < 3; k++) {
+                expect(fast.bellAxis[k], `t=${t}`).toBeCloseTo(
+                    slow.bellAxis[k],
+                    2,
+                );
+                expect(fast.origin[k], `t=${t}`).toBeCloseTo(slow.origin[k], 2);
+            }
+        }
+        // level again, as it began, on the "and" and on the count
+        expect(at(0.5).hold.instrument.bellAxis[0]).toBeGreaterThan(0.99);
+        expect(at(1).hold.instrument.bellAxis[0]).toBeGreaterThan(0.99);
+        expect(at(0.25).hold.instrument.bellAxis[0]).toBeLessThan(-0.99);
+    });
+
+    it("turns about the spinning hand's grip at the waist, that hand on the rifle all the way", () => {
+        const middle = (h: Hold) =>
+            add(h[spin.spins].wrist, mul(h[spin.spins].fingers, 0.075));
+        const grip = middle(spin.flat);
+        for (let i = 0; i <= 120; i++) {
+            const s = at(i / 60);
+            expect(s.on[spin.spins], `t=${i / 60}`).toBe(true);
+            expect(
+                Math.hypot(...sub(middle(s.hold), grip)),
+                `t=${i / 60}`,
+            ).toBeLessThan(0.07);
+        }
+    });
+
+    it("has the other hand on its end on the count only, and its arm by the side between", () => {
+        for (const t of [0, 1, 2])
+            expect(at(t).on[spin.pushes], `t=${t}`).toBe(true);
+        for (const t of [0.05, 0.5, 0.95, 1.5])
+            expect(at(t).on[spin.pushes], `t=${t}`).toBe(false);
+        const shoulder = spin.pushes === "left" ? SHOULDER_L : SHOULDER_R;
+        const below: Vec3 = [
+            shoulder[0],
+            shoulder[1] - (UPPER_ARM + FOREARM),
+            shoulder[2],
+        ];
+        for (let i = 0; i <= 15; i++) {
+            const t = 1 + 5 / 16 + (i / 15) * (4 / 16);
+            const arm = at(t).hold[spin.pushes];
+            expect(Math.hypot(...sub(arm.wrist, below)), `t=${t}`).toBeLessThan(
+                0.01,
+            );
+            expect(arm.fingers[1], `t=${t}`).toBeLessThan(-0.99);
+        }
+    });
+
+    it("passes the move checks over every rifle position, and from each into each other", () => {
+        for (const from of POSITIONS)
+            for (const to of POSITIONS)
+                checkMove(
+                    move,
+                    from === to ? { from, to } : { from, to, lengths: [2] },
+                );
+    });
+});

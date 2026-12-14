@@ -499,6 +499,13 @@ per height class, loaded only for a show with percussion.
   `core/guard/pose.ts`). It goes there as the hand lets go and comes back
   only to take the piece again. `rifle.leftSpin` does the same with the
   other arm; that is the builder's reading, not the owner's words.
+- **The same is applied beyond the two spins the owner named** (first
+  take, 2026-12-14; not owner-ruled, pending the owner): the pushing hand
+  of `sabre.dropSpin` and `sabre.leftSpin`, the free arm of the rifle's
+  double times between counts, and the right arm all through
+  `sabre.flourish` are by the side in the same way. The flag's double time
+  is the exception: its hands are off the pole too briefly to go there, so
+  the free hand stays by the pole.
 - While a piece is in the air the arms keep their full thickness: no part
   of an arm may wring about its length or flip half a turn on the way from
   one grip to the next (owner, 2026-12-11; checked for every move in
