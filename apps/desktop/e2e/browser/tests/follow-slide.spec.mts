@@ -31,11 +31,11 @@ const HOME: SeedPosition[] = Array.from({ length: N }, (_, i) => [
 ]);
 const ALL = HOME.map(([id]) => id);
 
-/** The show, its pages starting at `pageStarts` */
-const seed = (pageStarts: number[]) =>
-    seedShowSql({
+test.use({
+    // A count-in before Page 1
+    seedSql: seedShowSql({
         beats: 48,
-        pageStarts,
+        pageStarts: [16, 32],
         measureStarts: Array.from({ length: 12 }, (_, i) => 1 + i * 4),
         marchers: HOME.map(([id]) => ({
             id,
@@ -45,11 +45,7 @@ const seed = (pageStarts: number[]) =>
         })),
         // Page 2 has no positions of its own: everyone holds, in the circle
         positions: [HOME, HOME, []],
-    });
-
-test.use({
-    // A count-in before Page 1
-    seedSql: seed([16, 32]),
+    }),
     allowedPageErrors: [/Audio worklet error/],
 });
 
@@ -220,12 +216,7 @@ async function openSlide(show: Show) {
 // Basic writes the slide at the page's end, through the page's box; Expert over the page's move
 for (const editorMode of ["expert", "basic"] as const)
     test.describe(`in ${editorMode === "basic" ? "Basic" : "Expert"} mode`, () => {
-        test.use({
-            appSettings: { optOutAnalytics: true, editorMode },
-            // Basic with Page 1 on the count after Page 0: with a count-in before it, Basic's box
-            // for Page 1 starts at Page 0's count and every edit there is refused (not the slide's)
-            ...(editorMode === "basic" ? { seedSql: seed([1, 17]) } : {}),
-        });
+        test.use({ appSettings: { optOutAnalytics: true, editorMode } });
 
         test("change: Follow on a placed circle slides everyone round it, laps past a full loop, the number typed, Remove trail takes the walk away", async ({
             show,
