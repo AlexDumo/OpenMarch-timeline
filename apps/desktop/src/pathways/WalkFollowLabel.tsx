@@ -15,6 +15,7 @@ import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { pageAtBeatOfFlags, pageFlags } from "@/timeline/timelinePlayhead";
 import { usePlacedBoxStore } from "@/shapes/placed/placedBoxStore";
 import type { PlacedRecipe } from "@/shapes/placed/placedBox";
+import { recipeKindName } from "@/shapes/placed/shapeKindName";
 import type { WalkFollow } from "./pathTarget";
 
 /**
@@ -25,37 +26,45 @@ import type { WalkFollow } from "./pathTarget";
  * where it names.
  */
 
-/** The kind of `shapeKey`'s mark in force at `beat`, as the timeline's diamonds name it */
-export function walkShapeKind(
-    recipes: readonly Pick<PlacedRecipe, "beat" | "shapeKey" | "kind">[],
+/**
+ * The name of `shapeKey`'s kind where its mark in force at `beat` is, as the field names it
+ * (`shapeKindName`); null when the shape has no mark there this app reads
+ */
+export function walkShapeName(
+    recipes: readonly PlacedRecipe[],
     shapeKey: number,
     beat: number,
-): string {
-    let kind = "other";
-    let at = -Infinity;
+): string | null {
+    let mark: PlacedRecipe | undefined;
     for (const r of recipes)
-        if (r.shapeKey === shapeKey && r.beat <= beat + 1e-9 && r.beat > at) {
-            kind = r.kind;
-            at = r.beat;
-        }
-    return kind;
+        if (
+            r.shapeKey === shapeKey &&
+            r.beat <= beat + 1e-9 &&
+            (!mark || r.beat > mark.beat)
+        )
+            mark = r;
+    return mark ? recipeKindName(mark) : null;
 }
 
-/** The label's words: the shape's kind and where its walk starts */
+/** The label's words: the shape's kind (`walkShapeName`) and where its walk starts */
 export function walkFollowText(
-    kind: string,
+    name: string | null,
     where: { readonly page: string } | { readonly count: number },
 ): string {
+    const shape = name ?? tolgee.t("pathways.walk.shape", "Shape");
     return "page" in where
         ? tolgee.t(
               "pathways.walk.followsPage",
-              "Follows {shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} (page {page})",
-              { shape: kind, page: where.page },
+              "Follows {shape} (page {page})",
+              {
+                  shape,
+                  page: where.page,
+              },
           )
         : tolgee.t(
               "pathways.walk.followsCount",
-              "Follows {shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} (count {count})",
-              { shape: kind, count: where.count },
+              "Follows {shape} (count {count})",
+              { shape, count: where.count },
           );
 }
 
@@ -70,7 +79,7 @@ export function WalkFollowLabel({ walk }: { walk: WalkFollow }) {
         [pages, walk.start],
     );
     const text = walkFollowText(
-        walkShapeKind(recipes, walk.shapeKey, walk.start),
+        walkShapeName(recipes, walk.shapeKey, walk.start),
         basic && page !== null ? { page } : { count: walk.start },
     );
     const tip = tolgee.t(

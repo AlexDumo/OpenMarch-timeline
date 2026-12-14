@@ -6424,8 +6424,9 @@
             "noneSelected": "Select a marcher on the group path to edit their line"
         },
         "walk": {
-            "followsPage": "Follows {shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} (page {page})",
-            "followsCount": "Follows {shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} (count {count})",
+            "followsPage": "Follows {shape} (page {page})",
+            "followsCount": "Follows {shape} (count {count})",
+            "shape": "Shape",
             "followsTip": "This path walks round the shape. Change the shape there and the walk follows it",
             "unlinkPlaying": "Pause to unlink from the shape",
             "unlinkDrawing": "Finish or cancel the path first",

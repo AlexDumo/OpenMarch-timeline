@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { MoveRoute } from "@/db-functions/timelineRoutes";
 import { walkFollowOf } from "../pathTarget";
-import { walkFollowText, walkShapeKind } from "../WalkFollowLabel";
+import { outlineCircle } from "@/shapes/circle/circleGeometry";
+import type { PlacedRecipe } from "@/shapes/placed/placedBox";
+import { walkFollowText, walkShapeName } from "../WalkFollowLabel";
 import { unlinkBlock, walkRoutesOf } from "../useUnlinkFromShape";
 import type { PathTarget } from "../pathTarget";
 
@@ -67,24 +69,59 @@ describe("The walk a path is", () => {
 });
 
 describe("The label", () => {
+    const mark = (
+        shapeKey: number,
+        beat: number,
+        kind: string,
+        kindVersion: number,
+        params: unknown,
+    ) =>
+        ({
+            id: shapeKey * 100 + beat,
+            shapeKey,
+            beat,
+            kind,
+            kindVersion,
+            params,
+            members: [],
+        }) as unknown as PlacedRecipe;
+    const straight = {
+        points: [
+            { x: 0, y: 0, tension: 0 },
+            { x: 100, y: 0, tension: 0 },
+        ],
+        spacing: { mode: "fit" },
+    };
+    const curved = {
+        ...straight,
+        points: [{ x: 0, y: 0, tension: 0, bend: 90 }, straight.points[1]],
+    };
     const recipes = [
-        { shapeKey: 7, beat: 8, kind: "block" },
-        { shapeKey: 7, beat: 16, kind: "circle" },
-        { shapeKey: 9, beat: 16, kind: "line" },
+        mark(7, 8, "line", 2, straight),
+        mark(7, 16, "circle", 2, outlineCircle({ x: 0, y: 0 }, 24, 0)),
+        mark(9, 16, "line", 2, curved),
+        mark(11, 16, "spiral", 1, { center: { x: 0, y: 0 } }),
     ];
 
-    it("names the shape's kind at the walk's start, as the timeline's diamonds do", () => {
-        expect(walkShapeKind(recipes, 7, 16)).toBe("circle");
-        expect(walkShapeKind(recipes, 7, 12)).toBe("block");
-        expect(walkShapeKind(recipes, 8, 16)).toBe("other");
+    it("names the shape's kind at the walk's start as the field's label does", () => {
+        expect(walkShapeName(recipes, 7, 16)).toBe("Circle");
+        expect(walkShapeName(recipes, 7, 12)).toBe("Line");
+        // A Line drawn with curves is a Curve, as the field names it
+        expect(walkShapeName(recipes, 9, 16)).toBe("Curve");
+        // No mark yet, or a kind this app doesn't read: no name
+        expect(walkShapeName(recipes, 9, 12)).toBeNull();
+        expect(walkShapeName(recipes, 11, 16)).toBeNull();
     });
 
     it("says the page in Basic and the count in Expert", () => {
-        expect(walkFollowText("circle", { page: "14" })).toBe(
+        expect(walkFollowText("Circle", { page: "14" })).toBe(
             "Follows Circle (page 14)",
         );
-        expect(walkFollowText("block", { count: 37 })).toBe(
+        expect(walkFollowText("Box", { count: 37 })).toBe(
             "Follows Box (count 37)",
+        );
+        expect(walkFollowText(null, { count: 37 })).toBe(
+            "Follows Shape (count 37)",
         );
     });
 });
