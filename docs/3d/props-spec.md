@@ -697,67 +697,99 @@ coupling and droop) it is **pending the ADR owner's agreement**._
 
 - A **stateless vertex-shader surface**, inserted before `skinning_vertex` in the
   existing `onBeforeCompile` chain. Each row of the grid is a strip of cloth leaving the
-  pole, and it runs the way the force on it points: gravity (lighter while the pole
-  falls freely), less the drag of the air it moves through. A belly and a traveling wave
-  ride on top and grow with the air's speed over the cloth. So a silk hangs toward the
-  ground at any pole angle, streams behind a performer who travels, trails a spin,
-  carries on for a moment when the pole stops and has settled a third of a second later,
+  pole. It lies somewhere between how it hangs (its weight, and small pulls to the
+  silk's own side) and where the air carries it, by how much of it the air has. A belly
+  and a traveling wave ride on top and grow with the air's speed over the cloth. So a
+  silk hangs toward the ground at any pole angle, streams behind a performer who
+  travels, trails a spin, comes around over about half a second when its pole stops,
   and floats in a toss.
-- It is driven by the show clock, a per-instance phase seed, the way to the ground, the
-  pole's recent motion, and the performer's ground velocity and turn rate. The pole's
-  motion is not remembered from the frames before: each frame the CPU reads the silk's
-  bone from the bake at the current count and at two earlier instants (0.12 s and 0.30 s
-  back in time, found through the tempo map, so a tempo change between them moves
-  neither) and gives the shader where the hoist's two ends were. Across a change of
-  move the earlier instants play the move that was playing then; across a change of
-  piece (an Equipment cue) they take the piece now in hand as held all along. Deterministic, so scrubbing, playing backward, seeking and video export draw the
-  same silk for the same count.
+- **What it remembers.** The pole's motion is not kept from the frames before. Each
+  frame the CPU reads the silk's bone from the bake at the current count and at five
+  earlier moments, every 0.12 s back to 0.6 s (back in time, found through the tempo
+  map, so a tempo change between them moves none of them), and gives the shader where
+  the hoist's two ends were at each. Across a change of move the earlier reads play the
+  move that was playing then; across a change of piece (an Equipment cue) they take the
+  piece now in hand as held all along. Deterministic, so scrubbing, playing backward,
+  seeking and video export draw the same silk for the same count.
+- **Streams.** From the six positions the shader makes four streams: the pole's
+  velocity through the air over 0.24 s each, 0.12 s apart, the newest ending now and
+  the oldest 0.36 to 0.6 s ago. Each stream has a quarter of the cloth by its speed
+  (all of its quarter from 1.8 m/s, or from half the fastest stream's speed where that
+  is more), and the silk's weight has the rest. The strip lies that share of the way,
+  along a great circle, from its hang to where the streams together carry it. When the
+  pole stops, or turns back, the streams let go one after another, so the silk comes
+  around over what it remembers, not in a frame: a turn right around goes by the
+  silk's face. Streams that pull against each other cancel, and what cancels is the
+  weight's. In fast air (the newest stream from 1.2 m/s, wholly from 2.4 m/s) the older
+  streams are taken to blow the newest one's way: a spin's silk trails where the pole
+  is going now. The cloth by the pole heeds the newest stream more and the fly edge
+  each alike, so the fly curls behind.
+- **The hang** has the same memory: it is the mean of how the silk would hang from the
+  pole as the pole stood at each read and stands now, worked out on the CPU. A pole
+  that leans over past upright takes the silk to its other side over 0.6 s.
+- **Free fall.** While the pole falls freely the silk weighs a fifth of its weight, so
+  the streams have more of it. Read at the hoist's bottom, by the middle of the pole,
+  which a spin turns about and a toss carries: a spin alone doesn't lighten it. No
+  other acceleration pushes the silk.
 - No cloth simulation (WebGL2 has no GPU cloth path; CPU simulation is stateful and
   breaks seeking). Baked caches (VAT) only later, for named flag work [02].
-- The cloth doesn't stretch: each strip is as long as its cloth, and a strip that leans
-  along the pole is drawn short, slack, so no point is farther from the hoist's corners
-  than the cloth between them. Neighboring strips stay together (each within a bounded
-  twist and lean of the middle strip), and a strip bends no more than 34 degrees from
-  one of its four steps to the next, working in from the fly.
+- **The cloth doesn't stretch**: each strip is as long as its cloth, and a strip that
+  leans along the pole is drawn short, slack, so no point is farther from the hoist's
+  corners than the cloth between them. Neighboring strips stay together (each within a
+  bounded twist and lean of the middle strip, less the less air of its own it has), and
+  a strip bends no more than 34 degrees from one of its four steps to the next, working
+  in from the fly.
 - It does not wrap the pole, collide with itself or avoid the performer's body. Where a
   strip reaches the ground under the performer's feet it ends, the rest of it gathered
   there: a silk does not lie spread on the ground. No wind.
-- Each silk's drive is six texels of a small float texture, not vertex attributes: the
-  silk program uses 14 of the 16 attributes WebGL2 guarantees.
+- Each silk's drive is 11 texels of a small float texture (five reads' tops, five
+  bottoms and the hang, with the way down, the drift, the height and the wave's phases
+  in their fourth floats), not vertex attributes: the silk program uses 14 of the 16
+  attributes WebGL2 guarantees. Six bone reads a silk a frame, on the CPU.
 - **Global defaults, not editable in the UI** [10]:
   - Wave: amplitude 0.055 m, wavelength 0.9 m, wave speed 0.2 m/s, speed coupling 0.25.
-  - Hang and trail: windows 0.12 s (the cloth by the pole) and 0.30 s (the fly); the
-    silk streams at 45 degrees at 0.9 m/s; free fall takes 0.8 of the silk's weight,
-    and no other acceleration pushes it; each strip follows the middle strip's motion
-    by half, and turns no more than 0.2 rad about the pole and leans no more than 0.15
-    (a sine) from it; a pull
-    of 0.3 g toward the silk's own side of the pole and 0.08 g out of its face (the
-    other face for a mirror image), so a force swinging through the pole's line takes
-    the silk around the pole and it never closes to a sliver; a still silk hangs no
-    closer to its pole than 40 degrees (50 off square), reached over the first quarter
-    of the fly, and the pole's motion lets it lie along the pole; it stops 2 cm above the ground.
-- **Known gaps:**
-  - Where the force on a silk turns right around (a pole that stops hard, as at the end
-    of a toss's prep and just after its catch) the silk goes over in a frame or two: up
-    to about a meter at its fly corners in one frame at 60 a second. Nothing remembers
-    how fast the cloth was moving, so nothing slows it.
-  - Only the hands (the Horn/Equipment channel) are played back for the earlier
-    instants. The Feet, the head turn and a drummer's upper shift are read as they are
-    now, so a change of Feet clip can nudge a silk once.
-  - The ground is the height of the performer's feet. A silk held over the edge of a
-    platform stops at the deck's height past the edge.
-  - A silk lying on the ground keeps the normals it had before it was stopped there.
-  - With no force across the pole at all (one lean of the pole, about 18 degrees away
-    from the fly and to one face) the silk still stands open, but which side it takes
-    there is arbitrary, and near that lean it turns quickly around the pole.
-  - A double swing's two silks each read their own bone: the slot is composed twice.
-  - The 2D field's figures draw this same silk at rest, hanging (`FIGURE_VERSION` 4).
+  - Memory: 5 earlier reads 0.12 s apart; 4 streams of 0.24 s; a stream has its whole
+    quarter from 1.8 m/s; fast air from 1.2 to 2.4 m/s; the weight keeps 0.4 of a
+    stream's share against streams at full speed (the silk streams 41 degrees at
+    0.9 m/s and 82 at speed, across a level pole); the cloth by the pole heeds the
+    newest stream 1.6 times and the oldest 0.4.
+  - Hang: a pull of 0.3 g toward the silk's own side of the pole and 0.08 g out of its
+    face (the other face for a mirror image); a still silk hangs no closer to its pole
+    than 40 degrees (50 off square), reached over the first quarter of the fly; the air
+    may lay it along the pole. Free fall takes 0.8 of its weight.
+  - Bounds: each strip follows the middle strip's motion by half, turns no more than
+    0.2 rad about the pole and leans no more than 0.15 (a sine) from it; 0.6 rad of bend
+    a step; 4 steps a strip; it stops 2 cm above the ground.
   - Look: sheen 0, back-side print 1 (a single-sided silk shows the mirrored
     print at full strength), grid 24 × 16, swing silk at real size
     44 × 66 in.
   - Silk swap: cut on the downbeat, 1 count, stagger 0 (the whole group
     changes at once; ripples remain available through cues). Under cues, a
     swap is a Silk cue at the start of its beat: a **hard cut**.
+- **How fast it turns**, measured on the baked moves at 60 frames a second, the free
+  end's direction in the performer's space: no more than 15 degrees a frame through a
+  stop (the end of a toss's prep, a catch), and 20 anywhere in a move. The tests hold it
+  there (`silkSet.test.ts`).
+- **Known gaps:**
+  - A spin that starts from rest takes the silk from its hang to trailing in a few
+    frames, each stream coming to have its quarter as the pole speeds up: up to 17
+    degrees a frame, and for a frame or two on the way the silk lies close along the
+    pole.
+  - Coming around after a stop, a silk goes by its face, through square to the pole's
+    plane of motion. A real silk falls; this one swings, at an even pace.
+  - Only the hands (the Horn/Equipment channel) are played back for the earlier
+    reads. The Feet, the head turn and a drummer's upper shift are read as they are
+    now, so a change of Feet clip can nudge a silk once.
+  - Before a show's first count the reads find the pole as it is at that count: a
+    silk at the very start is taken as still.
+  - The ground is the height of the performer's feet. A silk held over the edge of a
+    platform stops at the deck's height past the edge.
+  - A silk gathered on the ground keeps the normals it had before it was stopped there.
+  - With no weight across the pole at all (one lean of the pole, about 18 degrees away
+    from the fly and to one face) a still silk stands open, but which side it takes
+    there is arbitrary. A pole passing through that lean takes it across over 0.6 s.
+  - A double swing's two silks each read their own bone: the slot is composed twice.
+  - The 2D field's figures draw this same silk at rest, hanging (`FIGURE_VERSION` 5).
 - Grid 12 × 8 at `low` [18].
 
 ### Rendering [02, 15, 18]

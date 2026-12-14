@@ -2,13 +2,15 @@
 /**
  * A silk's motion (props-spec.md section 7, ADR 0010 D-17): a stateless
  * surface over a flat grid, evaluated per vertex. Each row of the grid is a
- * strip of cloth leaving the pole, and the strip follows the force on it:
- * gravity, less the pole's own acceleration, less the drag of the air it
- * moves through ({@link SILK_PHYSICS}). The pole's motion comes from where
- * the hoist's two ends were a short while ago (`silkDrive.ts`), a nearer
- * moment for the cloth by the pole and a farther one for the fly, so the fly
- * trails, carries on when the pole stops, and settles. A belly and a
- * traveling wave ride on top, growing with the air's speed over the cloth.
+ * strip of cloth leaving the pole. It lies between how it hangs and where
+ * the air carries it, by how much of it the air has ({@link SILK_PHYSICS}).
+ * The air is the pole's own motion, from where the hoist's two ends were at
+ * five earlier moments (`silkDrive.ts`): four streams, each a stretch of
+ * that motion, each with a quarter of the cloth by its speed. So the silk
+ * trails, and when the pole stops or turns back the streams let go one
+ * after another and it comes around over half a second, not in a frame. A
+ * belly and a traveling wave ride on top, growing with the air's speed over
+ * the cloth.
  *
  * Nothing carries over from one frame to the next, so a seek or a scrub
  * lands on the same surface every time. The shader (`SILK_WAVE_SHADER`)
@@ -57,27 +59,57 @@ export const SILK_LIFT_SPEED = 1.2;
  * The cloth is taken as poly china silk, about 50 g/m².
  */
 export const SILK_PHYSICS = {
-    /** How far back the cloth by the pole reads the pole's motion, s. */
-    hoistWindow: 0.12,
-    /** How far back the fly reads it, s: the silk has settled this long after the pole stops. */
-    flyWindow: 0.3,
+    /**
+     * The pole is read at this many moments before now, this far apart, s:
+     * a silk has settled `reads × readStep` (0.6 s) after its pole stops.
+     */
+    reads: 5,
+    readStep: 0.12,
+    /**
+     * The air a silk remembers: this many streams, each the pole's motion
+     * over two read steps (0.24 s), a step apart. A silk leans to each by
+     * its speed, so when the pole stops or turns back the streams let go one
+     * after another and the silk comes around over the whole of what it
+     * remembers, not in a frame.
+     */
+    streams: 4,
     /** The speed through the air at which a silk streams at 45 degrees, m/s. */
     terminalSpeed: 0.9,
-    /** The share of the pole's acceleration that cancels gravity: 1 floats in a toss. */
+    /**
+     * The speed at which a stream has the cloth wholly, m/s: twice the
+     * terminal speed. Slower, it has that share of it and the silk's weight
+     * the rest, so a stream lets go as its pole slows, not all at once.
+     */
+    streamSpeed: 1.8,
+    /**
+     * In fast air a silk forgets sooner: from the first of these speeds of
+     * the newest stream (m/s) the older streams are taken to blow its way,
+     * and wholly so at the second. A spin's silk trails where the pole is
+     * going now, not where it went half a turn ago.
+     */
+    fastAir: [1.2, 2.4],
+    /**
+     * What the silk's weight holds of it against streams at full speed, as
+     * a share of one stream: it never streams quite straight.
+     */
+    hangHold: 0.4,
+    /**
+     * How much more the cloth by the pole heeds the newest stream than the
+     * oldest, and the fly edge the same of each: the fly curls behind.
+     */
+    rootLead: 0.6,
+    /** The share of its weight a silk loses while its pole falls freely: 1 floats in a toss. */
     inertia: 0.8,
     /** How far each strip follows the middle strip's motion, 0 to 1. */
     coupling: 0.5,
     /** A pull toward the side the silk is modeled on, in gravities: which way it falls off an upright pole. */
     sideBias: 0.3,
-    /** The closest a silk hangs to its pole: the sine of its angle off square to the pole (50 degrees). */
-    maxHang: 0.766044,
     /**
-     * The closest hang is a still silk's. The pole's motion (its
-     * acceleration and the air's drag, in gravities) lets a silk lie closer
-     * to the pole: from the first of these, and right along it at the
-     * second.
+     * The closest a silk hangs to its pole under its own weight: the sine of
+     * its angle off square to the pole (50 degrees). The air may lay it
+     * closer, right along the pole.
      */
-    stirred: [0.2, 1],
+    maxHang: 0.766044,
     /** The share of the fly over which a strip turns from square to the pole to its hang. */
     root: 0.25,
     /** Steps along each strip. */
@@ -227,12 +259,13 @@ type V3 = ArrayLike<number>;
  * (`silkDrive.ts` reads it from the bake).
  */
 export interface SilkDriveInput {
-    /** Where the hoist's top and bottom were `hoistWindow` seconds ago, m. */
-    top1: V3;
-    bottom1: V3;
-    /** And `flyWindow` seconds ago. */
-    top2: V3;
-    bottom2: V3;
+    /**
+     * Where the hoist's top was at each earlier read, the nearest first
+     * (`SILK_PHYSICS.reads` of them, `readStep` seconds apart), m.
+     */
+    tops: V3[];
+    /** And its bottom. */
+    bottoms: V3[];
     /** The way to the ground, a unit vector. */
     down: V3;
     /** How the performer carries the pole over the ground, m/s. */
@@ -242,7 +275,63 @@ export interface SilkDriveInput {
      * it ({@link SILK_NO_GROUND}).
      */
     height?: number;
+    /**
+     * The way the silk hangs with no air on it, a unit vector: its weight
+     * and the pulls to its own side, as the pole has stood over what the
+     * silk remembers (`silkDrive.ts`). None is how it hangs from the pole
+     * as it stands now ({@link silkHang}).
+     */
+    hang?: V3;
 }
+
+/**
+ * The way a still silk hangs from a pole whose frame's axes are `x`, `y`
+ * and `z` (unit vectors, in whatever frame `down` is in; the silk's own
+ * unless given), into `out`: its weight and the pulls to its own side and
+ * out of its face (`faceBias`, the other way for a mirror image), no closer
+ * to the pole than the closest hang.
+ */
+export function silkHang(
+    down: V3,
+    faceBias: number = SILK_PHYSICS.faceBias,
+    out: number[] = [0, 0, 0],
+    x: V3 = AXES[0],
+    y: V3 = AXES[1],
+    z: V3 = AXES[2],
+): number[] {
+    const P = SILK_PHYSICS;
+    for (let k = 0; k < 3; k++)
+        out[k] = down[k] + P.sideBias * x[k] + faceBias * z[k];
+    const l = Math.hypot(out[0], out[1], out[2]);
+    if (l > 1e-6) for (let k = 0; k < 3; k++) out[k] /= l;
+    else for (let k = 0; k < 3; k++) out[k] = x[k];
+    // no closer to the pole than the closest hang
+    const lean = out[0] * y[0] + out[1] * y[1] + out[2] * y[2];
+    if (Math.abs(lean) > P.maxHang) {
+        let ax = out[0] - lean * y[0];
+        let ay = out[1] - lean * y[1];
+        let az = out[2] - lean * y[2];
+        let across = Math.hypot(ax, ay, az);
+        if (across < 1e-6) {
+            ax = x[0];
+            ay = x[1];
+            az = x[2];
+            across = 1;
+        }
+        const open = Math.sqrt(1 - P.maxHang * P.maxHang) / across;
+        const along = Math.sign(lean) * P.maxHang;
+        out[0] = ax * open + along * y[0];
+        out[1] = ay * open + along * y[1];
+        out[2] = az * open + along * y[2];
+    }
+    return out;
+}
+
+const AXES: V3[] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+];
 
 /** The height of a silk with no ground under it, m: as the shader is given it. */
 export const SILK_NO_GROUND = 1e6;
@@ -253,10 +342,12 @@ export function silkRestDrive(
     down: V3 = [0, -1, 0],
 ): SilkDriveInput {
     return {
-        top1: [0, 0, 0],
-        bottom1: [0, -header, 0],
-        top2: [0, 0, 0],
-        bottom2: [0, -header, 0],
+        tops: Array.from({ length: SILK_PHYSICS.reads }, () => [0, 0, 0]),
+        bottoms: Array.from({ length: SILK_PHYSICS.reads }, () => [
+            0,
+            -header,
+            0,
+        ]),
         down,
         drift: [0, 0, 0],
     };
@@ -286,85 +377,187 @@ function smoothstep(e0: number, e1: number, x: number): number {
     return t * t * (3 - 2 * t);
 }
 
+/** What a strip remembers of the air, and how it hangs. */
+export interface SilkStreams {
+    /** The pole's velocity through the air over each stream's time, the newest first, m/s. */
+    v: number[][];
+    /** The way each stream carries the cloth: against that velocity. Unit vectors. */
+    dir: number[][];
+    /** How much of the cloth each has, 0 to 1: by its speed. */
+    pull: number[];
+    /** How the strip hangs with no air on it: its weight and the pulls to its side. A unit vector. */
+    hang: number[];
+    /** Its weight, gravities: less while the pole falls freely. */
+    weight: number;
+    /** The air's speed over it, m/s: the streams' mean. */
+    speed: number;
+    /** +1, or −1 for a mirror image: the face it comes around by when the air turns it right over. */
+    face: number;
+    /** How far the older streams are taken to blow the newest one's way, 0 to 1 (`fastAir`). */
+    fast: number;
+}
+
 /**
- * What a strip `depth` headers down the hoist feels: the pole's velocity
- * there through the air over each window (m/s), and gravity less the pole's
- * acceleration (in gravities). Strips are coupled: each reads the pole part
- * of the way to the middle strip.
+ * What a strip `depth` headers down the hoist remembers
+ * ({@link SilkStreams}). Strips are coupled: each reads the pole part of the
+ * way to the middle strip. `faceBias` is the silk's pull out of its face
+ * (`SILK_PHYSICS.faceBias`, the other way for a mirror image).
  */
-export function silkStripForces(
+export function silkStreams(
     depth: number,
     header: number,
     d: SilkDriveInput,
-): { v1: number[]; v2: number[]; base: number[] } {
+    faceBias: number = SILK_PHYSICS.faceBias,
+): SilkStreams {
     const P = SILK_PHYSICS;
     const q = depth + (0.5 - depth) * P.coupling;
-    const v1 = [0, 0, 0];
-    const v2 = [0, 0, 0];
-    const acc = [0, 0, 0];
-    for (let k = 0; k < 3; k++) {
-        const h = k === 1 ? -q * header : 0;
-        const g1 = d.top1[k] + q * (d.bottom1[k] - d.top1[k]);
-        const g2 = d.top2[k] + q * (d.bottom2[k] - d.top2[k]);
-        v1[k] = (h - g1) / P.hoistWindow + d.drift[k];
-        v2[k] = (h - g2) / P.flyWindow + d.drift[k];
-        acc[k] = (2 * (v1[k] - v2[k])) / (P.flyWindow - P.hoistWindow);
-    }
-    // falling freely, the silk weighs nothing; no other acceleration pushes it
-    const fall =
-        (acc[0] * d.down[0] + acc[1] * d.down[1] + acc[2] * d.down[2]) /
-        P.gravity;
+    // where this strip's hoist point was at each read, now first
+    const at = (j: number, k: number) =>
+        j === 0
+            ? k === 1
+                ? -q * header
+                : 0
+            : d.tops[j - 1][k] + q * (d.bottoms[j - 1][k] - d.tops[j - 1][k]);
+    const v: number[][] = [];
+    const dir: number[][] = [];
+    const pull: number[] = [];
+    let speed = 0;
+    for (let s = 0; s < P.streams; s++)
+        v.push(
+            [0, 1, 2].map(
+                (k) =>
+                    (at(s, k) - at(s + 2, k)) / (2 * P.readStep) + d.drift[k],
+            ),
+        );
+    // Falling freely, the silk weighs nothing; no other acceleration pushes
+    // it. Read at the hoist's bottom, by the middle of the pole, which a
+    // spin turns about and a toss carries: a spin alone doesn't lighten it.
+    // From the newest and the oldest stream, so it comes on over their span.
+    const o = P.streams - 1;
+    const low = (j: number, k: number) =>
+        j === 0 ? (k === 1 ? -header : 0) : d.bottoms[j - 1][k];
+    let fall = 0;
+    for (let k = 0; k < 3; k++)
+        fall +=
+            (low(0, k) - low(2, k) - (low(o, k) - low(o + 2, k))) * d.down[k];
+    fall /= 2 * P.readStep * o * P.readStep * P.gravity;
     const weight = 1 - P.inertia * Math.min(Math.max(fall, 0), 1);
+    // (its hang is its whole weight's: lighter, it is held to it less, not elsewhere)
+    const hang = d.hang
+        ? [d.hang[0], d.hang[1], d.hang[2]]
+        : silkHang(d.down, faceBias);
+    // against half the fastest of them, where that is more: one that slows
+    // from a great speed lets go over the last half of its slowing, as the
+    // next begins to, not all in the last of it
+    let full: number = P.streamSpeed;
+    for (let s = 0; s < P.streams; s++)
+        full = Math.max(full, 0.5 * Math.hypot(v[s][0], v[s][1], v[s][2]));
+    for (let s = 0; s < P.streams; s++) {
+        const l = Math.hypot(v[s][0], v[s][1], v[s][2]);
+        speed += l / P.streams;
+        pull.push(Math.min(l / full, 1));
+        dir.push(l > 1e-6 ? v[s].map((x) => -x / l) : [...hang]);
+    }
+    const newest = Math.hypot(v[0][0], v[0][1], v[0][2]);
     return {
-        v1,
-        v2,
-        base: [0, 1, 2].map((k) => weight * d.down[k]),
+        v,
+        dir,
+        pull,
+        hang,
+        weight,
+        speed,
+        face: faceBias < 0 ? -1 : 1,
+        fast: Math.min(
+            Math.max(
+                (newest - P.fastAir[0]) / (P.fastAir[1] - P.fastAir[0]),
+                0,
+            ),
+            1,
+        ),
     };
 }
 
-type StripForces = { v1: number[]; v2: number[]; base: number[] };
-
 /**
- * The force on a strip `x` of the way out to the fly, in gravities, into
- * `out`, and after it how much of that is the pole's motion.
+ * Unit `a` turned `f` of the way to unit `b`, into `a`, along the great
+ * circle between them. Straight back, where there is none, it goes around by
+ * the silk's face (`face`, +1 or −1), and nearly straight back it leans that
+ * way, so a turn right around takes the same way around from one moment to
+ * the next.
  */
-function silkStripForce(
-    x: number,
-    f: StripForces,
-    down: ArrayLike<number>,
-    faceBias: number,
-    out: number[],
-): void {
-    const P = SILK_PHYSICS;
-    const w = smoothstep(0, 1, x);
-    const vx = f.v1[0] + w * (f.v2[0] - f.v1[0]);
-    const vy = f.v1[1] + w * (f.v2[1] - f.v1[1]);
-    const vz = f.v1[2] + w * (f.v2[2] - f.v1[2]);
-    const drag = Math.hypot(vx, vy, vz) / (P.terminalSpeed * P.terminalSpeed);
-    const mx = f.base[0] - down[0] - vx * drag;
-    const my = f.base[1] - down[1] - vy * drag;
-    const mz = f.base[2] - down[2] - vz * drag;
-    out[0] = down[0] + mx + P.sideBias;
-    out[1] = down[1] + my;
-    out[2] = down[2] + mz + faceBias;
-    out[3] = Math.hypot(mx, my, mz);
+function silkTurn(a: number[], b: number[], f: number, face: number): void {
+    const c = Math.min(
+        Math.max(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1),
+        1,
+    );
+    // a × (0, 0, face) = (a.y, −a.x, 0) × face
+    const t = TIE_BREAK * face;
+    let nx = a[1] * b[2] - a[2] * b[1] + t * a[1];
+    let ny = a[2] * b[0] - a[0] * b[2] - t * a[0];
+    let nz = a[0] * b[1] - a[1] * b[0];
+    let l = Math.hypot(nx, ny, nz);
+    if (l < 1e-6) {
+        // across the face, else across the fly
+        nx = a[1];
+        ny = -a[0];
+        nz = 0;
+        l = Math.hypot(nx, ny);
+        if (l < 1e-6) {
+            nx = 0;
+            ny = a[2];
+            nz = -a[1];
+            l = Math.hypot(ny, nz);
+        }
+    }
+    const angle = f * Math.acos(c);
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle) / l;
+    const x = a[0] * ca + (ny * a[2] - nz * a[1]) * sa;
+    const y = a[1] * ca + (nz * a[0] - nx * a[2]) * sa;
+    const z = a[2] * ca + (nx * a[1] - ny * a[0]) * sa;
+    a[0] = x;
+    a[1] = y;
+    a[2] = z;
 }
 
+/** How far `silkTurn` leans a turn that is nearly straight back toward the face. */
+const TIE_BREAK = 0.15;
+
+const STREAM = [0, 0, 0];
+
 /**
- * How far a force leans a strip along the pole, a sine. Still, a silk hangs
- * no closer to the pole than the closest hang. The pole's motion (`motion`,
- * gravities) lets it lie along the pole, so a force that swings through the
- * pole's line takes the silk through it, not across in one jump.
+ * The way the air and its weight lay a strip `x` of the way out to the fly,
+ * a unit vector into `out`, and after it how much of the strip the streams
+ * have (0 to 1). Each stream has its share of the cloth by its speed and the
+ * strip's weight has the rest, so the strip lies that far from its hang
+ * toward where the streams carry it. Streams that pull against each other
+ * (a pole that turned back) cancel, and what cancels is the weight's.
  */
-function silkLean(fy: number, lp: number, motion: number): number {
+function silkStripForce(x: number, f: SilkStreams, out: number[]): void {
     const P = SILK_PHYSICS;
-    const cap =
-        P.maxHang +
-        (1 - P.maxHang) * smoothstep(P.stirred[0], P.stirred[1], motion);
-    return Math.min(
-        Math.max(fy / Math.max(Math.hypot(lp, fy), 1e-6), -cap),
-        cap,
-    );
+    const lead = P.rootLead * (1 - smoothstep(0, 1, x));
+    STREAM[0] = STREAM[1] = STREAM[2] = 0;
+    let all = 0;
+    for (let s = 0; s < P.streams; s++) {
+        // the newest stream first in the cloth by the pole
+        const share = f.pull[s] * (1 + lead * (1 - (2 * s) / (P.streams - 1)));
+        all += share;
+        for (let k = 0; k < 3; k++)
+            STREAM[k] +=
+                share * (f.dir[s][k] + f.fast * (f.dir[0][k] - f.dir[s][k]));
+    }
+    const together = Math.hypot(STREAM[0], STREAM[1], STREAM[2]);
+    // as much as they have together, less again the more they pull apart
+    const have = all > 1e-6 ? (together * together) / all : 0;
+    const held = (P.streams - have + P.hangHold) * f.weight;
+    const share = have / (have + held);
+    out[0] = f.hang[0];
+    out[1] = f.hang[1];
+    out[2] = f.hang[2];
+    out[3] = share;
+    if (together > 1e-6) {
+        for (let k = 0; k < 3; k++) STREAM[k] /= together;
+        silkTurn(out, STREAM, share, f.face);
+    }
 }
 
 const FORCE = [0, 0, 0, 0];
@@ -379,40 +572,52 @@ const MID_FORCE = [0, 0, 0, 0];
  */
 function silkStripDir(
     x: number,
-    f: StripForces,
-    mid: StripForces,
-    down: ArrayLike<number>,
-    faceBias: number,
+    f: SilkStreams,
+    mid: SilkStreams,
     dir: number[],
     side: number[],
 ): void {
     const P = SILK_PHYSICS;
     const F = FORCE;
     const M = MID_FORCE;
-    silkStripForce(x, f, down, faceBias, F);
-    silkStripForce(x, mid, down, faceBias, M);
+    silkStripForce(x, f, F);
+    silkStripForce(x, mid, M);
     const lp = Math.hypot(F[0], F[2]);
     const lm = Math.hypot(M[0], M[2]);
     const mx = lm > 1e-6 ? M[0] / lm : 1;
     const mz = lm > 1e-6 ? M[2] / lm : 0;
-    // toward its own side, less the weaker its own force across the pole is
-    const a = (P.maxTwist * (mx * F[2] - mz * F[0])) / (lp + lm + 1e-6);
+    // how far it goes its own way: as its own air has it, against the middle strip's
+    const own = Math.min((2 * F[3]) / (F[3] + M[3] + 1e-3), 1);
+    // toward its own side, less the nearer the pole's line it lies
+    const a = (own * P.maxTwist * (mx * F[2] - mz * F[0])) / (lp + lm + 1e-6);
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    side[0] = mx * ca - mz * sa;
-    side[1] = mx * sa + mz * ca;
-    const sm = silkLean(M[1], lm, M[3]);
-    // square to the pole where it leaves it, turning to its hang
-    const s =
+    const px = M[0] * ca - M[2] * sa;
+    const pz = M[0] * sa + M[2] * ca;
+    // square to the pole where it leaves it, turning to its lean
+    const py =
         Math.min(
-            Math.max(silkLean(F[1], lp, F[3]), sm - P.maxShear),
-            sm + P.maxShear,
+            Math.max(M[1] + own * (F[1] - M[1]), M[1] - P.maxShear),
+            M[1] + P.maxShear,
         ) * smoothstep(0, P.root, x);
-    const c = Math.sqrt(Math.max(1 - s * s, 0));
-    dir[0] = c * side[0];
-    dir[1] = s;
-    dir[2] = c * side[1];
+    const l = Math.hypot(px, py, pz);
+    if (l > 1e-6) {
+        dir[0] = px / l;
+        dir[1] = py / l;
+        dir[2] = pz / l;
+    } else {
+        dir[0] = 1;
+        dir[1] = dir[2] = 0;
+    }
+    // the side it leans to: less of one the nearer the pole's line it lies,
+    // where it has none
+    const across = Math.max(lm, FACE_FADE);
+    side[0] = px / across;
+    side[1] = pz / across;
 }
+
+/** How far across the pole (a sine) a strip must lie for its belly and wave to stand at their full height. */
+const FACE_FADE = 0.3;
 
 /** Turns unit `b` back toward unit `a` until they are no more than the most bend apart. */
 function silkBend(a: number[], b: number[]): void {
@@ -460,20 +665,19 @@ function silkStrip(
     fly: number,
     header: number,
     d: SilkDriveInput,
-    faceBias: number,
+    f: SilkStreams,
+    mid: SilkStreams,
     run: number[],
     dir: number[],
     side: number[],
 ): number {
     const N = SILK_PHYSICS.steps;
-    const f = silkStripForces(depth, header, d);
-    const mid = silkStripForces(0.5, header, d);
     let rx = 0,
         ry = 0,
         rz = 0;
     for (let j = 0; j < N; j++) {
         const dj = STEP_DIRS[j];
-        silkStripDir(((j + 0.5) * u) / N, f, mid, d.down, faceBias, dj, side);
+        silkStripDir(((j + 0.5) * u) / N, f, mid, dj, side);
     }
     // from the fly in: the fly follows the older, steadier motion, and the
     // cloth nearer the pole can't fold back on it
@@ -526,8 +730,8 @@ function silkStrip(
     // slack cloth has that much less belly and wave, and cloth coming down
     // to the ground loses them over the last of its fall
     run[3] = k * Math.min(Math.max((h - G) / GROUND_FADE, 0), 1);
-    silkStripDir(u, f, mid, d.down, faceBias, dir, side);
-    return Math.hypot(f.v2[0], f.v2[1], f.v2[2]);
+    silkStripDir(u, f, mid, dir, side);
+    return f.speed;
 }
 
 const TAU = Math.PI * 2;
@@ -611,19 +815,34 @@ export function silkPoint(
     // a mirror image pushes out of its other face
     const m = s.mirror < 0 ? -1 : 1;
     const fb = m * SILK_PHYSICS.faceBias;
-    const sp = silkStrip(u, depth, W, H, drive, fb, run, dir, side);
+    const mid = silkStreams(0.5, H, drive, fb);
+    const own = silkStreams(depth, H, drive, fb);
+    const below = silkStreams(depth + NORMAL_DEPTH_STEP, H, drive, fb);
+    const sp = silkStrip(u, depth, W, H, drive, own, mid, run, dir, side);
     const sp2 = silkStrip(
         u,
         depth + NORMAL_DEPTH_STEP,
         W,
         H,
         drive,
-        fb,
+        below,
+        mid,
         run2,
         dir,
         side2,
     );
-    silkStrip(u + NORMAL_FLY_STEP, depth, W, H, drive, fb, run3, dir, side3);
+    silkStrip(
+        u + NORMAL_FLY_STEP,
+        depth,
+        W,
+        H,
+        drive,
+        own,
+        mid,
+        run3,
+        dir,
+        side3,
+    );
     // across the strip: the face the belly and the wave push out of, and
     // how it turns down the hoist and out along the fly
     const face = [-side[1], 0, side[0]];
@@ -737,7 +956,8 @@ const glslFloat = (x: number) => x.toFixed(6);
  */
 export const SILK_WAVE_SHADER = /* glsl */ `
 ${cutTable()}
-struct SilkDrive { vec3 top1; vec3 bottom1; vec3 top2; vec3 bottom2; vec3 down; vec3 drift; float height; };
+struct SilkDrive { vec3 top[${SILK_PHYSICS.reads}]; vec3 bottom[${SILK_PHYSICS.reads}]; vec3 down; vec3 drift; float height; vec3 hang; };
+struct SilkStreams { vec3 dir[${SILK_PHYSICS.streams}]; float pull[${SILK_PHYSICS.streams}]; vec3 hang; float weight; float speed; float face; float fast; };
 vec2 silkPlanar(float u, float v, float cut) {
   const int SAMPLES = ${SILK_CUT_SAMPLES};
   float f = clamp(u, 0.0, 1.0) * float(SAMPLES);
@@ -748,49 +968,87 @@ vec2 silkPlanar(float u, float v, float cut) {
   return vec2(u, (tb.x + (1.0 - v) * (tb.y - tb.x)) / SILK_CUT_DEPTH[c]);
 }
 float silkGround(float y) { return max(y, ${glslFloat(SILK_PHYSICS.groundClearance)}); }
-void silkStripForces(float depth, float H, SilkDrive d, out vec3 v1, out vec3 v2, out vec3 base) {
-  const float HOIST_WINDOW = ${glslFloat(SILK_PHYSICS.hoistWindow)};
-  const float FLY_WINDOW = ${glslFloat(SILK_PHYSICS.flyWindow)};
+SilkStreams silkStreams(float depth, float H, SilkDrive d, float faceBias) {
+  const int READS = ${SILK_PHYSICS.reads};
+  const int STREAMS = ${SILK_PHYSICS.streams};
+  const float READ_STEP = ${glslFloat(SILK_PHYSICS.readStep)};
   const float INERTIA = ${glslFloat(SILK_PHYSICS.inertia)};
   const float COUPLING = ${glslFloat(SILK_PHYSICS.coupling)};
   const float GRAVITY = ${glslFloat(SILK_PHYSICS.gravity)};
+  const float STREAM_SPEED = ${glslFloat(SILK_PHYSICS.streamSpeed)};
   float q = depth + (0.5 - depth) * COUPLING;
-  vec3 h = vec3(0.0, -q * H, 0.0);
-  v1 = (h - mix(d.top1, d.bottom1, q)) / HOIST_WINDOW + d.drift;
-  v2 = (h - mix(d.top2, d.bottom2, q)) / FLY_WINDOW + d.drift;
-  vec3 acc = 2.0 * (v1 - v2) / (FLY_WINDOW - HOIST_WINDOW);
-  float fall = dot(acc, d.down) / GRAVITY;
-  base = (1.0 - INERTIA * clamp(fall, 0.0, 1.0)) * d.down;
+  vec3 was[READS + 1];
+  was[0] = vec3(0.0, -q * H, 0.0);
+  for (int j = 0; j < READS; j++) was[j + 1] = mix(d.top[j], d.bottom[j], q);
+  vec3 v[STREAMS];
+  for (int s = 0; s < STREAMS; s++) v[s] = (was[s] - was[s + 2]) / (2.0 * READ_STEP) + d.drift;
+  SilkStreams f;
+  vec3 low = vec3(0.0, -H, 0.0) - d.bottom[1] - (d.bottom[STREAMS - 2] - d.bottom[STREAMS]);
+  float fall = dot(low, d.down) / (2.0 * READ_STEP * float(STREAMS - 1) * READ_STEP * GRAVITY);
+  f.weight = 1.0 - INERTIA * clamp(fall, 0.0, 1.0);
+  f.hang = d.hang;
+  f.speed = 0.0;
+  f.face = faceBias < 0.0 ? -1.0 : 1.0;
+  float full = STREAM_SPEED;
+  for (int s = 0; s < STREAMS; s++) full = max(full, 0.5 * length(v[s]));
+  f.fast = clamp((length(v[0]) - ${glslFloat(SILK_PHYSICS.fastAir[0])}) / ${glslFloat(SILK_PHYSICS.fastAir[1] - SILK_PHYSICS.fastAir[0])}, 0.0, 1.0);
+  for (int s = 0; s < STREAMS; s++) {
+    float l = length(v[s]);
+    f.speed += l / float(STREAMS);
+    f.pull[s] = min(l / full, 1.0);
+    f.dir[s] = l > 1e-6 ? -v[s] / l : f.hang;
+  }
+  return f;
 }
-vec4 silkStripForce(float x, vec3 v1, vec3 v2, vec3 base, vec3 down, float faceBias) {
-  const float TERMINAL_SPEED = ${glslFloat(SILK_PHYSICS.terminalSpeed)};
-  const float SIDE_BIAS = ${glslFloat(SILK_PHYSICS.sideBias)};
-  vec3 vel = mix(v1, v2, smoothstep(0.0, 1.0, x));
-  vec3 motion = base - down - vel * (length(vel) / (TERMINAL_SPEED * TERMINAL_SPEED));
-  return vec4(down + motion + vec3(SIDE_BIAS, 0.0, faceBias), length(motion));
+vec3 silkTurn(vec3 a, vec3 b, float f, float face) {
+  const float TIE_BREAK = ${glslFloat(TIE_BREAK)};
+  float c = clamp(dot(a, b), -1.0, 1.0);
+  vec3 n = cross(a, b) + TIE_BREAK * face * vec3(a.y, -a.x, 0.0);
+  float l = length(n);
+  if (l < 1e-6) {
+    n = vec3(a.y, -a.x, 0.0);
+    l = length(n);
+    if (l < 1e-6) { n = vec3(0.0, a.z, -a.y); l = length(n); }
+  }
+  float angle = f * acos(c);
+  return a * cos(angle) + cross(n, a) * (sin(angle) / l);
 }
-float silkLean(float fy, float lp, float motion) {
-  const float MAX_HANG = ${glslFloat(SILK_PHYSICS.maxHang)};
-  const float STIRRED_FROM = ${glslFloat(SILK_PHYSICS.stirred[0])};
-  const float STIRRED_TO = ${glslFloat(SILK_PHYSICS.stirred[1])};
-  float cap = MAX_HANG + (1.0 - MAX_HANG) * smoothstep(STIRRED_FROM, STIRRED_TO, motion);
-  return clamp(fy / max(length(vec2(lp, fy)), 1e-6), -cap, cap);
+vec4 silkStripForce(float x, SilkStreams f) {
+  const int STREAMS = ${SILK_PHYSICS.streams};
+  const float HANG_HOLD = ${glslFloat(SILK_PHYSICS.hangHold)};
+  const float ROOT_LEAD = ${glslFloat(SILK_PHYSICS.rootLead)};
+  float lead = ROOT_LEAD * (1.0 - smoothstep(0.0, 1.0, x));
+  vec3 stream = vec3(0.0);
+  float all = 0.0;
+  for (int s = 0; s < STREAMS; s++) {
+    float share = f.pull[s] * (1.0 + lead * (1.0 - 2.0 * float(s) / float(STREAMS - 1)));
+    all += share;
+    stream += share * mix(f.dir[s], f.dir[0], f.fast);
+  }
+  float together = length(stream);
+  float have = all > 1e-6 ? together * together / all : 0.0;
+  float held = (float(STREAMS) - have + HANG_HOLD) * f.weight;
+  float share = have / (have + held);
+  if (together <= 1e-6) return vec4(f.hang, share);
+  return vec4(silkTurn(f.hang, stream / together, share, f.face), share);
 }
-void silkStripDir(float x, mat3 f, mat3 mid, vec3 down, float faceBias, out vec3 dir, out vec2 side) {
+void silkStripDir(float x, SilkStreams f, SilkStreams mid, out vec3 dir, out vec2 side) {
   const float ROOT = ${glslFloat(SILK_PHYSICS.root)};
   const float MAX_TWIST = ${glslFloat(SILK_PHYSICS.maxTwist)};
   const float MAX_SHEAR = ${glslFloat(SILK_PHYSICS.maxShear)};
-  vec4 F = silkStripForce(x, f[0], f[1], f[2], down, faceBias);
-  vec4 M = silkStripForce(x, mid[0], mid[1], mid[2], down, faceBias);
+  vec4 F = silkStripForce(x, f);
+  vec4 M = silkStripForce(x, mid);
   float lp = length(F.xz), lm = length(M.xz);
   vec2 m = lm > 1e-6 ? M.xz / lm : vec2(1.0, 0.0);
-  float a = MAX_TWIST * (m.x * F.z - m.y * F.x) / (lp + lm + 1e-6);
+  float own = min(2.0 * F.w / (F.w + M.w + 1e-3), 1.0);
+  float a = own * MAX_TWIST * (m.x * F.z - m.y * F.x) / (lp + lm + 1e-6);
   float ca = cos(a), sa = sin(a);
-  side = vec2(m.x * ca - m.y * sa, m.x * sa + m.y * ca);
-  float sm = silkLean(M.y, lm, M.w);
-  float s = clamp(silkLean(F.y, lp, F.w), sm - MAX_SHEAR, sm + MAX_SHEAR) * smoothstep(0.0, ROOT, x);
-  float c = sqrt(max(1.0 - s * s, 0.0));
-  dir = vec3(c * side.x, s, c * side.y);
+  vec2 p = vec2(M.x * ca - M.z * sa, M.x * sa + M.z * ca);
+  float py = clamp(M.y + own * (F.y - M.y), M.y - MAX_SHEAR, M.y + MAX_SHEAR) * smoothstep(0.0, ROOT, x);
+  vec3 to = vec3(p.x, py, p.y);
+  float l = length(to);
+  dir = l > 1e-6 ? to / l : vec3(1.0, 0.0, 0.0);
+  side = p / max(lm, ${glslFloat(FACE_FADE)});
 }
 vec3 silkBend(vec3 a, vec3 b) {
   const float BEND = ${glslFloat(SILK_PHYSICS.maxBend)};
@@ -805,16 +1063,13 @@ vec3 silkBend(vec3 a, vec3 b) {
   }
   return cos(BEND) * a + (sin(BEND) / l) * p;
 }
-float silkStrip(float u, float depth, float W, float H, SilkDrive d, float faceBias, out vec3 run, out vec3 dir, out vec2 side, out float laid) {
+float silkStrip(float u, float depth, float W, float H, SilkDrive d, SilkStreams f, SilkStreams mid, out vec3 run, out vec3 dir, out vec2 side, out float laid) {
   const int STEPS = ${SILK_PHYSICS.steps};
   const float GROUND = ${glslFloat(SILK_PHYSICS.groundClearance)};
-  mat3 f, mid;
-  silkStripForces(depth, H, d, f[0], f[1], f[2]);
-  silkStripForces(0.5, H, d, mid[0], mid[1], mid[2]);
   vec3 dirs[STEPS];
   vec3 r = vec3(0.0);
   for (int j = 0; j < STEPS; j++) {
-    silkStripDir((float(j) + 0.5) * u / float(STEPS), f, mid, d.down, faceBias, dirs[j], side);
+    silkStripDir((float(j) + 0.5) * u / float(STEPS), f, mid, dirs[j], side);
   }
   for (int j = STEPS - 2; j >= 0; j--) dirs[j] = silkBend(dirs[j + 1], dirs[j]);
   for (int j = 0; j < STEPS; j++) r += (u / float(STEPS)) * dirs[j];
@@ -836,8 +1091,8 @@ float silkStrip(float u, float depth, float W, float H, SilkDrive d, float faceB
     if (t < 1.0) live = 0.0;
   }
   laid = k * clamp((h - GROUND) / ${glslFloat(GROUND_FADE)}, 0.0, 1.0);
-  silkStripDir(u, f, mid, d.down, faceBias, dir, side);
-  return length(f[1]);
+  silkStripDir(u, f, mid, dir, side);
+  return f.speed;
 }
 void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float cut, out vec3 pos, out vec3 nrm) {
   const float A = ${glslFloat(SILK_WAVE.amplitude)};
@@ -864,9 +1119,12 @@ void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float 
   float m = size.z < 0.0 ? -1.0 : 1.0;
   float fb = m * FACE_BIAS;
   float laid, laid2;
-  float sp = silkStrip(u, depth, W, H, drive, fb, run, dir, side, laid);
-  float sp2 = silkStrip(u, depth + DEPTH_STEP, W, H, drive, fb, run2, dir, side2, laid2);
-  silkStrip(u + FLY_STEP, depth, W, H, drive, fb, run3, dir, side3, laid2);
+  SilkStreams mid = silkStreams(0.5, H, drive, fb);
+  SilkStreams own = silkStreams(depth, H, drive, fb);
+  SilkStreams below = silkStreams(depth + DEPTH_STEP, H, drive, fb);
+  float sp = silkStrip(u, depth, W, H, drive, own, mid, run, dir, side, laid);
+  float sp2 = silkStrip(u, depth + DEPTH_STEP, W, H, drive, below, mid, run2, dir, side2, laid2);
+  silkStrip(u + FLY_STEP, depth, W, H, drive, own, mid, run3, dir, side3, laid2);
   vec3 face = vec3(-side.y, 0.0, side.x);
   vec3 faceD = vec3(side.y - side2.y, 0.0, side2.x - side.x) / DEPTH_STEP;
   vec3 faceU = vec3(side.y - side3.y, 0.0, side3.x - side.x) / FLY_STEP;

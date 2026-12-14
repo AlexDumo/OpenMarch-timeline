@@ -151,7 +151,7 @@ export class ScrubStage {
     private readonly placed = new Uint8Array([1]);
     private readonly silk: SilkMotionFrame = {
         seconds: 0,
-        past: [0, 0],
+        past: [],
         velocity: new Float32Array(2),
         turn: new Float32Array(1),
         distance: new Float64Array(1),
@@ -229,8 +229,9 @@ export class ScrubStage {
         if (!bodies) return;
         this.silk.seconds = frame.seconds;
         // one tempo all through: the same counts back at any count
-        const [lag1, lag2] = silkLagCounts(frame.secondsPerCount);
-        this.silk.past = [frame.count - lag1, frame.count - lag2];
+        this.silk.past = silkLagCounts(frame.secondsPerCount).map(
+            (lag) => frame.count - lag,
+        );
         // forward is +Z
         this.silk.velocity[1] = frame.speed;
         const { hornAt } = frame;

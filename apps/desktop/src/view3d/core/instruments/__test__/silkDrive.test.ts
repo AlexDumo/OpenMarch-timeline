@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     SILK_DRIVE_FLOATS,
     SILK_DRIVE_TEXELS,
+    SILK_READ_SECONDS,
     pastHornEvent,
     readSilkDrive,
     silkDrive,
@@ -12,13 +13,12 @@ import {
 } from "../silkDrive";
 import {
     SILK_NO_GROUND,
-    SILK_PHYSICS,
+    silkHang,
     silkRestDrive,
-    silkStripForces,
+    silkStreams,
     type SilkDriveInput,
 } from "../silkWave";
 
-const { hoistWindow: T1, flyWindow: T2 } = SILK_PHYSICS;
 const H = 0.9;
 
 /** A frame turned `a` radians about the performer's Z (their front), then about Y by `yaw`, at `at`. */
@@ -49,116 +49,166 @@ function frame(a: number, at = [0, 0, 0], yaw = 0): number[] {
 }
 
 const copy = (d: SilkDriveInput): SilkDriveInput => ({
-    top1: [...Array.from(d.top1)],
-    bottom1: [...Array.from(d.bottom1)],
-    top2: [...Array.from(d.top2)],
-    bottom2: [...Array.from(d.bottom2)],
+    tops: d.tops.map((v) => Array.from(v)),
+    bottoms: d.bottoms.map((v) => Array.from(v)),
     down: [...Array.from(d.down)],
     drift: [...Array.from(d.drift)],
 });
+/** The frames a pole whose frame was `at(t)` `t` seconds ago gives `silkDrive`: now, and each read. */
+const read = (at: (t: number) => number[]): [number[], number[][]] => [
+    at(0),
+    SILK_READ_SECONDS.map(at),
+];
 const close = (a: ArrayLike<number>, b: number[], digits = 9) => {
     for (let k = 0; k < 3; k++) expect(a[k]).toBeCloseTo(b[k], digits);
 };
 
 describe("silkLagCounts", () => {
-    it("turns the two windows into counts at the tempo", () => {
+    it("reads five moments back, 0.12 s apart, in counts at the tempo", () => {
+        expect(SILK_READ_SECONDS.map((x) => Math.round(x * 100))).toEqual([
+            12, 24, 36, 48, 60,
+        ]);
         // 120 bpm: half a second a count
-        expect(silkLagCounts(0.5)).toEqual([T1 / 0.5, T2 / 0.5]);
-        expect(silkLagCounts(0.25)[1]).toBeCloseTo(1.2, 9);
-        expect(silkLagCounts(0)).toEqual([0, 0]);
+        const lags = silkLagCounts(0.5);
+        expect(lags).toHaveLength(5);
+        expect(lags[0]).toBeCloseTo(0.24, 9);
+        expect(lags[4]).toBeCloseTo(1.2, 9);
+        expect(silkLagCounts(0)).toEqual([0, 0, 0, 0, 0]);
     });
 });
 
 describe("silkDrive", () => {
     it("is a still pole when the frame hasn't moved, with the ground where it is", () => {
         const up = frame(0, [0.3, 1.8, 0.2]);
-        const d = silkDrive(up, up, up, H);
+        const d = silkDrive(...read(() => up), H);
         expect(copy(d)).toEqual(copy(silkRestDrive(H)));
+        expect(d.height).toBeCloseTo(1.8, 9);
+        // and it hangs as a still silk does from that pole
+        close(d.hang!, silkHang([0, -1, 0]));
         // the pole level, its top toward the performer's left (−X): the silk's +X points up
         const level = frame(Math.PI / 2, [0, 1.2, 0]);
-        const l = silkDrive(level, level, level, H);
+        const l = silkDrive(...read(() => level), H);
         close(l.down, [-1, 0, 0]);
-        close(l.bottom1, [0, -H, 0]);
+        close(l.bottoms[0], [0, -H, 0]);
+        close(l.bottoms[4], [0, -H, 0]);
+        close(l.hang!, silkHang([-1, 0, 0]));
         // upside down
         const over = frame(Math.PI);
-        close(silkDrive(over, over, over, H).down, [0, 1, 0]);
+        close(silkDrive(...read(() => over), H).down, [0, 1, 0]);
         // turned about the upright, the ground is still toward the butt
         const yawed = frame(0, [0, 0, 0], 1.1);
-        close(silkDrive(yawed, yawed, yawed, H).down, [0, -1, 0]);
+        close(silkDrive(...read(() => yawed), H).down, [0, -1, 0]);
     });
 
     it("reads a pole that travels as its speed through the air, in the silk's own frame", () => {
         // 2 m/s toward the performer's front (+Z), the silk frame turned a quarter about the upright
-        const at = (t: number) => frame(0, [0, 1.5, -2 * t], Math.PI / 2);
-        const d = silkDrive(at(0), at(T1), at(T2), H);
+        const d = silkDrive(
+            ...read((t) => frame(0, [0, 1.5, -2 * t], Math.PI / 2)),
+            H,
+        );
         // the frame's +X is the performer's −Z there: it moves toward its −X
         for (const depth of [0, 0.5, 1]) {
-            const f = silkStripForces(depth, H, d);
-            close(f.v1, [-2, 0, 0]);
-            close(f.v2, [-2, 0, 0]);
-            // steady: no acceleration, only gravity
-            close(f.base, [0, -1, 0]);
+            const f = silkStreams(depth, H, d);
+            for (const v of f.v) close(v, [-2, 0, 0]);
+            // steady: its whole weight
+            expect(f.weight).toBeCloseTo(1, 9);
         }
     });
 
     it("reads a pole that swings: faster the farther from the turn's center", () => {
         // swinging about the hoist's top at 3 rad/s
-        const at = (t: number) => frame(-3 * t);
-        const d = silkDrive(at(0), at(T1), at(T2), H);
-        close(d.top1, [0, 0, 0]);
-        const top = silkStripForces(0, H, { ...d });
-        const bottom = silkStripForces(1, H, { ...d });
-        expect(Math.hypot(...bottom.v1)).toBeGreaterThan(
-            2.5 * Math.hypot(...top.v1),
-        );
+        const d = silkDrive(...read((t) => frame(-3 * t)), H);
+        for (const top of d.tops) close(top, [0, 0, 0]);
+        const top = silkStreams(0, H, d).v[0];
+        const bottom = silkStreams(1, H, d).v[0];
+        expect(Math.hypot(...bottom)).toBeGreaterThan(2.5 * Math.hypot(...top));
         // the bottom of the hoist moves at about 3 rad/s × its distance (strips share half their motion)
-        expect(Math.hypot(...bottom.v1)).toBeCloseTo(3 * 0.75 * H, 1);
+        expect(Math.hypot(...bottom)).toBeCloseTo(3 * 0.75 * H, 1);
     });
 
     it("adds the performer's travel and turn as drift", () => {
         const f = frame(0, [0.4, 1.5, 0.1], Math.PI / 2);
         // traveling at (1, 2) in their own space
-        close(silkDrive(f, f, f, H, 1, 2).drift, [-2, 0, 1]);
+        close(silkDrive(...read(() => f), H, 1, 2).drift, [-2, 0, 1]);
         // turning counterclockwise seen from above, 2 rad/s: the pole, 0.4 to their left
         // and 0.1 in front, sweeps at ω × r = (2 × 0.1, 0, −2 × 0.4)
         const g = frame(0, [0.4, 1.5, 0.1]);
-        close(silkDrive(g, g, g, H, 0, 0, 2).drift, [0.2, 0, -0.8]);
+        close(silkDrive(...read(() => g), H, 0, 0, 2).drift, [0.2, 0, -0.8]);
+    });
+
+    it("remembers how it hung: a pole that leans over past upright takes the silk across over 0.6 s", () => {
+        // leaning 30 degrees one way, then at once 30 degrees the other
+        const lean = Math.PI / 6;
+        const hangAfter = (ago: number) => [
+            ...silkDrive(...read((t) => frame(t > ago ? lean : -lean)), H)
+                .hang!,
+        ];
+        const before = [...silkDrive(...read(() => frame(lean)), H).hang!];
+        const after = [...silkDrive(...read(() => frame(-lean)), H).hang!];
+        // the two hangs are on opposite sides of the pole (told in the frame as it is now)
+        expect(after[0]).toBeGreaterThan(0.3);
+        // just after, it still hangs mostly as it did, seen from the pole as it now stands
+        const just = hangAfter(0.01);
+        const mid = hangAfter(0.3);
+        const done = hangAfter(0.61);
+        close(done, after);
+        const toAfter = (h: number[]) =>
+            Math.acos(
+                Math.min(
+                    h[0] * after[0] + h[1] * after[1] + h[2] * after[2],
+                    1,
+                ),
+            );
+        expect(toAfter(just)).toBeGreaterThan(toAfter(mid));
+        expect(toAfter(mid)).toBeGreaterThan(0.05);
+        // a unit vector all the way
+        for (const h of [before, just, mid, done])
+            expect(Math.hypot(...h)).toBeCloseTo(1, 9);
+        // a mirror image hangs out of its other face
+        const m = silkDrive(...read(() => frame(0)), H, 0, 0, 0, -1).hang!;
+        expect(m[2]).toBeCloseTo(-silkHang([0, -1, 0])[2], 9);
     });
 
     it("gives the same drive for the same frames, whatever it worked out before", () => {
         const at = (t: number) => frame(0.4 - 2 * t, [0.2 * t, 1.4, t * t]);
-        const first = copy(silkDrive(at(0), at(T1), at(T2), H, 0.3, 1, 0.2));
-        silkDrive(frame(1), frame(2), frame(3), H);
-        expect(copy(silkDrive(at(0), at(T1), at(T2), H, 0.3, 1, 0.2))).toEqual(
-            first,
-        );
+        const whole = (d: SilkDriveInput) => ({
+            ...copy(d),
+            hang: [...Array.from(d.hang!)],
+            height: d.height,
+        });
+        const first = whole(silkDrive(...read(at), H, 0.3, 1, 0.2));
+        silkDrive(...read((t) => frame(1 + t)), H);
+        expect(whole(silkDrive(...read(at), H, 0.3, 1, 0.2))).toEqual(first);
     });
 
     it("falls back to a still pole on a frame it can't read", () => {
         const flat = new Array<number>(16).fill(0);
         const nan = frame(0).map(() => Number.NaN);
-        for (const bad of [flat, nan]) {
-            expect(copy(silkDrive(bad, frame(0), frame(0), H))).toEqual(
+        const good = SILK_READ_SECONDS.map(() => frame(0));
+        for (const bad of [flat, nan])
+            expect(copy(silkDrive(bad, good, H))).toEqual(
                 copy(silkRestDrive(H)),
             );
-        }
-        expect(copy(silkDrive(frame(0), nan, frame(0), H))).toEqual(
+        // one read it can't make, or too few of them
+        expect(
+            copy(silkDrive(frame(0), [...good.slice(0, 3), nan, good[4]], H)),
+        ).toEqual(copy(silkRestDrive(H)));
+        expect(copy(silkDrive(frame(0), good.slice(0, 2), H))).toEqual(
             copy(silkRestDrive(H)),
         );
     });
 });
 
 describe("the drive texture", () => {
-    it("holds a drive and its phases in six texels, and reads them back", () => {
-        expect(SILK_DRIVE_TEXELS).toBe(6);
+    it("holds a drive and its phases in eleven texels, and reads them back", () => {
+        expect(SILK_DRIVE_TEXELS).toBe(11);
         const d: SilkDriveInput = {
-            top1: [1, 2, 3],
-            bottom1: [4, 5, 6],
-            top2: [7, 8, 9],
-            bottom2: [10, 11, 12],
+            tops: [0, 1, 2, 3, 4].map((j) => [100 + j, 110 + j, 120 + j]),
+            bottoms: [0, 1, 2, 3, 4].map((j) => [200 + j, 210 + j, 220 + j]),
             down: [13, 14, 15],
             drift: [16, 17, 18],
             height: 21,
+            hang: [22, 23, 24],
         };
         const data = new Float32Array(SILK_DRIVE_FLOATS * 3);
         writeSilkDrive(data, SILK_DRIVE_FLOATS, d, 19, 20);
@@ -175,19 +225,30 @@ describe("the drive texture", () => {
             new Array(SILK_DRIVE_FLOATS).fill(0),
         );
         // texel by texel, as the shader unpacks them
-        expect(Array.from(data.subarray(24, 48))).toEqual([
-            1, 2, 3, 16, 4, 5, 6, 17, 7, 8, 9, 18, 10, 11, 12, 19, 13, 14, 15,
-            20, 21, 0, 0, 0,
+        expect(Array.from(data.subarray(44, 88))).toEqual([
+            // the tops, with the drift and the phases
+            100, 110, 120, 16, 101, 111, 121, 17, 102, 112, 122, 18, 103, 113,
+            123, 19, 104, 114, 124, 20,
+            // the bottoms, with the way down and the height
+            200, 210, 220, 13, 201, 211, 221, 14, 202, 212, 222, 15, 203, 213,
+            223, 21, 204, 214, 224, 0,
+            // the hang
+            22, 23, 24, 0,
         ]);
-        // a silk with no ground under it is given one far below
-        writeSilkDrive(data, 0, { ...d, height: undefined }, 0, 0);
-        expect(data[20]).toBe(SILK_NO_GROUND);
+        // a silk with no ground under it is given one far below, and one with no hang of its
+        // own the hang from its pole as it stands: a mirror image's out of its other face
+        const bare = { ...silkRestDrive(0.9) };
+        writeSilkDrive(data, 0, bare, 0, 0);
+        expect(data[35]).toBe(SILK_NO_GROUND);
+        const hang = silkHang([0, -1, 0]);
+        for (let k = 0; k < 3; k++)
+            expect(data[40 + k]).toBeCloseTo(hang[k], 6);
+        writeSilkDrive(data, 0, bare, 0, 0, -1);
+        expect(data[42]).toBeCloseTo(-hang[2], 6);
         const glsl = silkDriveShader(256);
-        expect(glsl).toContain("(silk % 256) * 6");
-        expect(glsl).toContain(
-            "SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w), height)",
-        );
-        expect(glsl).toContain("phases = vec2(d.w, e.w)");
+        expect(glsl).toContain("(silk % 256) * 11");
+        expect(glsl).toContain("d.top[j] = a.xyz;");
+        expect(glsl).toContain("phases = vec2(top[3], top[4]);");
     });
 });
 
