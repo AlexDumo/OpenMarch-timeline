@@ -8,7 +8,7 @@ import {
     radiusOf,
     type CircleParams,
 } from "@/shapes/circle/circleGeometry";
-import { transactionWithHistory } from "../history";
+import { performUndo, transactionWithHistory } from "../history";
 import {
     deleteShapeRecipeInTransaction,
     readShapeMarks,
@@ -1186,6 +1186,59 @@ describeDbTests(
             expect(await links(db)).toHaveLength(N - 1);
             expect(await walksAreTrue(db)).toEqual([]);
             await expectPlaysAsStored(db);
+        });
+
+        it("an Expert move set inside a walk ends that walker's link (its own stop): it walks straight, the others go on round, and undo brings the walk back", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const m = members[0]!;
+            const inner = { start: b.start_beat + 2, end: b.start_beat + 6 };
+            const stop = { x: CENTER.x + 3, y: CENTER.y + 7 };
+            const did = await reported(() =>
+                moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...inner },
+                    moves: [{ marcherId: m, ...stop }],
+                }),
+            );
+            expect(did.ended).toEqual([
+                { shapeKey, marcherId: m, reason: "ownMove" },
+            ]);
+            expect(await links(db)).toHaveLength(N - 1);
+            expect(await walksAreTrue(db)).toEqual([]);
+            // Straight from its spot to its end spot, its own stop played over the middle
+            const r = await resolverOf(db);
+            expect(near(r.positionAt(m, b.start_beat), spots[0]!)).toBe(true);
+            expect(near(r.positionAt(m, b.end_beat), spots[3]!)).toBe(true);
+            const f = 1 / (b.end_beat - b.start_beat);
+            expect(
+                near(r.positionAt(m, b.start_beat + 1), {
+                    x: spots[0]!.x + (spots[3]!.x - spots[0]!.x) * f,
+                    y: spots[0]!.y + (spots[3]!.y - spots[0]!.y) * f,
+                }),
+            ).toBe(true);
+            expect(near(r.positionAt(m, inner.end), stop)).toBe(true);
+            // The others go on round the circle
+            const radius = radiusOf(circle, N);
+            for (const other of members.slice(1)) {
+                const [x, y] = r.positionAt(
+                    other,
+                    (b.start_beat + b.end_beat) / 2,
+                );
+                expect(Math.hypot(x - CENTER.x, y - CENTER.y)).toBeCloseTo(
+                    radius,
+                    6,
+                );
+            }
+
+            await performUndo(db);
+            expect(await links(db)).toHaveLength(N);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectWalkRound(db, members, circle, 3);
         });
 
         for (const canvas of [false, true])

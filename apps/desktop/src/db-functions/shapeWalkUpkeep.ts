@@ -44,8 +44,9 @@
  * shapes' is) says whose and why. How it ends depends on why:
  *
  * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it (before
- *   the walk, or at a count inside its move: `taken`), or it's dragged off its spot where the walk
- *   starts or off its end spot: its link and its path go, so
+ *   the walk, or at a count inside its move: `taken`), it's dragged off its spot where the walk
+ *   starts or off its end spot, or a move of its own is set inside the walk (`ownMove`: a member
+ *   with its own stop walks straight): its link and its path go, so
  *   it walks straight; the others stay linked. A Basic edit of its row does the same while the
  *   edit runs (`dropWalkLanesInTransaction`), so that end isn't in the report.
  * - Otherwise the link row goes and the route stays as it is, so playback doesn't change: the
@@ -306,18 +307,25 @@ export type WalkEndReason =
      * in that mark): dragged off at either end
      */
     | "offSpot"
+    /**
+     * A move of the member's own plays over part of the walk: a row of its on a higher layer runs
+     * inside the walk's move (an Expert move set there), so it has its own stop there
+     */
+    | "ownMove"
     /** Unlinked by hand (Unlink from shape): its path stays as it plays */
     | "unlinked";
 
 /**
- * Why a member **leaves** its walk (D6): taken out of the shape, taken by another shape, or dragged
- * off at either end. Its link and its path go, so it walks straight; any other end keeps the route
- * as it plays (D4).
+ * Why a member **leaves** its walk (D6): taken out of the shape, taken by another shape, dragged
+ * off at either end, or a move of its own set inside the walk (a member with its own stop walks
+ * straight). Its link and its path go, so it walks straight; any other end keeps the route as it
+ * plays (D4).
  */
 export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "notMember",
     "taken",
     "offSpot",
+    "ownMove",
 ]);
 
 /**
@@ -900,9 +908,35 @@ async function takenAhead(
 }
 
 /**
+ * Whether a move of `marcherId`'s own plays over part of the walk on `lane` (`ownMove`): a row of
+ * its, in another move, on a higher layer than its row in the walk's move, runs inside the walk's
+ * move (an Expert move set there; the highest layer plays, R-2). A row on a lower layer is under the
+ * walk, and one only touching the walk's start or end doesn't overlap it. A joiner (not in the
+ * walk's move yet) is never played over: joining writes its move above its others.
+ */
+async function playedOver(
+    db: DbConnection | DbTransaction,
+    marcherId: number,
+    lane: NonNullable<WalkSite["lane"]>,
+): Promise<boolean> {
+    const row = await db.get<{ found: number } | undefined>(sql`
+        SELECT 1 AS found FROM timeline_assignments over_row
+          JOIN timeline_assignments own ON own.marcher_id = over_row.marcher_id
+         WHERE over_row.marcher_id = ${marcherId}
+           AND own.transition_id = ${lane.transitionId}
+           AND over_row.transition_id <> ${lane.transitionId}
+           AND over_row.layer > own.layer
+           AND over_row.start_beat < ${lane.end} - 1e-9
+           AND over_row.end_beat > ${lane.start} + 1e-9
+         LIMIT 1`);
+    return row !== undefined;
+}
+
+/**
  * Works out the walks of `sites` (`deriveWalk`), reading what they need once: their shapes' marks,
  * who another shape took, where the members stand where their walks start (one resolver for them
- * all), and each walk's stored end spot (`Derived.endSpot`).
+ * all), and each walk's stored end spot (`Derived.endSpot`). A walk a move of its member's own
+ * plays over ends (`ownMove`, `playedOver`).
  */
 export async function deriveSites(
     db: DbConnection | DbTransaction,
@@ -919,6 +953,15 @@ export async function deriveSites(
     const starts = sites.map((site) => walkStartOfSite(site, everyone));
     // Who another shape took, asked ahead (deriveWalk is synchronous)
     const takenKeys = await takenAhead(db, sites, starts, marks);
+    // Whose walk a move of their own plays over, asked ahead too
+    const over = new Set<number>();
+    for (const [i, { lane, marcherId }] of sites.entries())
+        if (
+            lane &&
+            marcherId !== null &&
+            (await playedOver(db, marcherId, lane))
+        )
+            over.add(i);
     // Where each member stands where its walk starts (it walks from its spot), read with one
     // resolver built only when a walk gets that far
     const walking = sites.some(
@@ -942,6 +985,8 @@ export async function deriveSites(
             starts[i] ?? null,
         );
         if ("ended" in d || !site.lane) return d;
+        // A member with its own stop inside the walk walks straight (D6)
+        if (over.has(i)) return { ended: "ownMove" };
         // A mark the designer placed at the walk's end owns the end spots there (P8); the walk's
         // own mark there doesn't
         const shape = marks.get(site.link.shapeKey) ?? [];

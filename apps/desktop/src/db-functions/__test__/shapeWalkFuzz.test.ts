@@ -62,7 +62,8 @@ import {
  * around the walk; a path drawn over a member's walk; cuts in the walk (and in its parts); the
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
  * mark deleted; a page deleted; a member deleted; the circle turned where the next move ends (its
- * members ride the turn from where the walk lands); and the walk done again from the mark or from
+ * members ride the turn from where the walk lands); a member's Expert move inside the walk's page
+ * (with or without a drawn path), which ends its walk (`ownMove`); and the walk done again from the mark or from
  * the next page's carried shape, in Expert or Basic, over the move, over its whole page (a move
  * cut in two, a walk to a count inside it) or to a count inside the page. After each walk, its
  * paths play as written (`expectWalkPlays`).
@@ -110,6 +111,7 @@ type Step =
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
     | { kind: "turn"; angle: number }
+    | { kind: "inner"; member: number; next: boolean; draw: boolean }
     | {
           kind: "walk";
           spots: number;
@@ -276,6 +278,15 @@ const step: fc.Arbitrary<Step> = fc.oneof(
                 "inside" as const,
             ),
             at: fc.constantFrom(2, 3, 5),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("inner" as const),
+            member,
+            next: fc.boolean(),
+            draw: fc.boolean(),
         }),
     },
     { weight: 2, arbitrary: fc.constant({ kind: "undo" as const }) },
@@ -681,6 +692,32 @@ async function run(
                     deleteShapeRecipeInTransaction(tx, shapeKey),
                 );
                 return said;
+            case "inner": {
+                // A member's Expert move inside the page, two counts in, maybe with a drawn path
+                const move = s.next ? next : walkMove;
+                const m = members[s.member]!;
+                const inner = {
+                    start: move.start_beat + 2,
+                    end: Math.min(move.start_beat + 6, move.end_beat),
+                };
+                if (!(inner.end > inner.start)) return `${said} (too short)`;
+                await moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...inner },
+                    moves: [{ marcherId: m, x: CENTER.x + 3, y: CENTER.y + 7 }],
+                });
+                if (s.draw) {
+                    const at = await moveOf(db, m, inner);
+                    if (at === null) return `${said} (no move)`;
+                    await drawRoute({
+                        db,
+                        timelineId: at,
+                        marcherId: m,
+                        points: [{ at: [CENTER.x - 6, CENTER.y + 9] }],
+                    });
+                }
+                return said;
+            }
             case "walk": {
                 const move = s.next ? next : walkMove;
                 // The page the move starts on, whole or to a count inside it
@@ -742,6 +779,29 @@ async function run(
     } catch (error) {
         return `${said} (refused: ${(error as Error).message.slice(0, 80)})`;
     }
+}
+
+/** The move of `marcherId`'s row over exactly `span`, or null */
+async function moveOf(
+    db: DbConnection,
+    marcherId: number,
+    span: { start: number; end: number },
+): Promise<number | null> {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const row = await db
+        .select({ timelineId: T.timeline_id })
+        .from(A)
+        .innerJoin(T, eq(T.id, A.transition_id))
+        .where(
+            and(
+                eq(A.marcher_id, marcherId),
+                sql`abs(${A.start_beat} - ${span.start}) < 1e-9`,
+                sql`abs(${A.end_beat} - ${span.end}) < 1e-9`,
+            ),
+        )
+        .get();
+    return row?.timelineId ?? null;
 }
 
 /** The walk the last step wrote, if it was one, for its playback check */
