@@ -46,6 +46,7 @@ import {
     type TimelineEditTarget,
 } from "../timelineMoves";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
+import type { TimelineWriteError } from "../timelineErrors";
 import {
     CENTER,
     circle,
@@ -456,6 +457,48 @@ describeDbTests("The bean: a walk round a shape that turns", (it) => {
                 await performRedo(db);
                 expect(await tables(db)).toEqual(matched);
             });
+
+    it("walking a bean page again is refused with how to get there: Make shape match previous page where it ends, then walk again", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        await turnWalkEnd(db, shapeKey, members, 3, 3);
+        const before = await links(db);
+        const refusal = async (): Promise<unknown> => {
+            try {
+                await walk(db, shapeKey, 5);
+            } catch (e) {
+                return (e as TimelineWriteError).text;
+            }
+            return undefined;
+        };
+        expect(await refusal()).toEqual({
+            key: "timeline.refusals.walk.changesAtEnd",
+        });
+        expect(await links(db)).toEqual(before);
+        // Taken away, the walk slides again
+        const { b } = await moves(db);
+        await startTimelineResolver(db);
+        const marks = await readShapeMarks(db, [shapeKey]);
+        expect(
+            await writeMatchPreviousPage({
+                mark: marks.find((m) => Math.abs(m.beat - b.end_beat) < 1e-9)!,
+                previous: marks.find((m) => m.beat < b.end_beat)!,
+                plan: {
+                    ok: true,
+                    target: await walkTarget(db),
+                    beat: b.end_beat,
+                },
+                queryClient: new QueryClient(),
+                failure: "Couldn't match",
+            }),
+        ).toBe(true);
+        await timelineResolverSettled();
+        expect(await refusal()).toBe(undefined);
+        await expectWalkRound(db, members, circle, 5);
+    });
 
     it("a member added to the shape where the walk starts doesn't join the bean: the designer's mark where it ends keeps its spots and gets no spot for them", async ({
         db,

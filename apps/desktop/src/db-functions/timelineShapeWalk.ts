@@ -24,7 +24,7 @@ import {
 import type { DbConnection, DbTransaction } from "./types";
 import { sameBeat } from "./shapeRecipes";
 import {
-    changesInsideWalk,
+    walkChangeAt,
     claimedBy,
     countedAs,
     deriveSites,
@@ -407,8 +407,9 @@ export async function shapeWalkStart({
     const mark = markInForce(marks, start);
     if (!mark || isUngrouped(mark))
         refuse(text.t("timeline.refusals.walk.notPlaced"));
-    if (changesInsideWalk(marks, start, end))
-        refuse(text.t("timeline.refusals.walk.changesInside"));
+    const change = walkChangeAt(marks, start, end);
+    if (change === "end") refuse(text.t("timeline.refusals.walk.changesAtEnd"));
+    if (change) refuse(text.t("timeline.refusals.walk.changesInside"));
     const loop = loopOf(mark);
     if (!loop) refuse(text.t("timeline.refusals.walk.noLoop"));
     const n = loopSpots(loop);

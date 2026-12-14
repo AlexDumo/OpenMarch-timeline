@@ -494,24 +494,38 @@ export function ownsEndSpots(
 }
 
 /**
- * Whether the shape whose marks are `marks` changes inside a walk's window `(start, end]`, so it
- * isn't walked round there (a walk goes round a shape as it stands): any mark of it there, apart
- * from the walk's own at the window's end (`ownsEndSpots`, written as a member was dragged off its
- * end spot), which walking again writes over. The walk writer's refusal and the slide's (K29).
+ * Where the shape whose marks are `marks` changes inside a walk's window `(start, end]`, so it
+ * isn't walked round there (a walk goes round a shape as it stands): `end` when its only change is
+ * a mark the designer placed at the window's end (the bean, P8: Make shape match previous page
+ * there takes it away), `inside` for any other mark of it in the window, or null for none. The
+ * walk's own mark at the window's end (`ownsEndSpots`, written as a member was dragged off its end
+ * spot) isn't a change: walking again writes over it. The walk writer's refusal and the slide's
+ * (K29).
  */
-export function changesInsideWalk(
+export function walkChangeAt(
     marks: readonly StoredShapeRecipe[],
     start: number,
     end: number,
-): boolean {
+): "inside" | "end" | null {
     const from = markInForce(marks, start);
-    return marks.some(
+    const changes = marks.filter(
         (m) =>
             m.beat > start + 1e-9 &&
             m.beat <= end + 1e-9 &&
             !(from && sameBeat(m.beat, end) && !ownsEndSpots(m, [from])),
     );
+    if (changes.length === 0) return null;
+    return from && changes.every((m) => sameBeat(m.beat, end))
+        ? "end"
+        : "inside";
 }
+
+/** Whether the shape whose marks are `marks` changes inside a walk's window (`walkChangeAt`) */
+export const changesInsideWalk = (
+    marks: readonly StoredShapeRecipe[],
+    start: number,
+    end: number,
+): boolean => walkChangeAt(marks, start, end) !== null;
 
 /**
  * The slot member `marcherId` starts a walk from at `start`, in `mark` with loop `loop`: the spot it
@@ -1207,7 +1221,7 @@ async function playedOver(
 /**
  * Where a walk (or a part of one) whose move's end spot is `stored` lands, given that the walk
  * itself lands at `lands`: on its end spot where that's on the walk's end too, or where the
- * designer's mark there owns the end spots (`owned`, P8: the walk's last leg lands on them). Null
+ * designer's mark there owns the end spots (`owned`, P8: the whole walk is put onto them by its frame). Null
  * to leave the walk's end where it is.
  */
 const landingOf = (
