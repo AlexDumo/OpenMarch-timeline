@@ -24,6 +24,9 @@ import {
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
 import { loopOf, markInForce, marksOf, walksAreTrue } from "../shapeWalkUpkeep";
+import { ontoTrailsAreTrue } from "../shapeOntoUpkeep";
+import { rippleTrail } from "../timelineTrailRipple";
+import { followOrderAt } from "../timelineTrailDrag";
 import { loopSpot, loopSpots } from "@/shapes/geometry/loopWalk";
 import {
     moveMarchersInTarget,
@@ -71,7 +74,9 @@ import {
  * cut in two, a walk to a count inside it) or to a count inside the page; and the designer's own
  * mark of the shape where a walk ends (P8, the bean), in Expert or Basic: the circle turned
  * (quarters, past a half turn too), moved or made bigger, so the walk rides a frame to it, or
- * another kind there, or that mark deleted. After each walk, its paths play as written
+ * another kind there, or that mark deleted; and the circle's members rippled onto it over the
+ * move that places it (Ripple in onto a shape, P10), whose trail must hold the circle's own line
+ * after every step too (`ontoTrailsAreTrue`). After each walk, its paths play as written
  * (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
@@ -136,6 +141,13 @@ type Step =
           span: "move" | "page" | "inside";
           /** The count inside the page, from its start, for `inside` */
           at: number;
+      }
+    | {
+          kind: "rippleOnto";
+          /** Which end of the line leads: the end its order runs to, or the one it starts from */
+          leaderLast: boolean;
+          /** Entered at the circle's spot nearest the leader, or at this member's spot */
+          enter: number | null;
       }
     | { kind: "undo" }
     | { kind: "redo" };
@@ -305,6 +317,14 @@ const step: fc.Arbitrary<Step> = fc.oneof(
                 "inside" as const,
             ),
             at: fc.constantFrom(2, 3, 5),
+        }),
+    },
+    {
+        weight: 4,
+        arbitrary: fc.record({
+            kind: fc.constant("rippleOnto" as const),
+            leaderLast: fc.boolean(),
+            enter: fc.option(member, { nil: null }),
         }),
     },
     { weight: 2, arbitrary: fc.constant({ kind: "undo" as const }) },
@@ -855,6 +875,38 @@ async function run(
                 };
                 return `${said} (${done.walking.length} walking)`;
             }
+            case "rippleOnto": {
+                // Ripple in onto the circle (P10): its members, in a line where the move that
+                // places it starts, walk its own line onto it over that move, linked to its mark
+                if (show === "home") return `${said} (no move ends on it)`;
+                const { a } = await moves(db);
+                const ids = [...members].sort((x, y) => x - y);
+                const r = await resolverOf(db);
+                const starts = ids.map((m): [number, number] => {
+                    const [x, y] = r.positionAt(m, a.start_beat);
+                    return [x, y];
+                });
+                const along = await followOrderAt(
+                    db,
+                    ids,
+                    a.start_beat,
+                    starts,
+                    a.end_beat,
+                );
+                if (!along) return `${said} (not in a line)`;
+                const leader =
+                    ids[s.leaderLast ? along.order.at(-1)! : along.order[0]!]!;
+                await rippleTrail({
+                    db,
+                    window: { start: a.start_beat, end: a.end_beat },
+                    marcherIds: ids,
+                    leaderId: leader,
+                    points: [],
+                    keepMove: a.id,
+                    enter: s.enter === null ? null : members[s.enter]!,
+                });
+                return said;
+            }
             case "undo":
                 // never past the show the run started from
                 if ((await undoGroups(db)) <= floor) return `${said} (none)`;
@@ -973,6 +1025,10 @@ describeDbTests("Walks are true (property)", (it) => {
                                         await walksAreTrue(db),
                                         `after ${done.join(", ")}`,
                                     ).toEqual([]);
+                                    expect(
+                                        await ontoTrailsAreTrue(db),
+                                        `after ${done.join(", ")}`,
+                                    ).toEqual([]);
                                     await expectWalkPlays(
                                         db,
                                         `after ${done.join(", ")}`,
@@ -999,6 +1055,10 @@ describeDbTests("Walks are true (property)", (it) => {
                                 ).toEqual(end);
                                 expect(
                                     await walksAreTrue(db),
+                                    `redo all of ${done.join(", ")}`,
+                                ).toEqual([]);
+                                expect(
+                                    await ontoTrailsAreTrue(db),
                                     `redo all of ${done.join(", ")}`,
                                 ).toEqual([]);
                             } finally {
