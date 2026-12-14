@@ -5006,6 +5006,24 @@
             "skip": "Lewati",
             "slide": "Slide",
             "slides": {
+                "copy": {
+                    "label": "Salin & tempel",
+                    "media": "Salin dan tempel di lapangan: sebuah lengkungan pemain disalin, sekelompok pemain yang tersebar dipilih lalu lengkungan ditempel ke mereka, dan saat diletakkan, mereka berpindah ke lengkungan itu.",
+                    "text": "Salin posisi sekelompok pemain dan tempel ke pemain lain, yang lalu membentuk formasi yang sama.",
+                    "title": "Salin dan tempel formasi"
+                },
+                "follow": {
+                    "label": "Jalur",
+                    "media": "Ikuti pemimpin di lapangan: sebuah barisan panjang pemain dipilih, sebuah jejak diseret dari ujung pemimpin lalu diselesaikan, dan pertunjukan diputar: setiap pemain mengikuti pemain di depannya di sepanjang jejak.",
+                    "text": "Seret jejak dari ujung sebuah barisan, dan seluruh barisan mengikuti pemimpinnya di sepanjang jejak itu, berbelok di sudut yang sama.",
+                    "title": "Ikuti pemimpin"
+                },
+                "mirror": {
+                    "label": "Cermin",
+                    "media": "Tempel dicerminkan di lapangan: sebuah lengkungan pemain disalin lalu ditempel dicerminkan ke kelompok lain. Titik cermin diseret untuk memilih garis pencerminan, cermin diganti antara kiri-kanan, depan-belakang, dan keduanya, lalu kelompok diletakkan.",
+                    "text": "Tempel bayangan cermin sebuah formasi ke pemain lain, melintasi garis 50 atau garis mana pun yang Anda pilih.",
+                    "title": "Tempel dicerminkan"
+                },
                 "props": {
                     "label": "Properti",
                     "media": "Di Tampilan 3D, sebuah riser berwarna kuning tua bergeser di sepanjang bagian belakang lapangan lalu berputar, tanpa mengenai marching band.",

@@ -5006,6 +5006,24 @@
             "skip": "Passer",
             "slide": "Diapositive",
             "slides": {
+                "copy": {
+                    "label": "Copier-coller",
+                    "media": "Copier-coller sur le terrain : une courbe de marcheurs est copiée, un groupe épars de marcheurs est sélectionné et la courbe est collée sur eux ; en la plaçant, ils rejoignent la courbe.",
+                    "text": "Copiez l’emplacement d’un groupe de marcheurs et collez-le sur d’autres marcheurs, qui prennent la même formation.",
+                    "title": "Copier et coller des formations"
+                },
+                "follow": {
+                    "label": "Trajets",
+                    "media": "File indienne sur le terrain : une longue ligne de marcheurs est sélectionnée, un tracé est tiré depuis l’extrémité du meneur puis terminé, et le spectacle est lu : chaque marcheur suit celui qui le précède le long du tracé.",
+                    "text": "Tirez un tracé depuis l’extrémité d’une ligne, et toute la ligne suit son meneur le long de ce tracé, en tournant aux mêmes angles.",
+                    "title": "File indienne"
+                },
+                "mirror": {
+                    "label": "Miroir",
+                    "media": "Coller en miroir sur le terrain : une courbe de marcheurs est copiée puis collée en miroir sur un autre groupe. Le point miroir est déplacé pour choisir l’axe de symétrie, le miroir passe de gauche à droite, d’avant en arrière et les deux, puis le groupe est placé.",
+                    "text": "Collez l’image miroir d’une formation sur d’autres marcheurs, par rapport au 50 ou à toute ligne de votre choix.",
+                    "title": "Coller en miroir"
+                },
                 "props": {
                     "label": "Accessoires",
                     "media": "Dans la vue 3D, une estrade ambre glisse le long du fond du terrain et pivote, sans gêner la fanfare.",

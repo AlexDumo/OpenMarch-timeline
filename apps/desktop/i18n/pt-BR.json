@@ -5006,6 +5006,24 @@
             "skip": "Pular",
             "slide": "Slide",
             "slides": {
+                "copy": {
+                    "label": "Copiar e colar",
+                    "media": "Copiar e colar no campo: uma curva de integrantes é copiada, um grupo solto de integrantes é selecionado e a curva é colada sobre eles; ao posicioná-la, eles se movem para a curva.",
+                    "text": "Copie onde um grupo de integrantes está e cole sobre outros integrantes, que assumem a mesma formação.",
+                    "title": "Copiar e colar formações"
+                },
+                "follow": {
+                    "label": "Trajetos",
+                    "media": "Siga o líder no campo: uma longa linha de integrantes é selecionada, uma trilha é arrastada a partir da ponta do líder e concluída, e o show é reproduzido: cada integrante segue o da frente pela trilha.",
+                    "text": "Arraste uma trilha a partir da ponta de uma linha, e a linha inteira segue o líder por ela, virando nas mesmas esquinas.",
+                    "title": "Siga o líder"
+                },
+                "mirror": {
+                    "label": "Espelhar",
+                    "media": "Colar espelhado no campo: uma curva de integrantes é copiada e colada espelhada sobre outro grupo. O ponto de espelho é arrastado para escolher a linha do espelhamento, o espelho alterna entre lateralmente, de frente para trás e ambos, e o grupo é posicionado.",
+                    "text": "Cole a imagem espelhada de uma formação sobre outros integrantes, em relação à linha 50 ou a qualquer linha que você escolher.",
+                    "title": "Colar espelhado"
+                },
                 "props": {
                     "label": "Adereços",
                     "media": "Na Visualização 3D, um praticável âmbar desliza pelo fundo do campo e gira, sem esbarrar na banda.",

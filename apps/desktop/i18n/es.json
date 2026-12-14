@@ -5006,6 +5006,24 @@
             "skip": "Omitir",
             "slide": "Diapositiva",
             "slides": {
+                "copy": {
+                    "label": "Copiar y pegar",
+                    "media": "Copiar y pegar en el campo: se copia una curva de integrantes, se selecciona un grupo suelto de integrantes y se pega la curva sobre ellos; al colocarla, se mueven a la curva.",
+                    "text": "Copia dónde está un grupo de integrantes y pégalo sobre otros integrantes, que toman la misma formación.",
+                    "title": "Copiar y pegar formaciones"
+                },
+                "follow": {
+                    "label": "Trayectorias",
+                    "media": "Seguir al líder en el campo: se selecciona una línea larga de integrantes, se arrastra un recorrido desde el extremo del líder y se termina, y el show se reproduce: cada integrante sigue al de adelante por el recorrido.",
+                    "text": "Arrastra un recorrido desde el extremo de una línea y toda la línea sigue a su líder por él, girando en las mismas esquinas.",
+                    "title": "Seguir al líder"
+                },
+                "mirror": {
+                    "label": "Reflejar",
+                    "media": "Pegar reflejado en el campo: se copia una curva de integrantes y se pega reflejada sobre otro grupo. Se arrastra el punto de reflejo para elegir la línea respecto a la que se refleja, se cambia el reflejo entre de lado a lado, de frente a fondo y ambos, y se coloca el grupo.",
+                    "text": "Pega el reflejo de una formación sobre otros integrantes, respecto a la 50 o a cualquier línea que elijas.",
+                    "title": "Pegar reflejado"
+                },
                 "props": {
                     "label": "Utilería",
                     "media": "En la vista 3D, una tarima ámbar se desliza por el fondo del campo y gira, sin chocar con la banda.",
