@@ -229,4 +229,4 @@ export async function openShow(args: {
     };
 }
 
-export { fieldGrid, savedPositions } from "./positions";
+export { fieldGrid, positionsAtBeat, savedPositions } from "./positions";
