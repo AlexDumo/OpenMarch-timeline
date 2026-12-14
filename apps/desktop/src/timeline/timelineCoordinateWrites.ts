@@ -20,6 +20,7 @@ import { pageEndBeat } from "./timelineCanvas";
 import { TimelineEditRefusedError } from "./timelineEditRefusals";
 import { moveMarchersAndOfferFollowUp } from "./timelineMoveThemToo";
 import { isBasicMode } from "@/stores/EditorModeStore";
+import { inCountIn } from "./timelinePlayhead";
 import {
     timelineResolverSettled,
     useTimelineResolverStore,
@@ -87,6 +88,11 @@ export type CanvasEditPlan =
  * - a window `[S, P)`: the timeline over it, created and joined by the move as needed;
  * - home: the homes;
  * - nothing selected: refused.
+ *
+ * In Basic, the count-in before page 1 (`countInOf`) is home: marchers stand on their starting
+ * spots there, so an edit there moves them, as at home. A marcher with a move in the count-in (only
+ * Expert makes one) isn't on its spot there, so the edit leaves it alone, as Basic's locks do
+ * (`withoutLockedMarchers`).
  */
 export function planCanvasEdit(
     state: Pick<TimelineSelectionState, "selection" | "isolation"> &
@@ -118,16 +124,20 @@ export function planCanvasEdit(
         // UI-19: Basic edits where each marcher is at the playhead, inside its page box
         // (docs/timeline/research/basic-mode, "How Basic writes")
         if (basic) {
-            const box = basicPageBox(
-                { pageBoxes: state.pageBoxes ?? [] },
-                selection.end,
-            );
+            const pageBoxes = state.pageBoxes ?? [];
+            if (inCountIn(pageBoxes, selection.end))
+                return {
+                    ok: true,
+                    target: { kind: "home", countIn: true },
+                    beat: 0,
+                };
+            const box = basicPageBox({ pageBoxes }, selection.end);
             // Basic never falls back to the window: its moves would cross flags it can't show
             if (!box)
                 return {
                     ok: false,
                     error:
-                        (state.pageBoxes ?? []).length === 0
+                        pageBoxes.length === 0
                             ? new TimelineNotReadyError()
                             : new TimelineEditRefusedError("pastLastPage"),
                 };

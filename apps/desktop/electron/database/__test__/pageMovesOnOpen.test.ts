@@ -45,6 +45,47 @@ describe("guessPageMoves", () => {
         expect([...labels]).toEqual([[3, 2]]);
     });
 
+    it("after a count-in, picks page 1's move over [1, its flag) too, as its box was drawn before #1757", () => {
+        // Page 1 starts on beat 5: beats 1 to 4 are a count-in
+        const countIn = {
+            pages: [
+                { id: 1, start: 0, end: 1 },
+                { id: 2, start: 5, end: 9 },
+                { id: 3, start: 9, end: 17 },
+            ],
+        } as Parameters<typeof guessPageMoves>[0];
+        const labels = guessPageMoves(countIn, {
+            timelines: [span(7, 1, 9), span(4, 1, 9), span(5, 1, 17)],
+            transitions: [
+                { ...span(17, 1, 9), timelineId: 7 },
+                { ...span(14, 1, 9), timelineId: 4 },
+                { ...span(15, 1, 17), timelineId: 5 },
+            ],
+            assignments: [
+                { ...span(27, 1, 9), transitionId: 17, layer: 1 },
+                { ...span(24, 1, 9), transitionId: 14, layer: 0 },
+                { ...span(25, 1, 17), transitionId: 15, layer: 0 },
+            ],
+        });
+        expect([...labels]).toEqual([[4, 2]]);
+        // Without a count-in, [1, 9) is page 1's box anyway
+        expect([
+            ...guessPageMoves(
+                {
+                    pages: [
+                        { id: 1, start: 0, end: 1 },
+                        { id: 2, start: 1, end: 9 },
+                    ],
+                } as Parameters<typeof guessPageMoves>[0],
+                {
+                    timelines: [span(4, 1, 9)],
+                    transitions: [],
+                    assignments: [],
+                },
+            ),
+        ]).toEqual([[4, 2]]);
+    });
+
     it("picks a move inside one box whose rows are all at layer 0 over their whole transition", () => {
         const labels = guessPageMoves(grid, {
             timelines: [span(1, 8, 12), span(2, 10, 16)],

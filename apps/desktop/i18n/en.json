@@ -3762,7 +3762,8 @@
             "beats": "Beats {from}–{to}",
             "pages": "Pages {from}–{to}",
             "pageCounts": "Page {page}, counts {from}–{to}",
-            "pageToPage": "Page {fromPage} count {from} to page {toPage} count {to}"
+            "pageToPage": "Page {fromPage} count {from} to page {toPage} count {to}",
+            "home": "Home"
         },
         "where": {
             "page": "Page {page}",

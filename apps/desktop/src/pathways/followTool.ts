@@ -25,6 +25,7 @@ import {
     type TimelineSelectionState,
 } from "@/stores/TimelineSelectionStore";
 import { basicPageBox } from "@/timeline/timelineCoordinateWrites";
+import { inCountIn } from "@/timeline/timelinePlayhead";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
 import { currentShapeField } from "@/shapes/field/shapeField";
 import type { XY } from "@/shapes/types";
@@ -35,7 +36,8 @@ import type { RippleForm } from "@/db-functions/timelineTrailRipplePlan";
 
 /**
  * The window a trail is dragged in now (DL-2): the edit window `[start flag, playhead)`, in Basic
- * the page box at the playhead (past the last page, the window after the last flag). Null at home.
+ * the page box at the playhead (past the last page, the window after the last flag). Null at home,
+ * and in Basic in the count-in before page 1, which is home's (`countInOf`).
  */
 export function followWindowNow(): TrailWindow | null {
     return followWindowIn(useTimelineSelectionStore.getState(), isBasicMode());
@@ -52,6 +54,8 @@ export function followWindowIn(
     const { selection } = state;
     if (selection.kind !== "range") return null;
     if (basic) {
+        // The count-in is home: no counts to walk, as at home
+        if (inCountIn(state.pageBoxes, selection.end)) return null;
         const box = basicPageBox(state, selection.end);
         if (box) return box;
     }

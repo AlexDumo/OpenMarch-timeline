@@ -991,7 +991,9 @@ export function selectionAfterFlagDelete(
  * What to select after **Delete page and its moves** on `pageId` (lead default, 2026-10-08): when
  * that page was the selection, the box that now covers it. The page before it takes its beats, so
  * that is the previous page's box running to the deleted page's flag; after home, the next page
- * starts where the deleted one did. `null` when the deleted page wasn't selected.
+ * starts where the deleted one did, except after a count-in (`countInOf`): the next page then keeps
+ * its own start (`keepSecondBeatPageInTransaction`), so its own box. `null` when the deleted page
+ * wasn't selected.
  */
 export function selectionAfterDeleteWithMoves(
     pages: readonly FlagPage[],
@@ -1014,9 +1016,11 @@ export function selectionAfterDeleteWithMoves(
             end: deleted.range.end,
         };
     const next = flags[index + 1];
-    return next?.range
-        ? { kind: "range", start: deleted.range.start, end: next.range.end }
-        : { kind: "home" };
+    if (!next?.range) return { kind: "home" };
+    // After a count-in, nothing pulls the next page back to the deleted one's start
+    const start =
+        deleted.range.start > 1 ? next.range.start : deleted.range.start;
+    return { kind: "range", start, end: next.range.end };
 }
 
 /** **Create page at playhead** selects the new page's page timeline (UI-9: "The new page is selected"). */
