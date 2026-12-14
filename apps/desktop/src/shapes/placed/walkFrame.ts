@@ -250,22 +250,12 @@ function frameOfChange(
 }
 
 /**
- * Mark `mark` laid out by its own numbers: the spots it stores, however many members it lists. The
- * walk's own end mark can list two members on one spot (one left the shape where the walk starts,
- * and the walkers' spots were numbered again), and that's no change of pose.
- */
-function laidOut(mark: TurnMark): ReturnType<typeof placedOf> {
-    const own = placedOf({ ...mark, members: [] });
-    return own && own.spots > 0 ? own : placedOf(mark);
-}
-
-/**
  * What the move from a walk's start mark `start` to the shape's own mark `end` where it ends does
  * to the walk (see the module comment): the frame it rides, none, or another form.
  */
 export function walkFrameBetween(start: TurnMark, end: TurnMark): WalkFrame {
-    const pa = laidOut(start);
-    const pb = laidOut(end);
+    const pa = placedOf(start);
+    const pb = placedOf(end);
     if (!pa || !pb || pa.kind !== pb.kind) return { anotherForm: true };
     const kind = pa.kind;
     const fa = kind.frameOf(pa.params, pa.spots);
