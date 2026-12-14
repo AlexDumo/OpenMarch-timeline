@@ -567,54 +567,84 @@ const LEFT_SPIN: GuardMove = {
     keys: spinKeys(-1, "left", false),
 };
 
-/** Where the left hand has the hilt through a flourish: in front of the body, a little to its own side. */
-const FLOURISH_HAND: Vec3 = [0.06, 1.12, 0.3];
-/** How far the hand sways to the side the blade is circling on, meters. */
-const FLOURISH_SWAY = 0.06;
-/** How far each circle's plane is turned from straight front-to-back at its lowest point, degrees: enough for the blade to pass outside the hip. */
-const FLOURISH_YAW = 75;
-/** Keys per circle of a flourish. */
+/** How high the left hand has the hilt through a flourish, and how far in front of the body. */
+const FLOURISH_HEIGHT = 1.2;
+const FLOURISH_FRONT = 0.3;
+/**
+ * How far to each side of the center line the hand is for that side's
+ * loop: out in front of its own hip for the left loop, and as far across
+ * the body as the left arm reaches for the right one.
+ */
+const FLOURISH_LEFT = 0.25;
+const FLOURISH_RIGHT = -0.12;
+/**
+ * The most the blade leans out to its loop's side, as the tangent of the
+ * angle from straight front-to-back. It leans most three quarters of the
+ * way round its loop, pointing back past the shoulder and the arm, and
+ * about half as much at the bottom, where it points down past the hip.
+ */
+const FLOURISH_LEAN = 1.4;
+/**
+ * How far the blade points across the body, toward the other side, as it
+ * goes forward at the start of each loop (a tangent, as `FLOURISH_LEAN`):
+ * the two loops cross in front of the performer.
+ */
+const FLOURISH_CROSS = 0.7;
+/** Keys per loop of a flourish. */
 const FLOURISH_KEYS = 16;
 
 /**
- * A flourish's loop, two counts: a figure eight in the left hand, which
- * has the hilt. The blade starts point up and makes one full circle on
- * each side of the body, the point going forward, down past the hip, back
- * and up: the first count on the performer's left, the second on their
- * right. The hand stays in front of the body, swaying a little toward the
- * side the blade is on, and the hilt turns in a loose grip; the right arm
- * is by the side.
+ * A flourish's two counts: a figure eight in the left hand, which has the
+ * hilt. One loop a count, the first on the performer's left and the second
+ * on their right. In each the blade starts point up, goes forward, down,
+ * back and up again, turning once about the hand, and leans out to its
+ * side as it goes: straight up at the top, out past the hip at the bottom
+ * and further out as it comes back past the shoulder. The hand is in front
+ * of the body on the loop's own side and crosses the center line at the
+ * top, between the loops, with the blade upright. The hilt turns in a
+ * loose grip; the right arm is by the side.
  */
 function flourishKeys(): MoveKey[] {
     const n = 2 * FLOURISH_KEYS;
+    const [middle, half] = [
+        (FLOURISH_LEFT + FLOURISH_RIGHT) / 2,
+        (FLOURISH_LEFT - FLOURISH_RIGHT) / 2,
+    ];
     return Array.from({ length: n + 1 }, (_, i) => {
-        // round the eight: the first half on the left, the second on the right
-        const around = (2 * Math.PI * (i % n)) / n;
-        // To one side and back, quicker away from the middle than a plain
-        // swing: the blade is still well out to the side as it comes up
-        // behind the shoulder.
+        // Round the eight: the first half is the left loop, the second
+        // the right. The cue starts a quarter of the way round the left
+        // loop, the blade pointing forward and across, so the blade is in
+        // front of the body when the performer changes into the move and
+        // when they change back.
+        const around = (2 * Math.PI * ((i + n / 8) % n)) / n;
         const swing = Math.sin(around);
-        const sideways = Math.sign(swing) * (1 - (1 - Math.abs(swing)) ** 3);
-        const yaw = FLOURISH_YAW * DEG * sideways;
-        // how far round its circle the blade is: up at 0, forward a quarter on
+        const side = swing >= 0 ? 1 : -1;
+        // out to the loop's side for most of it, crossing over quickly at the top
+        const across = side * (1 - (1 - Math.abs(swing)) ** 3);
+        // how far round its loop the blade is: up at 0, forward a quarter on, down at half
         const phase = 2 * around;
-        // the way the blade points when level and forward: across to the other side of the body
-        const ahead: Vec3 = [-Math.sin(yaw), 0, Math.cos(yaw)];
-        const point = unit(
-            add(mul([0, 1, 0], Math.cos(phase)), mul(ahead, Math.sin(phase))),
-        );
+        // Across the body going forward, out past the hip at the bottom,
+        // the furthest out as the blade comes back and up past the
+        // shoulder, and upright at the top.
+        const round = (phase % (2 * Math.PI)) / (2 * Math.PI);
+        const lean =
+            FLOURISH_LEAN * Math.sin(Math.PI * round ** 2.5) -
+            (round < 0.4
+                ? FLOURISH_CROSS * Math.sin((Math.PI * round) / 0.4) ** 2
+                : 0);
+        const point = unit([side * lean, Math.cos(phase), Math.sin(phase)]);
         const at: Vec3 = [
-            FLOURISH_HAND[0] + FLOURISH_SWAY * sideways,
-            FLOURISH_HAND[1],
-            FLOURISH_HAND[2],
+            middle + half * across,
+            FLOURISH_HEIGHT,
+            FLOURISH_FRONT,
         ];
         return {
             at: (2 * i) / n,
             piece: {
                 origin: sub(at, mul(point, ON.hilt)),
                 bellAxis: point,
-                // the flat of the blade square to its circle: it cuts edge first
-                capsAxis: [Math.cos(yaw), 0, Math.sin(yaw)],
+                // the flat of the blade to the side: it cuts edge first
+                capsAxis: [1, 0, 0],
             },
             left: {
                 on: ON.hilt,
@@ -628,11 +658,12 @@ function flourishKeys(): MoveKey[] {
 
 /**
  * The flourish (first take): a figure eight in one hand, two counts a
- * loop (`flourishKeys`). The reference pack names a sabre flourish and
- * describes none; the figure eight is the one form it describes, for the
- * flag ("continuous loop", "loose wrist, one hand"). The performer takes
- * half a count to bring the sabre point up in the left hand, and half a
- * count to go back.
+ * loop pair (`flourishKeys`). The reference pack names a sabre flourish
+ * and describes none; the figure eight is the one form it describes, for
+ * the flag ("continuous loop", "loose wrist, one hand"). The performer
+ * takes half a count to change into its first key and half a count to
+ * change back (`enters`), so a three-count cue is one whole figure eight
+ * and a shorter one never turns: the cue value's `minLength` says so.
  */
 const FLOURISH: GuardMove = {
     id: "sabre.flourish",
@@ -640,8 +671,9 @@ const FLOURISH: GuardMove = {
     kind: "spin",
     lead: 0,
     loop: 2,
-    // a label only (no silk reads it): the circles are nearer front-to-back than any one plane
-    plane: "45",
+    // A label only (nothing reads it for a sabre): each loop is nearest
+    // the front-to-back plane, which the format has no name for.
+    plane: "toaster",
     enters: SPIN_ENTERS,
     keys: flourishKeys(),
 };

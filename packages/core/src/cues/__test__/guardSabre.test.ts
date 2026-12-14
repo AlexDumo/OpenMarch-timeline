@@ -102,6 +102,8 @@ describe("the sabre's cue values", () => {
             natural: "momentary",
             locked: true,
             defaultLength: 3,
+            // shorter than this it has no time for one figure eight
+            minLength: 3,
             fits: ["sabre"],
         });
     });

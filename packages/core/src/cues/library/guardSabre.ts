@@ -25,7 +25,10 @@ export const values: readonly CueValue[] = [
     position("sabre.vertical", "Vertical", "Vert", SABRE),
     toss("sabre.dropSpin", "Sabre drop spin", "Drop", SABRE, 2),
     toss("sabre.leftSpin", "Sabre left spin", "Left", SABRE, 2),
-    toss("sabre.flourish", "Sabre flourish", "Flourish", SABRE, 3),
+    // half a count into it, one figure eight of two counts, half a count out
+    toss("sabre.flourish", "Sabre flourish", "Flourish", SABRE, 3, {
+        minLength: 3,
+    }),
     toss("sabre.toss", "Hilt toss", "Hilt", SABRE, 1, {
         settings: [TOSS_TURNS],
     }),
