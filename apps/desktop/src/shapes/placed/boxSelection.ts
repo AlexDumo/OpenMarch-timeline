@@ -20,7 +20,7 @@ import {
     useBoxSelectionStore,
     useSavingBoxStore,
 } from "./boxSelectionStore";
-import type { PlacedBox } from "./placedBox";
+import type { PlacedBox, PlacedRecipe } from "./placedBox";
 import { isLockedShapeSelection } from "./lockedShapePress";
 import { isolatedShapeReason } from "./shapeLock";
 import {
@@ -28,6 +28,27 @@ import {
     usePlacedBoxStore,
     usePlacedBoxBeat,
 } from "./placedBoxStore";
+import { turningShapeAt } from "./turnSight";
+
+/**
+ * `box`, unless it's a carried shape part way through a move that turns it (`at`, when nothing is
+ * saving): it isn't where its mark is then, and the field outlines it where it stands, with no
+ * handles (bean council P9). A member that stays put through the turn (its pivot) would otherwise
+ * keep it shown, and selected, where it started.
+ */
+function onItsSpots(
+    box: PlacedBox | null | undefined,
+    at: {
+        beat: number;
+        recipes: readonly PlacedRecipe[];
+        ids: ReadonlySet<number>;
+    } | null,
+): PlacedBox | null {
+    if (!box) return null;
+    const turning =
+        at && box.carried ? turningShapeAt({ ...at, selected: at.ids }) : null;
+    return turning?.shapeKey === box.recipe.shapeKey ? null : box;
+}
 
 /** Selects `ids` on the field, through its editor, which writes the app's selection */
 export function selectOnField(ids: readonly number[]): void {
@@ -181,10 +202,12 @@ export function useBoxSelection({ isPlaying }: { isPlaying: boolean }): void {
             enabled && pickSubject()?.about === "placed"
                 ? useBoxSelectionStore.getState().selected
                 : null;
-        const box =
+        const box = onItsSpots(
             (enabled && saving && exactly(saving) ? saving : null) ??
-            boxes.find(exactly) ??
-            (held && exactly(held) ? held : null);
+                boxes.find(exactly) ??
+                (held && exactly(held) ? held : null),
+            saving ? null : { beat, recipes, ids },
+        );
         // Inside a box until the selection leaves it
         const { inside } = useBoxSelectionStore.getState();
         const insideBox = boxes.find((b) => b.recipe.id === inside);

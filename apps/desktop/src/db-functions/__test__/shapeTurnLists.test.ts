@@ -157,6 +157,8 @@ describe("lane readers", () => {
             "a move set to follow the leader drops its riders; deleting a move deletes its lanes",
         "pathways/pathTarget.ts":
             "PathReads reads drawn lanes only, so the path tools see no rider",
+        "shapes/placed/turnSight.ts":
+            "reads which lanes ride a turn, to draw the shape between its marks and its riders' walks; writes nothing",
         "timeline/fixtures/loadTimelineFixture.ts":
             "loads fixture lanes as stored",
         "timeline/timelineHost.ts":

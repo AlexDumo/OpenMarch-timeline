@@ -100,6 +100,7 @@ import { stopMovePreview, useMovePreviewStore } from "../tool/movePreview";
 import { useShapeToolStore } from "../tool/shapeToolStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { moveStart, originsAtStart } from "../field/previewContext";
+import { editedCount, turnWalks, withTurnWalks } from "./turnSight";
 import {
     onPlacedStart,
     placedPickDrawing,
@@ -173,7 +174,7 @@ function walksInto(
     const walks = spots.flatMap((s) => {
         const from = origins.get(s.marcherId);
         return from && Math.hypot(from.x - s.x, from.y - s.y) > 1e-6
-            ? [{ from, to: { x: s.x, y: s.y } }]
+            ? [{ from, to: { x: s.x, y: s.y }, marcherId: s.marcherId }]
             : [];
     });
     const ringIds = ids.filter((id) => origins.has(id));
@@ -209,6 +210,9 @@ const drawingOf = memoDrawing(
             : [];
         const names = drillNumbers(field);
         const env = toolEnvFor(field);
+        const into = walks
+            ? walksInto(live.box, changing ? targets : live.box.recipe.members)
+            : null;
         return {
             stage: "open" as const,
             outline: shapeOutline(kind, live.params, n),
@@ -217,12 +221,19 @@ const drawingOf = memoDrawing(
             construction: kind.construction?.(live.params, n) ?? [],
             // While a gesture goes, where the marchers will stand, and who
             spots: targets,
-            walks: [],
-            ...(walks &&
-                walksInto(
-                    live.box,
-                    changing ? targets : live.box.recipe.members,
-                )),
+            ...into,
+            // The walks of the members who ride a turn into or out of this mark, live (#355)
+            walks: changing
+                ? withTurnWalks(
+                      into?.walks ?? [],
+                      turnWalks({
+                          box: live.box,
+                          params: live.params,
+                          spots: targets,
+                          count: editedCount(live.box),
+                      }),
+                  )
+                : (into?.walks ?? []),
             labels:
                 targets.length <= SPOT_LABEL_LIMIT
                     ? targets.map((t) => ({

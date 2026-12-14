@@ -197,6 +197,12 @@ export interface FieldTestApi {
     /** The placed boxes outlined on the field (the View tab's Shapes setting). */
     placedBoxes?(): FieldTestPlacedBox[];
     /**
+     * The selected shape part way through a move that turns it (#355): its
+     * outline where it stands at the playhead, drawn with no handles; null
+     * when none is drawn.
+     */
+    inBetween?(): FieldTestInBetween | null;
+    /**
      * The props and equipment drawn (C2.1), by ascending marcher id. Items Off
      * field at the beat shown, or hidden by the user, are left out.
      */
@@ -286,8 +292,15 @@ export type FieldTestShapeOverlay = {
     outline: { x: number; y: number }[] | null;
     /** Where its marchers will stand. */
     spots: { x: number; y: number }[];
-    /** From each marcher to its spot; empty during a gesture. */
-    walks: { from: { x: number; y: number }; to: { x: number; y: number } }[];
+    /**
+     * From each marcher to its spot; empty during a gesture, but for the walks of the members
+     * that ride a turning move into or out of the shape's mark (#355), which run through `via`.
+     */
+    walks: {
+        from: { x: number; y: number };
+        to: { x: number; y: number };
+        via?: { x: number; y: number }[];
+    }[];
     /** The hollow rings where its marchers start (at the start flag), field units. */
     rings: { x: number; y: number }[];
     /** How many group path lanes are drawn (pathways step 15) */
@@ -420,6 +433,20 @@ export type FieldTestPlacedBox = {
     label: string;
     /** Its outline's corners, in field units: left, top, right, bottom. */
     rect: { left: number; top: number; right: number; bottom: number };
+};
+
+/** The in-between outline of a turning shape (#355), in field units */
+export type FieldTestInBetween = {
+    /** Its shape's key: the id of its first mark */
+    shapeKey: number;
+    /** The recipe ids of the marks it turns between */
+    from: number;
+    to: number;
+    /** How far through its riders' walk the playhead is, 0 to 1 */
+    progress: number;
+    /** Its outline's points as drawn, half a step out */
+    corners: { x: number; y: number }[];
+    open: boolean;
 };
 
 export type FieldTestImage = {

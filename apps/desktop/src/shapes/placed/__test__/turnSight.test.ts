@@ -1,0 +1,415 @@
+/* eslint-disable max-lines-per-function */
+import { afterEach, expect } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { eq } from "drizzle-orm";
+import { describeDbTests, schema, type DbConnection } from "@/test/base";
+import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
+import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
+import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
+import { dbMarcherToMarcher } from "@/global/classes/Marcher";
+import { queryClient } from "@/global/queryClient";
+import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
+import { allAgentTools } from "@/agents/agentTools";
+import { openShow, showClosed, showOpened } from "@/agents/openShow";
+import { runAgentCall } from "@/agents/runAgentCall";
+import { readShowTiming } from "@/timeline/showTiming";
+import { pageFlags } from "@/timeline/timelinePlayhead";
+import {
+    startTimelineResolver,
+    stopTimelineResolver,
+    timelineResolverSettled,
+    useTimelineResolverStore,
+} from "@/timeline/timelineStore";
+import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { exactToolEnv, readPlacedShapesAt } from "@/commands/shapeHelpers";
+import { setShapeField } from "@/shapes/field/shapeField";
+import { pivotPoint } from "@/shapes/frame/frame";
+import { scrubTurn, turnShape } from "@/shapes/frame/gestures";
+import { pivotOf, withPivot } from "@/shapes/frame/pivot";
+import { liveTargets } from "@/shapes/placed/liveBox";
+import { commitBox } from "@/shapes/placed/commitBox";
+import {
+    invalidatePlacedBoxes,
+    placedBoxesRead,
+    usePlacedBoxStore,
+} from "@/shapes/placed/placedBoxStore";
+import type { ShapeContext, XY } from "@/shapes/types";
+import { spotsBetween } from "../turnMotion";
+import { storeReads, turningShapeAt, turnWalks } from "../turnSight";
+
+/**
+ * Seeing a turning shape (#355, bean council P9), against the show: the in-between outline's shape
+ * stands where the resolver puts every rider at every count inside the turn (to 1e-9), and the
+ * live walks of a mark being edited are the walks the resolver plays. On the `marchersAndPages`
+ * show page N's box is `[8N − 7, 8N + 1)`: a shape placed on page 2 has its mark at count 17, one
+ * on page 3 at count 25.
+ */
+
+afterEach(() => {
+    stopTimelineResolver();
+    showClosed();
+    setShapeField(null);
+    useTimelineSelectionStore.getState().reset();
+    usePlacedBoxStore.setState({ recipes: [] });
+});
+
+const IDS = [1, 2, 3, 4, 5, 6];
+const ALL = new Set(IDS);
+const performers = IDS.map((id) => `m_${id}`);
+const EXACT = 1e-9;
+/** Counts inside page 3's move, the one that turns */
+const INSIDE = [17.25, 18, 19.5, 21, 22.75, 24, 24.875];
+
+const positionAt = (marcherId: number, beat: number): XY => {
+    const [x, y] = useTimelineResolverStore
+        .getState()
+        .resolver!.positionAt(marcherId, beat);
+    return { x, y };
+};
+
+const pageAt = async (db: DbConnection, start: number) =>
+    pageFlags((await readShowTiming(db)).pages).find(
+        (f) => f.range?.start === start,
+    )!.page.id;
+
+async function callAgent(tool: string, args: Record<string, unknown>) {
+    const show = openShow() ?? showOpened("Show");
+    const tools = new Map(allAgentTools().map((t) => [t.listing.name, t]));
+    const result = (
+        await runAgentCall(
+            {
+                callId: "c1",
+                tool,
+                args: { show: show.id, ...args },
+                client: "Test Agent",
+            },
+            tools,
+            new AbortController().signal,
+        )
+    ).result as Record<string, unknown>;
+    expect(result).toMatchObject({ ok: true });
+    await timelineResolverSettled();
+    return result;
+}
+
+/** `shape` placed on page 2 (count 17), its members cleared off page 3 so page 3 carries it */
+async function placedOnPage2(db: DbConnection, shape: Record<string, unknown>) {
+    await startTimelineResolver(db);
+    const page2 = await pageAt(db, 9);
+    const page3 = await pageAt(db, 17);
+    const placed = await callAgent("place_shape", {
+        performers,
+        when: { page: `pg_${page2}` },
+        shape,
+    });
+    await callAgent("clear_positions", { performers, page: `pg_${page3}` });
+    return {
+        page2,
+        page3,
+        shape: (placed.changed as { shapes: string[] }).shapes[0]!,
+    };
+}
+
+const BOX = { kind: "box", center: { x_steps: 0, y_steps: 30 }, columns: 3 };
+
+async function registerField(db: DbConnection, beat: number) {
+    const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
+    const marchers = (await getMarcherRowsIncludingItems({ db })).map(
+        dbMarcherToMarcher,
+    );
+    setShapeField({
+        fieldProperties: () => field,
+        zoom: () => 1,
+        marchers: () => marchers,
+        drawn: (ids) =>
+            new Map(ids.map((id) => [id, positionAt(id, beat)] as const)),
+    });
+    return field;
+}
+
+/** A context that lays spots out exactly, as the shape's recipe has them */
+const exactContext = (stepPx: number): ShapeContext => ({
+    stepPx,
+    snapPoint: (p) => p,
+});
+
+/**
+ * At every count inside the turn, the shape the field outlines for the selection stands where the
+ * resolver has its riders: each member's spot at its slot, to 1e-9. At either end there's none.
+ */
+async function expectInBetweenOnRiders(
+    db: DbConnection,
+    beats: readonly number[] = INSIDE,
+) {
+    const recipes = await readAllShapeRecipes(db);
+    const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
+    const ctx = exactContext(field.pixelsPerStep);
+    for (const beat of beats) {
+        const turning = turningShapeAt({
+            beat,
+            recipes,
+            selected: ALL,
+            reads: storeReads(),
+        });
+        expect(turning, `in between at ${beat}`).not.toBeNull();
+        const spots = spotsBetween(turning!.between, ctx);
+        for (const { marcherId, slot } of turning!.to.members) {
+            const want = positionAt(marcherId, beat);
+            const got = spots[slot]!;
+            expect(
+                Math.abs(got.x - want.x),
+                `x of ${marcherId} at ${beat}`,
+            ).toBeLessThan(EXACT);
+            expect(
+                Math.abs(got.y - want.y),
+                `y of ${marcherId} at ${beat}`,
+            ).toBeLessThan(EXACT);
+        }
+    }
+    for (const beat of [17, 25])
+        expect(
+            turningShapeAt({
+                beat,
+                recipes,
+                selected: ALL,
+                reads: storeReads(),
+            }),
+            `on the mark at ${beat}`,
+        ).toBeNull();
+}
+
+describeDbTests("seeing a turning shape", (it) => {
+    it("a box turned a quarter: the in-between shape is where its riders are, only while it's selected", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, shape } = await placedOnPage2(db, BOX);
+        // Nothing turns yet: nothing in between
+        const straight = await readAllShapeRecipes(db);
+        expect(
+            turningShapeAt({
+                beat: 21,
+                recipes: straight,
+                selected: ALL,
+                reads: storeReads(),
+            }),
+        ).toBeNull();
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 90,
+        });
+        await expectInBetweenOnRiders(db);
+        const recipes = await readAllShapeRecipes(db);
+        const at21 = turningShapeAt({
+            beat: 21,
+            recipes,
+            selected: ALL,
+            reads: storeReads(),
+        })!;
+        expect(at21.between.p).toBe(0.5);
+        expect(at21.run).toEqual({ start: 17, end: 25 });
+        // Only for the shape selected whole: part of it, or more, isn't it
+        for (const selected of [new Set(IDS.slice(1)), new Set([...IDS, 7])])
+            expect(
+                turningShapeAt({
+                    beat: 21,
+                    recipes,
+                    selected,
+                    reads: storeReads(),
+                }),
+            ).toBeNull();
+    });
+
+    it("turned, moved and spaced wider at once: it grows as it turns, still on its riders", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, shape } = await placedOnPage2(db, BOX);
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 120,
+            center: { x_steps: 6, y_steps: 24 },
+            spacing_steps: 3,
+        });
+        await expectInBetweenOnRiders(db);
+    });
+
+    it("a circle turned and made bigger", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, shape } = await placedOnPage2(db, {
+            kind: "circle",
+            center: { x_steps: 0, y_steps: 30 },
+            radius_steps: 6,
+        });
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 45,
+            radius_steps: 8,
+        });
+        await expectInBetweenOnRiders(db);
+    });
+
+    it("a gate turn about a line's end, the member at the pivot standing still", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await placedOnPage2(db, {
+            kind: "line",
+            start: { x_steps: -10, y_steps: 20 },
+            end: { x_steps: 10, y_steps: 20 },
+        });
+        const field = await registerField(db, 25);
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+        const [line] = await readPlacedShapesAt(
+            db,
+            25,
+            useTimelineResolverStore.getState().resolver!,
+        );
+        const onEnd = withPivot(line!.params, "e");
+        const gate = turnShape(
+            line!.kind,
+            onEnd,
+            line!.spots,
+            Math.PI / 2,
+            "e",
+            exactToolEnv(field),
+        );
+        useTimelineSelectionStore.getState().selectRange(17, 25);
+        await commitBox(line!, gate, new QueryClient());
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+        await expectInBetweenOnRiders(db);
+        // The pivot stays put in the in-between shape too
+        const pivot = pivotPoint(line!.kind.frameOf(onEnd, line!.spots), "e");
+        const turning = turningShapeAt({
+            beat: 21,
+            recipes: await readAllShapeRecipes(db),
+            selected: ALL,
+            reads: storeReads(),
+        })!;
+        const placed = turning.between.place(pivot);
+        expect(placed.x).toBeCloseTo(pivot.x, 9);
+        expect(placed.y).toBeCloseTo(pivot.y, 9);
+    });
+
+    it("the turned move cut at a count: the halves play the whole, and so does the outline", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, shape } = await placedOnPage2(db, BOX);
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 90,
+        });
+        const lanes = await db.select().from(schema.timeline_lanes).all();
+        const transition = await db
+            .select()
+            .from(schema.timeline_transitions)
+            .where(eq(schema.timeline_transitions.id, lanes[0]!.transition_id))
+            .get();
+        await splitTimelineAtBeat({
+            db,
+            timelineId: transition!.timeline_id,
+            beat: 21,
+        });
+        await timelineResolverSettled();
+        await expectInBetweenOnRiders(db, [18, 20.5, 21.5, 24]);
+    });
+
+    it("live walks: the riders' walks into the turned mark are the ones played, and follow an edit", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, shape } = await placedOnPage2(db, BOX);
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 90,
+        });
+        const field = await registerField(db, 25);
+        const resolver = useTimelineResolverStore.getState().resolver!;
+        const recipes = await readAllShapeRecipes(db);
+        const [box] = await readPlacedShapesAt(db, 25, resolver);
+        const stored = turnWalks({
+            box: box!,
+            params: box!.params,
+            spots: box!.recipe.members,
+            count: 25,
+            recipes,
+        });
+        expect(stored.into.map((w) => w.marcherId).sort()).toEqual(IDS);
+        expect(stored.out).toEqual([]);
+        for (const walk of stored.into) {
+            expect(walk.via.length).toBeGreaterThan(0);
+            for (const beat of INSIDE) {
+                const got = walk.at((beat - 17) / 8);
+                const want = positionAt(walk.marcherId, beat);
+                expect(Math.abs(got.x - want.x)).toBeLessThan(EXACT);
+                expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
+            }
+        }
+
+        // Dragged round another quarter: the walks end on the spots as dragged, round the turn
+        const ctx = exactContext(field.pixelsPerStep);
+        // The knob dragged a quarter further round (2 px a degree), not let go
+        const further = scrubTurn(
+            box!.kind,
+            box!.params,
+            box!.spots,
+            180,
+            pivotOf(box!.params),
+            exactToolEnv(field),
+        );
+        const targets = liveTargets(box!, further, ctx).members;
+        const live = turnWalks({
+            box: box!,
+            params: further,
+            spots: targets,
+            count: 25,
+            recipes,
+        });
+        expect(live.into).toHaveLength(IDS.length);
+        const center = box!.kind.frameOf(box!.params, box!.spots).center;
+        for (const walk of live.into) {
+            const target = targets.find((t) => t.marcherId === walk.marcherId)!;
+            expect(walk.to).toEqual({ x: target.x, y: target.y });
+            expect(walk.at(1)).toEqual(walk.to);
+            // A half turn about the center: every point as far from it as the walk's start
+            const r = Math.hypot(
+                walk.from.x - center.x,
+                walk.from.y - center.y,
+            );
+            for (const p of walk.via)
+                expect(Math.hypot(p.x - center.x, p.y - center.y)).toBeCloseTo(
+                    r,
+                    9,
+                );
+        }
+
+        // Page 2's mark edited: the walks out of it, into page 3's turn
+        const [first] = await readPlacedShapesAt(db, 17, resolver);
+        const out = turnWalks({
+            box: first!,
+            params: first!.params,
+            spots: first!.recipe.members,
+            count: 17,
+            recipes,
+        });
+        expect(out.into).toEqual([]);
+        expect(out.out).toHaveLength(IDS.length);
+        for (const walk of out.out)
+            for (const beat of INSIDE) {
+                const got = walk.at((beat - 17) / 8);
+                const want = positionAt(walk.marcherId, beat);
+                expect(Math.abs(got.x - want.x)).toBeLessThan(EXACT);
+                expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
+            }
+    });
+});
