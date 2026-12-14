@@ -49,6 +49,19 @@ import {
 } from "./followDrag";
 import tolgee from "@/global/singletons/Tolgee";
 import {
+    cancelSlideDrag,
+    dragSlide,
+    grabSlide,
+    releaseSlide,
+    setSlideHover,
+    slideHit,
+    slideIds,
+    slidePositions,
+    type FollowSlide,
+} from "./followSlide";
+import { loopWaysAt, signedSpots } from "@/shapes/geometry/loopSlide";
+import { walkEndSlot } from "@/shapes/geometry/loopWalk";
+import {
     PATH_MENU,
     adjustHandlesOf,
     adjustKey,
@@ -343,6 +356,11 @@ class PathPenMode implements FieldMode {
     } | null = null;
     /** A freehand stroke's next frame, which lays its points (a big line plans each change) */
     private strokeFrame: number | null = null;
+    /**
+     * The Follow tool's slide grabbed (bean council D7, P7): the press, and whether it got past
+     * the slop. The drag slides the whole shape along its loop; its release writes it.
+     */
+    private slideHeld: { start: FieldPointer; moved: boolean } | null = null;
     private listeners = new Set<() => void>();
 
     constructor() {
@@ -512,10 +530,37 @@ class PathPenMode implements FieldMode {
         return !press.onDot() && this.laneAt(s, pointer) !== null;
     }
 
+    /**
+     * The slide's press (P7): on a member, or on the loop, it grabs the shape; elsewhere nothing.
+     * False when the session isn't a slide.
+     */
+    private pressSlide(s: PathSession, pointer: FieldPointer): boolean {
+        if (s.phase !== "drawing" || !s.slide) return false;
+        const env = envOf();
+        const hit = env
+            ? slideHit(s.slide, pointer.field, env.hitRadius)
+            : null;
+        if (!hit || usePathPenStore.getState().saving) return true;
+        grabSlide(hit.t, pointer.field, hit.marcherId);
+        this.slideHeld = { start: pointer, moved: false };
+        return true;
+    }
+
+    /** The slide let go (P7): written when it slid, else nothing. False when none was held. */
+    private letGoOfSlide(): boolean {
+        const slid = this.slideHeld;
+        if (!slid) return false;
+        this.slideHeld = null;
+        if (slid.moved) releaseSlide();
+        else cancelSlideDrag();
+        return true;
+    }
+
     press(pointer: FieldPointer, { isMac }: { isMac: boolean }): void {
         const s = this.session;
         if (!s) return;
         this.endHeld();
+        if (this.pressSlide(s, pointer)) return;
         // The Follow tool, its ends pulsing: a press on an end grabs it and drags out the first
         // leg; a marcher in the middle of the line, or the empty field, takes no press (DL-4)
         if (s.phase === "drawing" && s.follow && s.follow.grabbed === null) {
@@ -600,6 +645,7 @@ class PathPenMode implements FieldMode {
     private endHeld() {
         this.held?.keys.end();
         this.held = null;
+        this.slideHeld = null;
         this.dropStrokeFrame();
     }
 
@@ -673,6 +719,8 @@ class PathPenMode implements FieldMode {
         const s = this.session;
         const env = envOf(roles);
         if (!s || s.phase !== "drawing" || !env) return;
+        // The slide draws no point: the drag is the shape's
+        if (s.slide) return;
         // The Follow tool's ends still pulse: nothing is drawn yet
         if (s.follow && s.follow.grabbed === null) return;
         const at = landCorner(shapeOf(s), pointer.field, env);
@@ -832,6 +880,16 @@ class PathPenMode implements FieldMode {
     }
 
     move(pointer: FieldPointer): void {
+        const slid = this.slideHeld;
+        if (slid) {
+            slid.moved ||=
+                Math.hypot(
+                    pointer.screen.x - slid.start.screen.x,
+                    pointer.screen.y - slid.start.screen.y,
+                ) >= CLICK_SLOP;
+            if (slid.moved) dragSlide(pointer.field);
+            return;
+        }
         const p = this.held;
         if (!p) {
             if (this.session?.phase === "drawing")
@@ -853,6 +911,7 @@ class PathPenMode implements FieldMode {
         pointer: FieldPointer,
         click: { double: boolean; ownFirst: boolean } | null,
     ): void {
+        if (this.letGoOfSlide()) return;
         const p = this.held;
         const roles = p?.keys.roles();
         this.endHeld();
@@ -1133,6 +1192,11 @@ class PathPenMode implements FieldMode {
     }
 
     cancel(): void {
+        if (this.slideHeld) {
+            this.slideHeld = null;
+            cancelSlideDrag();
+            return;
+        }
         const p = this.held;
         this.endHeld();
         this.dropPendingPointer();
@@ -1154,7 +1218,7 @@ class PathPenMode implements FieldMode {
      * grabbed one of the Follow tool's ends is kept: lifted, it's the click that grabs it.
      */
     longPress(): boolean {
-        return !this.held?.firstLeg;
+        return !this.held?.firstLeg && !this.slideHeld;
     }
 
     cursorAt(
@@ -1169,6 +1233,15 @@ class PathPenMode implements FieldMode {
         // Between clicks the next leg follows the pointer with the roles its keys hold, so it
         // lands where a click would, as a Line's does
         if (s.phase === "drawing") {
+            // The slide (P7): the hand over a member or the loop, which a press grabs
+            if (s.slide) {
+                const env = envOf();
+                const hit = env
+                    ? slideHit(s.slide, pointer.field, env.hitRadius)
+                    : null;
+                setSlideHover(hit?.marcherId ?? null);
+                return hit ? "grab" : "default";
+            }
             // The Follow tool's ends pulse: the hand over an end, nothing elsewhere (DL-4)
             if (s.follow && s.follow.grabbed === null) {
                 const env = envOf();
@@ -1205,6 +1278,7 @@ class PathPenMode implements FieldMode {
         if (this.session?.phase === "drawing") {
             this.pointerNow(null);
             setFollowHover(null);
+            setSlideHover(null);
         } else if (this.session?.hoverLane) setHoverLane(null);
     }
 
@@ -1436,9 +1510,11 @@ export function drawingOf(
     if (session === last.session && selected === last.selected)
         return last.drawing;
     const drawing = session
-        ? session.follow
-            ? followDrawing(session)
-            : buildDrawing(session, selected)
+        ? session.slide
+            ? slideDrawing(session, session.slide)
+            : session.follow
+              ? followDrawing(session)
+              : buildDrawing(session, selected)
         : null;
     last = { session, selected, drawing };
     return drawing;
@@ -1536,6 +1612,112 @@ function followDrawing(session: PathSession): FieldModeDrawing {
         ...grabEndTip(follow),
         ...realMarchers(session, starts, line, keep ? spots : null),
     };
+}
+
+/**
+ * The slide's drawing (bean council D7, P7), in the Follow tool's look (`followDrawing`): the loop
+ * lit as the line being worked on; the shape's real marchers where the slide puts them. Before a
+ * grab, a pulsing ring on every member (each can be grabbed) and step 4d's chevrons on the one under
+ * the pointer (else the first), pointing both ways along the loop. While dragging, as Follow's line-up
+ * is: a ring on every start spot round its ghost, so where everyone set off reads though another
+ * marcher stands there now, the held member's own ring on its start and on it as it goes, and how
+ * far by the pointer.
+ */
+function slideDrawing(
+    session: PathSession,
+    slide: FollowSlide,
+): FieldModeDrawing {
+    const ids = slideIds(slide);
+    const now = slidePositions(slide);
+    const grabbed = slide.grab !== null;
+    const { n } = slide.track;
+    const cue =
+        slide.base.members.find((m) => m.marcherId === slide.hover) ??
+        slide.base.members[0]!;
+    const cueAt = now[slide.base.members.indexOf(cue)]!;
+    const label = tolgee.t(
+        "pathways.rings.slide",
+        "Drag round the shape: everyone slides with it",
+    );
+    const held = grabbed ? (slide.grabbed ?? null) : null;
+    const heldAt = held === null ? null : (now[ids.indexOf(held)] ?? null);
+    return {
+        // Drawn open, its last point back on its first: a path line, solid and heavy
+        outline: slide.track.points,
+        openOutline: true,
+        pathLine: "edited",
+        stage: "drawing",
+        spots: [],
+        walks: [],
+        handles: [],
+        addHandles: [],
+        selectedHandles: [],
+        marchersAt: { ids, spots: now },
+        ...(slide.spots !== 0
+            ? { rings: slide.base.members.map((m) => m.at), ringIds: ids }
+            : {}),
+        ...(grabbed
+            ? {
+                  memberRings: [
+                      ...slide.base.members.map((m) => ({
+                          at: m.at,
+                          marcherId: m.marcherId,
+                          kind:
+                              m.marcherId === held
+                                  ? ("own" as const)
+                                  : ("group" as const),
+                          label,
+                      })),
+                      ...(held !== null && heldAt
+                          ? [
+                                {
+                                    at: heldAt,
+                                    marcherId: held,
+                                    kind: "own" as const,
+                                    label,
+                                },
+                            ]
+                          : []),
+                  ],
+              }
+            : {
+                  memberRings: ids.map((id, i) => ({
+                      at: now[i]!,
+                      marcherId: id,
+                      kind: "own" as const,
+                      label,
+                      pulse: true,
+                  })),
+                  pullArrows: loopWaysAt(
+                      slide.track,
+                      walkEndSlot(n, cue.slot, slide.spots),
+                  ).map((dir) => ({ at: cueAt, dir })),
+              }),
+        ...(grabbed && session.pointer
+            ? {
+                  tip: {
+                      at: session.pointer,
+                      text: slideCountText(slide.spots, n),
+                  },
+              }
+            : {}),
+    };
+}
+
+/** How far a slide goes, as the pointer's note says it: "3 spots", "−15 spots · 1 lap" */
+export function slideCountText(spots: number, n: number): string {
+    const laps = Math.floor(Math.abs(spots) / n);
+    return laps > 0
+        ? tolgee.t(
+              "pathways.slide.countLaps",
+              "{count, plural, one {{spots} spot} other {{spots} spots}} · {laps, plural, one {# lap} other {# laps}}",
+              { count: spots, spots: signedSpots(spots), laps },
+          )
+        : tolgee.t(
+              "pathways.slide.count",
+              "{count, plural, one {{spots} spot} other {{spots} spots}}",
+              { count: spots, spots: signedSpots(spots) },
+          );
 }
 
 /** Over a middle marcher before an end is grabbed (step 4d): the note to drag from an end */
