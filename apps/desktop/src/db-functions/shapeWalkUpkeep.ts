@@ -719,6 +719,28 @@ export async function hasShapeWalks(
     return row !== undefined;
 }
 
+/**
+ * Every walk's link by the route it's on, for the field to tell a walk round a shape where it
+ * draws one (bean council P9): the links alone, no lanes
+ */
+export async function readWalkLinks(
+    db: DbConnection | DbTransaction,
+): Promise<Map<number, ShapeWalkLink>> {
+    const S = schema.timeline_route_sources;
+    const rows = await db
+        .select({ routeId: S.route_id, data: S.data })
+        .from(S)
+        .where(isWalkLink())
+        .orderBy(S.id)
+        .all();
+    const out = new Map<number, ShapeWalkLink>();
+    for (const row of rows) {
+        const link = walkLinkOf(row.data);
+        if (link && !out.has(row.routeId)) out.set(row.routeId, link);
+    }
+    return out;
+}
+
 /** Who starts each slot of `transitionIds`: the rows starting with their move */
 async function foundersOf(
     db: DbConnection | DbTransaction,

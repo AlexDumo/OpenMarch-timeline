@@ -27,6 +27,8 @@ export interface PreviewMove {
     readonly id: number;
     readonly from: XY;
     readonly to: XY;
+    /** Where it is at `t` when it doesn't walk straight (a turning shape's rider, #355) */
+    readonly at?: (t: number) => XY;
 }
 
 /**
@@ -47,12 +49,12 @@ export function previewDrawing<D extends FieldModeDrawing>(
     const ids = drawing.ringIds ?? [];
     const rings = ids.map((id, i) => {
         const m = byId.get(id);
-        return m
-            ? {
-                  x: m.from.x + (m.to.x - m.from.x) * t,
-                  y: m.from.y + (m.to.y - m.from.y) * t,
-              }
-            : drawing.rings![i]!;
+        if (!m) return drawing.rings![i]!;
+        if (m.at) return m.at(t);
+        return {
+            x: m.from.x + (m.to.x - m.from.x) * t,
+            y: m.from.y + (m.to.y - m.from.y) * t,
+        };
     });
     const names = drillNumbers(field);
     const value = {
