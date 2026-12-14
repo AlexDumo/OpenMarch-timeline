@@ -97,23 +97,50 @@ other, and it curves toward the back, 0.085 m off straight at the point.
   rifle's spins do. So a spin cued over vertical for 2 counts turns once.
   The spin no longer pulses: the pulse was there only to keep a quarter-count
   blend into vertical inside the checks.
-- **Flourish** (first take, 2026-12-14): a figure eight in one hand, two
-  counts a loop. The reference pack names a sabre flourish and describes
-  none. The figure eight is the one flourish it describes, for the flag
-  (a continuous loop, a loose wrist, one hand), and it puts flourishes in
-  the plane across the body; that is the form built. The left hand, which
-  has the hilt in every position, holds it in front of the body. The blade
-  starts point up and makes one full circle on each side: down across the
-  front, out past the hip on its own side and up, the first count on the
-  performer's left and the second on their right. Each circle leans only a
-  little out of the plane across the body, so the blade clears the
-  shoulders. The hilt turns in a loose grip, the hand does not turn with it,
-  and the right arm is by the side. The performer takes half a count to
-  bring the sabre point up and half a count to go back, so the cue's default
-  length is 3 counts: one figure eight.
+- **Flourish** (first take, 2026-12-14; rebuilt the same day after a
+  review): a figure eight in one hand, two counts a loop pair. The reference
+  pack names a sabre flourish and describes none; the figure eight is the
+  one flourish it describes, for the flag (a continuous loop, a loose wrist,
+  one hand). What is built, as sampled:
+  - The left hand, which has the hilt in every position, holds it 4 ft off
+    the ground and 1 ft in front of the body. It is in front of the left
+    hip (10 in. left of center) for the left loop and across the center
+    line (5 in. right of center, as far as the left arm reaches) for the
+    right loop, and crosses between them at the top of each loop.
+  - One loop a count, the left first. In each the blade turns once about
+    the hand: forward, down, back, up. On the count it points forward and
+    across the body, toward the other side. A quarter count later it points
+    down and out, the tip outside the hip: 2.6 ft left of the center line on
+    the left loop and 2.1 ft right of it on the right, 19 in. off the
+    ground, level with the hand front to back (1 ft in front of the body).
+    On the half count it points back and further out, at the hand's height:
+    the tip 3.2 ft left or 2.8 ft right of the center line and 8 in. behind
+    the body. At three quarters it is upright near the center line, the tip
+    6 ft 10 in. up, and the hand crosses to the other side.
+  - Below hip height the tip is never within 1 ft of the center line unless
+    it is well out in front: the low point is beside the body, not in front
+    of the knees.
+  - The hilt turns in a loose grip; the hand does not turn with it. The
+    right arm is by the side (a reading of the owner's rule, above).
+- **The flourish's clearances** (2026-12-14, in the sabre's own test): the
+  sabre's line stays 0.15 m (6 in.) or more from the center lines of both
+  shoulders, the head, the hanging right arm, and both legs standing or
+  with a knee lifted in front. The tightest places measured: 0.185 m from
+  the right shoulder as the blade comes up on the right, and 0.168 m from
+  a lifted left thigh as the sabre leaves vertical for the first key. The
+  move checks' own body test is a torso box and a head only.
+- **A flourish needs 3 counts** (2026-12-14): half a count to change into
+  its first key, two counts of figure eight, half a count to change back.
+  A shorter cue changes in, stands in the first key and changes back,
+  without turning. The cue value says so with a new `minLength` of 3
+  (beside `defaultLength`), for the Position lane to keep a flourish at
+  least that long; nothing reads it yet, because the lane is not built.
+  This was the smaller change: one loop pair squeezed into a count would
+  turn the blade faster than the move checks allow.
 - **Open for the flourish:** which hand has the hilt (a right-handed
-  flourish needs the hilt to change hands first), how big the circles are,
-  and whether it should be this at all.
+  flourish needs the hilt to change hands first, and would let the right
+  loop sit as far out as the left one), how big the loops are, and whether
+  it should be this at all.
 
 ## Hilt toss
 

@@ -144,9 +144,9 @@ The drop spin and the left spin at twice their speed: two turns a count,
 out of the same flats, about the same grips, the same way round.
 
 - **Two turns a count is my reading.** The drop spin already turns once a
-  count (owner, 2026-10-10), so "double" is taken as twice that. The
-  coordinator's note for this round described double time as one turn a
-  count, which is what the drop spin does now. If the owner means the
+  count (owner, 2026-10-10), so "double" is taken as twice that. One
+  turn a count, the other reading of "double time", is what the drop spin
+  does now. If the owner means the
   drop spin should be half a turn a count and double time one, both
   change by one number (`spinKeys`' turns, and the loop).
 - The pushing hand is on its end only on the count, once every two turns.
@@ -204,7 +204,7 @@ nobody would be holding it.
   second needs the move format to place a hand beside the piece, which is
   shared code the rifle should not change alone.
 - **Parallel toss.** Tried twice, still not built. Both calls below are
-  the coordinator's (2026-12-14), not owner rulings.
+  first takes (2026-12-14), not owner-ruled.
   - _First call: a catch position of its own, the rifle's height table._
     The rifle flat and level in front of the chest in the owner's catch
     grips (left on top at the tip's edge, right under the neck). A level
@@ -237,15 +237,14 @@ nobody would be holding it.
     - Even at 9.5 ft and 12.5 ft one case still fails: thrown from
       vertical with no prep, the rifle makes a quarter turn more than its
       number as it tips level, and the turn check refuses it.
-  - What would let it in, for the owner or the coordinator to choose: a
+  - What would let it in, for the owner to choose: a
     rule that a parallel toss always has its half count of prep (the
     planner would hold it back or drop it when there isn't one), or the
     9.5 ft and 12.5 ft table with the vertical case looked at in the
     sampler. The work is on the local branch `3d/guard-rifle-parallel-wip`
     (one commit on top of this one; it does not pass and is not for
     merging as it is).
-- **Flourish.** Still not built. The coordinator asked for the most
-  common modern form from the reference pack. The pack has no form to
+- **Flourish.** Still not built. The reference pack has no form to
   choose from: "flourishes" appears only as a chapter title for rifle,
   flag and sabre, and once as "the catch slurred into a flourish with a
   turn", with no description of what the rifle or the hands do. Building

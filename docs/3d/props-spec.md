@@ -751,7 +751,7 @@ coupling and droop) it is **pending the ADR owner's agreement**._
     from the fly and to one face) the silk still stands open, but which side it takes
     there is arbitrary, and near that lean it turns quickly around the pole.
   - A double swing's two silks each read their own bone: the slot is composed twice.
-  - The 2D field's figures draw this same silk at rest, hanging (`FIGURE_VERSION` 3).
+  - The 2D field's figures draw this same silk at rest, hanging (`FIGURE_VERSION` 4).
   - Look: sheen 0, back-side print 1 (a single-sided silk shows the mirrored
     print at full strength), grid 24 × 16, swing silk at real size
     44 × 66 in.
