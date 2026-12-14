@@ -2,7 +2,16 @@ import { expect } from "vitest";
 import * as fc from "fast-check";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
-import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
+import {
+    circleSpots,
+    outlineCircle,
+    type CircleParams,
+} from "@/shapes/circle/circleGeometry";
+import { boxTool } from "@/shapes/box/boxTool";
+import { filesBox } from "@/shapes/box/boxGeometry";
+import { withMode } from "@/shapes/distribute/modes";
+import { withDrawnTurn } from "@/shapes/frame/drawnTurn";
+import type { ToolEnv } from "@/shapes/tool/toolKind";
 import { UNGROUPED_RECIPE } from "@/shapes/placed/ungroupShape";
 import { deleteCounts, insertCounts } from "@/tempo/tempoWrites";
 import { readShowTiming } from "@/timeline/showTiming";
@@ -59,8 +68,11 @@ import {
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
  * mark deleted; a page deleted; a member deleted; and the walk done again from the mark or from
  * the next page's carried shape, in Expert or Basic, over the move, over its whole page (a move
- * cut in two, a walk to a count inside it) or to a count inside the page. After each walk, its
- * paths play as written (`expectWalkPlays`).
+ * cut in two, a walk to a count inside it) or to a count inside the page; and the designer's own
+ * mark of the shape where a walk ends (P8, the bean), in Expert or Basic: the circle turned
+ * (quarters, past a half turn too), moved or made bigger, so the walk rides a frame to it, or
+ * another kind there, or that mark deleted. After each walk, its paths play as written
+ * (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -104,6 +116,17 @@ type Step =
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
+    | {
+          kind: "endMark";
+          /**
+           * The designer's mark where the walk (or the next move) ends: the circle the walk starts
+           * on turned, moved or made bigger there, a box there, or the mark there deleted
+           */
+          form: "turn" | "move" | "grow" | "box" | "delete";
+          quarters: number;
+          next: boolean;
+          basic: boolean;
+      }
     | {
           kind: "walk";
           spots: number;
@@ -161,6 +184,25 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
+    {
+        weight: 4,
+        arbitrary: fc.record({
+            kind: fc.constant("endMark" as const),
+            form: fc.constantFrom(
+                "turn" as const,
+                "turn" as const,
+                "move" as const,
+                "grow" as const,
+                "box" as const,
+                "delete" as const,
+            ),
+            quarters: fc.constantFrom(-1, 1, 2, 5),
+            // Mostly the walk's own move: the move after it ends on the circle only after a
+            // walk there
+            next: fc.constantFrom(false, false, false, true),
+            basic: fc.boolean(),
+        }),
+    },
     {
         weight: 2,
         arbitrary: fc.record({
@@ -338,6 +380,136 @@ const pointAtEnd = (move: {
     beat: move.end_beat,
     box: { start: move.start_beat, end: move.end_beat },
 });
+
+/** How the shape tools lay a box out, for a box where a walk ends */
+const env: ToolEnv = {
+    stepPx: 10,
+    snap: false,
+    pull: false,
+    constrain: false,
+    gridSnap: (p) => p,
+    hitRadius: 3,
+};
+
+/**
+ * The designer's own mark of the shape where move `move` ends (P8, the bean), as the app writes an
+ * edit of the shape there: the circle the move starts on turned, moved or made bigger, or a box,
+ * each member that stands on one of its spots there moved onto the same slot of the new form, and
+ * the mark saved over any mark of the shape there; or that mark deleted
+ */
+async function markMoveEnd(
+    db: DbConnection,
+    s: Extract<Step, { kind: "endMark" }>,
+    move: { start_beat: number; end_beat: number },
+    shapeKey: number,
+    members: readonly number[],
+): Promise<string | null> {
+    const beat = move.end_beat;
+    const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
+    const there = marks.find((m) => Math.abs(m.beat - beat) < 1e-9);
+    if (s.form === "delete") {
+        if (!there) return "no mark there";
+        await transactionWithHistory(db, "deleteShape", (tx) =>
+            deleteShapeRecipeInTransaction(tx, there.id),
+        );
+        return null;
+    }
+    const from = markInForce(marks, move.start_beat);
+    const loop = from && from.kind === "circle" ? loopOf(from) : null;
+    if (!loop) return "no circle where the move starts";
+    const n = loopSpots(loop);
+    const r = await resolverOf(db);
+    const on = members.flatMap((marcherId) => {
+        const [x, y] = r.positionAt(marcherId, beat);
+        for (let slot = 0; slot < n; slot++) {
+            const at = loopSpot(loop, slot)!;
+            if (Math.hypot(at.x - x, at.y - y) <= 0.01)
+                return [{ marcherId, slot }];
+        }
+        return [];
+    });
+    if (on.length === 0) return "no one on the circle there";
+    const { spots: _n, ...circle } = from!.params as CircleParams & {
+        spots: number;
+    };
+    void _n;
+    let recipe: Parameters<typeof saveShapeRecipeInTransaction>[0]["recipe"];
+    let at: readonly { x: number; y: number }[];
+    if (s.form === "box") {
+        const box = withMode(
+            boxTool,
+            filesBox(4, 30, 30, CENTER, 0),
+            n,
+            "outline",
+            env,
+        );
+        recipe = {
+            kind: boxTool.shape.id,
+            kindVersion: boxTool.shape.version,
+            params: { ...(box as object), spots: n },
+            orderMode: "keep",
+            reverse: false,
+        };
+        at = boxTool.shape.generate(box, n, {
+            stepPx: 10,
+            snapPoint: (p) => p,
+        });
+    } else {
+        const turn = s.form === "turn" ? (s.quarters * Math.PI) / 2 : 0;
+        const params = withDrawnTurn(
+            {
+                ...circle,
+                rotation: circle.rotation + turn,
+                ...(s.form === "move"
+                    ? {
+                          center: {
+                              x: circle.center.x + 20,
+                              y: circle.center.y - 10,
+                          },
+                      }
+                    : {}),
+                ...(s.form === "grow"
+                    ? { interval: circle.interval * 1.5 }
+                    : {}),
+            },
+            turn === 0 ? undefined : turn,
+        );
+        recipe = {
+            kind: "circle",
+            kindVersion: 2,
+            params: { ...params, spots: n },
+            orderMode: "keep",
+            reverse: false,
+        };
+        at = circleSpots(params, n);
+    }
+    await moveMarchersInTarget({
+        db,
+        target: s.basic ? pointAtEnd(move) : range(move),
+        moves: on.map(({ marcherId, slot }) => ({
+            marcherId,
+            x: at[slot]!.x,
+            y: at[slot]!.y,
+        })),
+        keepUnchanged: true,
+        afterWrite: async (tx, written) => {
+            await saveShapeRecipeInTransaction({
+                tx,
+                beat: written,
+                recipe,
+                shapeKey,
+                ...(there ? { replaces: there.id } : {}),
+                members: on.map(({ marcherId, slot }) => ({
+                    marcherId,
+                    slot,
+                    x: at[slot]!.x,
+                    y: at[slot]!.y,
+                })),
+            });
+        },
+    });
+    return null;
+}
 
 /** A line shape, for another shape taking some of the circle's members */
 const LINE = {
@@ -618,6 +790,16 @@ async function run(
                     marcherIds: new Set([members[s.member]!]),
                 });
                 return said;
+            case "endMark": {
+                const skipped = await markMoveEnd(
+                    db,
+                    s,
+                    s.next ? next : walkMove,
+                    shapeKey,
+                    members,
+                );
+                return skipped ? `${said} (${skipped})` : said;
+            }
             case "deleteMark":
                 if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
                 await transactionWithHistory(db, "deleteShape", (tx) =>
