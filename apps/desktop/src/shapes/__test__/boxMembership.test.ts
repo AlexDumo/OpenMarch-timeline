@@ -2,6 +2,7 @@ import { afterEach, expect } from "vitest";
 import { DbConnection, describeDbTests } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
@@ -111,6 +112,7 @@ const edit = async (
             const [x, y] = resolver().positionAt(id, target.end);
             return { x, y };
         },
+        spansOf: (id) => resolverSpans(resolver(), id),
     });
     await moveMarchersInTarget({
         db,
@@ -187,6 +189,7 @@ describeDbTests("Placed box membership", (it) => {
                 const [px, py] = resolver().positionAt(id, PAGE2.end);
                 return { x: px, y: py };
             },
+            spansOf: (id) => resolverSpans(resolver(), id),
         });
         const result = await moveMarchersInTarget({
             db,

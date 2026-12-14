@@ -27,9 +27,11 @@ import {
     keepLinkedWalksTrueInTransaction,
     notifyShapeWalkReport,
     readWalkUpkeepBefore,
+    walkUpkeepWrote,
     type WalkUpkeep,
 } from "./shapeWalkUpkeep";
 import {
+    keepShapeTurnsTrueAfterWalksInTransaction,
     keepShapeTurnsTrueInTransaction,
     readTurnLinksBefore,
     notifyShapeTurnReport,
@@ -375,6 +377,15 @@ export const transactionWithHistory = async <T>(
                 // spot, or ends; members added where a walk starts join it (bean council D3, D6,
                 // #1208)
                 walks = await keepLinkedWalksTrueInTransaction(tx, walksBefore);
+                // What the walks wrote (end spots moved with them, their own end marks saved
+                // again) is what turns ride from: the turns are laid again from it, once (the
+                // turns write nothing a walk reads)
+                if (walkUpkeepWrote(walks))
+                    turns = await keepShapeTurnsTrueAfterWalksInTransaction(
+                        tx,
+                        turns,
+                        turnLinksBefore,
+                    );
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 

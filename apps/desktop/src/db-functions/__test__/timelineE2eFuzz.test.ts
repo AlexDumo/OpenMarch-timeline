@@ -67,6 +67,7 @@ import { readPageGrid } from "../timelinePageGrid";
 import { readBasicRows } from "../basicRows";
 import { marcherSimpleOnBox } from "@/timeline/basicSimple";
 import { boxTool } from "@/shapes/box/boxTool";
+import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
 import { DEFAULT_PIVOT } from "@/shapes/frame/frame";
 import { shapeTurn, turnShape } from "@/shapes/frame/gestures";
 import { withDrawnTurn } from "@/shapes/frame/drawnTurn";
@@ -879,7 +880,9 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             return true;
         }),
         // Basic's point writer on a turning shape's members, inside a turn: where they stand (a
-        // shape's edit) or somewhere of their own, and taken out again
+        // shape's edit) or somewhere of their own, and taken out again. Some are dragged as the
+        // canvas drags them, the shapes kept by the membership rule in the same edit (ADR 0006
+        // §9.3): moved the same way, or each its own way
         op("Basic point in a turn", async (tx) => {
             const box = await pickPageInTurn(tx, pick);
             if (!box) return false;
@@ -889,19 +892,43 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             const resolver = createResolver(
                 (await readTimelineTables(tx)).snapshot,
             );
-            const own = R() < 0.3;
+            // Dragged: always somewhere of their own
+            const dragged = R() < 0.5;
+            const own = dragged || R() < 0.3;
+            const together = R() < 0.5 ? ri(1, 3) : null;
+            const moves = chosen.map((marcherId) => {
+                const [x, y] = resolver.positionAt(marcherId, beat);
+                return {
+                    marcherId,
+                    x: own ? x + (together ?? ri(1, 3)) : x,
+                    y,
+                };
+            });
+            const membership = dragged
+                ? boxMembershipEdit({
+                      moves,
+                      beat,
+                      positionOf: (id, at = beat) => {
+                          const [x, y] = resolver.positionAt(id, at);
+                          return { x, y };
+                      },
+                      spansOf: (id) => resolver.spanInfos(id),
+                  })
+                : null;
             const logged = await undoRows(tx);
             await basic(() =>
                 setPositionsAtBeatInTransaction({
                     tx,
                     beat,
                     box,
-                    moves: chosen.map((marcherId) => {
-                        const [x, y] = resolver.positionAt(marcherId, beat);
-                        return { marcherId, x: own ? x + ri(1, 3) : x, y };
-                    }),
+                    moves,
                     keepUnchanged: true,
                 }),
+            );
+            await membership?.afterWrite(
+                tx,
+                beat,
+                moves.map((m) => m.marcherId),
             );
             // A spot set where it already is writes nothing
             return (await undoRows(tx)) !== logged;

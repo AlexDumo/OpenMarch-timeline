@@ -154,6 +154,46 @@ const refuseBeat = (beat: number, box: Box, strict: boolean) => {
         );
 };
 
+/** Basic's refusal for `locked`, marchers that aren't simple on the page (`notSimple`) */
+async function lockedOnPageRefusal(
+    tx: DbTransaction,
+    locked: readonly number[],
+): Promise<Error> {
+    const labels: string[] = [];
+    for (const id of locked) labels.push(await marcherLabel(tx, id));
+    const message =
+        labels.length === 1
+            ? `Marcher ${labels[0]} uses Expert moves on this page. Switch to Expert to edit it.`
+            : `Marchers ${labels.join(", ")} use Expert moves on this page. Switch to Expert to edit them.`;
+    return basicLockedRefusal(locked, message);
+}
+
+/**
+ * Basic's lock, checked ahead of an edit that clears rows before it writes (a walk round a shape,
+ * `clearWalkWindowInTransaction`): refuses (`notSimple`, naming them) any of `marcherIds` that
+ * isn't simple on page box `box`, as the canvas locks them (`lockedMarchersByPage`). An earlier
+ * walk's rows need no exception: one lying inside the page with nothing else over it is simple,
+ * and one running past the page's edges, or with a move set inside it, locks its walker as any
+ * row does.
+ */
+export async function refuseLockedOnPageInTransaction(
+    tx: DbTransaction,
+    box: Box,
+    marcherIds: readonly number[],
+): Promise<void> {
+    const rows = await readBasicRows(tx, { marcherIds });
+    const locked = [...new Set(marcherIds)]
+        .filter(
+            (id) =>
+                !marcherSimpleOnBox(
+                    rows.filter((row) => row.marcherId === id),
+                    box,
+                ).simple,
+        )
+        .sort((x, y) => x - y);
+    if (locked.length > 0) throw await lockedOnPageRefusal(tx, locked);
+}
+
 /**
  * Reads what the plans need, refusing a box that isn't a page's and marchers that aren't simple
  * on it (`notSimple`, naming them). With `refuseLocked` off, those marchers are listed in
@@ -178,15 +218,8 @@ const readBoxState = async (
     const locked = [...new Set(marcherIds)]
         .filter((id) => !marcherSimpleOnBox(inBox.get(id) ?? [], box).simple)
         .sort((x, y) => x - y);
-    if (refuseLocked && locked.length > 0) {
-        const labels: string[] = [];
-        for (const id of locked) labels.push(await marcherLabel(tx, id));
-        const message =
-            labels.length === 1
-                ? `Marcher ${labels[0]} uses Expert moves on this page. Switch to Expert to edit it.`
-                : `Marchers ${labels.join(", ")} use Expert moves on this page. Switch to Expert to edit them.`;
-        throw basicLockedRefusal(locked, message);
-    }
+    if (refuseLocked && locked.length > 0)
+        throw await lockedOnPageRefusal(tx, locked);
     const timelineIds = [
         ...new Set([...inBox.values()].flat().map((r) => r.timelineId)),
     ];
@@ -384,8 +417,14 @@ const planPoint = async (
     if (ending && still) return;
     if (ending) {
         // Back onto where the move starts: the point goes. A shape's members are set there
-        // instead, so its recipe has a move holding them (#485)
-        if (!keepUnchanged && samePosition(point, await at(ending.start))) {
+        // instead, so its recipe has a move holding them (#485). A walk whole times round a shape
+        // ends where it starts too: its end spot is set there, as Expert's is, and the walk stays
+        // (P8: Make shape match previous page on a lap with a turn where it ends)
+        if (
+            !keepUnchanged &&
+            !ending.laps &&
+            samePosition(point, await at(ending.start))
+        ) {
             const next = rows.find((r) => r.start === beat);
             if (next) {
                 await planMerge(plan, state, ending, next);

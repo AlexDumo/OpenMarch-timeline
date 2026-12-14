@@ -37,6 +37,15 @@ export const waitForField = (page: Page) =>
     page.waitForFunction(() => window.fieldTest?.pageId() != null);
 
 /**
+ * Waits until the field has drawn the show's marchers (`fieldTest.marchersDrawn`):
+ * they come with the timeline resolver's first build, which on a busy machine
+ * (several apps starting at once) can end well after the field and its view are
+ * up. Until then the field draws no marchers, whatever the show holds.
+ */
+export const waitForMarchersDrawn = (page: Page) =>
+    page.waitForFunction(() => window.fieldTest?.marchersDrawn?.() ?? true);
+
+/**
  * Waits until the field holds still on screen: its view, and where its
  * element sits. As a show opens, the field centers its view again once the
  * panels around it have settled (250 ms after it's ready, later on a slow
@@ -378,7 +387,8 @@ export async function setUiSettings(
             { intervals: [0], timeout: 30_000 },
         )
         .toBe(true);
-    // As after the fixture's own load: the field centers its view again once it has settled
+    // As after the fixture's own load: the show's marchers drawn, and the field's view settled
+    await waitForMarchersDrawn(page);
     await waitForSettledField(page);
 }
 

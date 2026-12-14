@@ -9,7 +9,12 @@ import type { PlacedBox } from "./placedBox";
  */
 
 /** Why a shape can't be slid round */
-export type WalkRoundBlock = "isolated" | "noLoop" | "pageOne" | "changesHere";
+export type WalkRoundBlock =
+    | "isolated"
+    | "noLoop"
+    | "pageOne"
+    | "changesHere"
+    | "changesAtEnd";
 
 /** Spots once round the box's outline, or null when it has none */
 export function lapOf(box: Pick<PlacedBox, "kind" | "params" | "spots">) {
@@ -39,6 +44,11 @@ export function walkRoundReason(block: WalkRoundBlock): string {
             return tolgee.t(
                 "shapes.placed.walkRound.changesHere",
                 "The shape changes on this page. Go to a later page to walk it round",
+            );
+        case "changesAtEnd":
+            return tolgee.t(
+                "shapes.placed.walkRound.changesAtEnd",
+                "The shape changes where this walk ends. Choose “Make shape match previous page” there, then Follow again",
             );
     }
 }

@@ -10,7 +10,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { waitForField, waitForSettledField } from "./app.mjs";
+import {
+    waitForField,
+    waitForMarchersDrawn,
+    waitForSettledField,
+} from "./app.mjs";
 import { serveRenderer } from "./serveRenderer.mjs";
 
 const desktopDir = path.resolve(
@@ -385,146 +389,162 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     initScript: [null, { option: true }],
     touchScreen: [false, { option: true }],
 
-    show: async (
-        {
-            target,
-            chromium,
-            appSettings,
-            seedSql,
-            showFile,
-            allowedPageErrors,
-            uiSettings,
-            fieldQualityNotice,
-            initScript,
-            touchScreen,
-        },
-        use,
-        testInfo,
-    ) => {
-        const databasePath = testInfo.outputPath("show.dots");
-        // No extension: the app picks MP4 or WebM by what this machine can encode
-        const videoExportPath = testInfo.outputPath("exported-video");
-        fs.copyFileSync(showFile ?? blankShow, databasePath);
-        if (seedSql.length > 0) {
-            const writer = new DatabaseSync(databasePath);
-            try {
-                writer.exec("PRAGMA foreign_keys = ON");
-                for (const statement of seedSql) writer.exec(statement);
-            } finally {
-                writer.close();
-            }
-        }
-
-        // The renderer's local storage when the app starts
-        const storage = startupStorage(fieldQualityNotice);
-        if (uiSettings)
-            storage[UI_SETTINGS_STORAGE_KEY] = JSON.stringify(uiSettings);
-        let app: App;
-        if (target === "electron") {
-            if (initScript)
-                throw new Error("initScript only runs in the browser target");
-            if (touchScreen)
-                throw new Error("touchScreen only runs in the browser target");
-            requireBuilt(electronMain, "build");
-            app = await openInElectron(
-                databasePath,
+    // Its own time to start the app, apart from the scenario's: several apps starting at once
+    // on a busy machine can take a while to draw the show (`waitForMarchersDrawn`)
+    show: [
+        async (
+            {
+                target,
+                chromium,
                 appSettings,
-                testInfo.outputPath("user-data"),
-                storage,
-                videoExportPath,
-            );
-        } else {
-            app = await openInBrowser(
-                chromium!,
-                databasePath,
-                appSettings,
-                storage,
+                seedSql,
+                showFile,
+                allowedPageErrors,
+                uiSettings,
+                fieldQualityNotice,
                 initScript,
-                videoExportPath,
                 touchScreen,
-            );
-        }
-        const { page } = app;
-        if (target === "electron") {
-            // The window was already loading when the storage was set up
-            // (`openInElectron`): load it again with it. Settings always
-            // reload: the app saves its own while it starts.
-            await page.waitForLoadState("domcontentloaded");
-            const changed = await page.evaluate((storage) => {
-                let changed = false;
-                for (const [key, value] of Object.entries(storage)) {
-                    if (localStorage.getItem(key) === value) continue;
-                    localStorage.setItem(key, value);
-                    changed = true;
+            },
+            use,
+            testInfo,
+        ) => {
+            const databasePath = testInfo.outputPath("show.dots");
+            // No extension: the app picks MP4 or WebM by what this machine can encode
+            const videoExportPath = testInfo.outputPath("exported-video");
+            fs.copyFileSync(showFile ?? blankShow, databasePath);
+            if (seedSql.length > 0) {
+                const writer = new DatabaseSync(databasePath);
+                try {
+                    writer.exec("PRAGMA foreign_keys = ON");
+                    for (const statement of seedSql) writer.exec(statement);
+                } finally {
+                    writer.close();
                 }
-                return changed;
-            }, storage);
-            if (changed || uiSettings) await page.reload();
-        }
-
-        const pageErrors: string[] = [];
-        // Closing the app is not part of a scenario; Electron's close flow
-        // logs errors of its own for some shows.
-        let closing = false;
-        page.on("pageerror", (error) => pageErrors.push(String(error)));
-        page.on("console", (message) => {
-            if (message.type() !== "error" || closing) return;
-            // Chromium's own report of a request the browser target blocked.
-            if (message.text() === "Failed to load resource: net::ERR_FAILED")
-                return;
-            pageErrors.push(message.text());
-        });
-
-        let failed = false;
-        try {
-            // Allow for several apps starting at once on a busy machine.
-            // The field's canvas, or its explanation of why it has none
-            await expect(
-                page
-                    .locator("canvas")
-                    .or(page.getByTestId("fieldUnavailable"))
-                    .first(),
-            ).toBeVisible({ timeout: 20_000 });
-            await waitForField(page);
-            await expect(page.getByTestId("threeField")).toHaveCount(1);
-            // Every scenario starts from the view the show settles at
-            await waitForSettledField(page);
-            await use({
-                page,
-                databasePath,
-                pageErrors,
-                query: app.query,
-                readSnapshot: snapshotReader(app, (name) =>
-                    testInfo.outputPath(name),
-                ),
-                killGpuProcess: app.killGpuProcess,
-                videoExportPath,
-            });
-        } catch (error) {
-            failed = true;
-            throw error;
-        } finally {
-            failed ||= testInfo.status !== testInfo.expectedStatus;
-            if (failed) {
-                if (app.log)
-                    await testInfo.attach("main-process.log", {
-                        body: app.log(),
-                        contentType: "text/plain",
-                    });
-                await page
-                    .screenshot({ path: testInfo.outputPath("failure.png") })
-                    .catch(() => {});
             }
-            closing = true;
-            await app.close();
-        }
 
-        const unexpected = pageErrors.filter(
-            (message) =>
-                !allowedPageErrors.some((pattern) => pattern.test(message)),
-        );
-        expect(unexpected, "The page logged or threw errors").toEqual([]);
-    },
+            // The renderer's local storage when the app starts
+            const storage = startupStorage(fieldQualityNotice);
+            if (uiSettings)
+                storage[UI_SETTINGS_STORAGE_KEY] = JSON.stringify(uiSettings);
+            let app: App;
+            if (target === "electron") {
+                if (initScript)
+                    throw new Error(
+                        "initScript only runs in the browser target",
+                    );
+                if (touchScreen)
+                    throw new Error(
+                        "touchScreen only runs in the browser target",
+                    );
+                requireBuilt(electronMain, "build");
+                app = await openInElectron(
+                    databasePath,
+                    appSettings,
+                    testInfo.outputPath("user-data"),
+                    storage,
+                    videoExportPath,
+                );
+            } else {
+                app = await openInBrowser(
+                    chromium!,
+                    databasePath,
+                    appSettings,
+                    storage,
+                    initScript,
+                    videoExportPath,
+                    touchScreen,
+                );
+            }
+            const { page } = app;
+            if (target === "electron") {
+                // The window was already loading when the storage was set up
+                // (`openInElectron`): load it again with it. Settings always
+                // reload: the app saves its own while it starts.
+                await page.waitForLoadState("domcontentloaded");
+                const changed = await page.evaluate((storage) => {
+                    let changed = false;
+                    for (const [key, value] of Object.entries(storage)) {
+                        if (localStorage.getItem(key) === value) continue;
+                        localStorage.setItem(key, value);
+                        changed = true;
+                    }
+                    return changed;
+                }, storage);
+                if (changed || uiSettings) await page.reload();
+            }
+
+            const pageErrors: string[] = [];
+            // Closing the app is not part of a scenario; Electron's close flow
+            // logs errors of its own for some shows.
+            let closing = false;
+            page.on("pageerror", (error) => pageErrors.push(String(error)));
+            page.on("console", (message) => {
+                if (message.type() !== "error" || closing) return;
+                // Chromium's own report of a request the browser target blocked.
+                if (
+                    message.text() ===
+                    "Failed to load resource: net::ERR_FAILED"
+                )
+                    return;
+                pageErrors.push(message.text());
+            });
+
+            let failed = false;
+            try {
+                // Allow for several apps starting at once on a busy machine.
+                // The field's canvas, or its explanation of why it has none
+                await expect(
+                    page
+                        .locator("canvas")
+                        .or(page.getByTestId("fieldUnavailable"))
+                        .first(),
+                ).toBeVisible({ timeout: 20_000 });
+                await waitForField(page);
+                await expect(page.getByTestId("threeField")).toHaveCount(1);
+                // The show's marchers drawn, so a scenario's first read of the field sees them
+                await waitForMarchersDrawn(page);
+                // Every scenario starts from the view the show settles at
+                await waitForSettledField(page);
+                await use({
+                    page,
+                    databasePath,
+                    pageErrors,
+                    query: app.query,
+                    readSnapshot: snapshotReader(app, (name) =>
+                        testInfo.outputPath(name),
+                    ),
+                    killGpuProcess: app.killGpuProcess,
+                    videoExportPath,
+                });
+            } catch (error) {
+                failed = true;
+                throw error;
+            } finally {
+                failed ||= testInfo.status !== testInfo.expectedStatus;
+                if (failed) {
+                    if (app.log)
+                        await testInfo.attach("main-process.log", {
+                            body: app.log(),
+                            contentType: "text/plain",
+                        });
+                    await page
+                        .screenshot({
+                            path: testInfo.outputPath("failure.png"),
+                        })
+                        .catch(() => {});
+                }
+                closing = true;
+                await app.close();
+            }
+
+            const unexpected = pageErrors.filter(
+                (message) =>
+                    !allowedPageErrors.some((pattern) => pattern.test(message)),
+            );
+            expect(unexpected, "The page logged or threw errors").toEqual([]);
+        },
+        { timeout: 60_000 },
+    ],
 });
 
 export { expect };

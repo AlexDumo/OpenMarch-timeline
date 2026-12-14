@@ -162,7 +162,7 @@ Over the page, each marcher walks round the shape to the spot that many on. It's
 
 To slide by a number instead, type it in the bar, in spots, and press <Kbd keys="Enter" />: below 0 goes the other way round, the shape's spot count is one lap, and a number past 8 laps slides 8 laps. You can also drag the number. To leave without changing anything, press <Kbd keys="Escape" />. The <Ui k="actions.path.pen" plain /> (<Kbd action="pathPen" />) leaves the slide and starts a path for the selected marchers.
 
-Select <Ui k="actions.path.follow" plain /> again to change the slide: it opens with everyone where the slide put them. A slide of 0 puts everyone back on their own spots and takes the walk away.
+Select <Ui k="actions.path.follow" plain /> again to change the slide: it opens with everyone where the slide put them. A slide of 0 puts everyone back on their own spots and takes the walk away. If you changed the shape on the page where the slide ends, such as turning it ([Walk round a shape](/guides/shapes/place-marchers/#walk-round-a-shape)), the slide can't be changed while that change stands: go to that page, choose <Ui k="actions.shape.matchPreviousPage" />, then select <Ui k="actions.path.follow" plain /> again.
 
 With the shape's marchers selected after a slide, the bar under them has <Ui k="actions.path.removeTrail" />: everyone walks straight to the same end spots. <Ui k="actions.path.reverse" plain /> is greyed out, since nobody leads a walk round a shape: slide the other way instead.
 
@@ -173,6 +173,8 @@ Some things don't slide:
 - On the page where the shape is placed, its marchers only reach it at the end of the page, so there's nothing to slide yet. With one of them selected, <Ui k="actions.path.follow" plain /> says to go to the next page.
 - With only some of the shape's marchers selected, <Ui k="actions.path.follow" plain /> drags a trail out of them as a line.
 - It's off while a move is isolated.
+- A marcher who is in a follow-the-leader line with other marchers during the page keeps their place in the line. They follow the line during the line's counts, then walk straight to their spot. The marchers behind them in the line follow their new course, so their paths change, but they end where they did. If the line goes on past the end of the page, that marcher doesn't slide and stays with the line.
+- In Basic, if any of the shape's marchers uses Expert moves on the page, the slide doesn't happen. Switch to Expert first.
 
 ## Set which end of a line leads
 

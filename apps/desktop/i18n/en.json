@@ -2966,6 +2966,7 @@
                 "isolated": "Leave the isolated move to walk the shape round",
                 "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
                 "changesHere": "The shape changes on this page. Go to a later page to walk it round",
+                "changesAtEnd": "The shape changes where this walk ends. Choose “Make shape match previous page” there, then Follow again",
                 "pageOne": "Page 1 has no move to walk round in. Go to a later page"
             },
             "removeFromShape": {
@@ -4084,6 +4085,7 @@
                 "noMove": "A walk round a shape needs a move. Go to a later page",
                 "notPlaced": "The shape isn't placed where the walk starts",
                 "changesInside": "The shape changes during this move. A walk goes round the shape as it stands",
+                "changesAtEnd": "The shape changes where this move ends. Make the shape match the previous page there, then walk it round again",
                 "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
                 "spots": "A walk goes 1 to {most} spots round, either way",
                 "noneOnSpot": "No marcher in the shape stands on their spot where the walk starts"

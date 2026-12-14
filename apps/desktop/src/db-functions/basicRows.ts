@@ -2,7 +2,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { schema } from "@/global/database/db";
 import type { BasicRow } from "@/timeline/basicSimple";
 import type { DbConnection, DbTransaction } from "./types";
-import { isWalkRouteSql } from "./shapeWalkUpkeep";
+import { isLapRouteSql, isWalkRouteSql } from "./shapeWalkUpkeep";
 import { isRiderRouteSql, isTurnOnlyRouteSql } from "./timelineLanes";
 
 /**
@@ -32,6 +32,11 @@ export async function readBasicRows(
             // and so is a turn left by Ungroup: an edit there rebuilds the row, walking straight.
             // A walk round a shape is the shape's too: Basic edits the row, ending the walk (#1208)
             laned: sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index} AND NOT ${isRiderRouteSql(sql`l.route_id`)} AND NOT ${isTurnOnlyRouteSql(sql`l.route_id`)} AND NOT ${isWalkRouteSql(sql`l.route_id`)})`.mapWith(
+                Boolean,
+            ),
+            // The row walks whole times round a shape (#1208), so it ends where it starts: Basic
+            // sets its end spot there as Expert does, and it stays a walk (P8)
+            laps: sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index} AND ${isLapRouteSql(sql`l.route_id`)})`.mapWith(
                 Boolean,
             ),
         })

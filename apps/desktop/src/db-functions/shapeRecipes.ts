@@ -198,6 +198,69 @@ export async function saveShapeRecipeInTransaction({
 }
 
 /**
+ * Re-fits mark `id` where it is (a drag's shape upkeep, ADR 0006 §9.3): the members `left` leave
+ * it, their spots kept as holes; `shift` moves every member's spot (the mark moves with its
+ * marchers); each of `relisted` is listed on its new slot and spot; `params` replaces the shape's
+ * numbers. Rows are updated in place, never deleted and inserted again, so moving a mark of many
+ * members is one statement in the edit and in its undo. A mark left with no one is deleted.
+ */
+export async function refitShapeMarkInTransaction(
+    tx: DbTransaction,
+    {
+        id,
+        params,
+        shift,
+        left = [],
+        relisted = [],
+    }: {
+        id: number;
+        params?: unknown;
+        shift?: { readonly x: number; readonly y: number };
+        left?: readonly number[];
+        relisted?: readonly ShapeRecipeMember[];
+    },
+): Promise<void> {
+    await noteRecipesEdited(tx, eq(recipes.id, id));
+    if (params !== undefined)
+        await tx
+            .update(recipes)
+            .set({ params: JSON.stringify(params) })
+            .where(eq(recipes.id, id))
+            .run();
+    for (const chunk of inChunks(left))
+        await tx
+            .delete(members)
+            .where(
+                and(
+                    eq(members.recipe_id, id),
+                    inArray(members.marcher_id, chunk),
+                ),
+            )
+            .run();
+    if (shift)
+        await tx
+            .update(members)
+            .set({
+                x: sql`${members.x} + ${shift.x}`,
+                y: sql`${members.y} + ${shift.y}`,
+            })
+            .where(eq(members.recipe_id, id))
+            .run();
+    for (const m of relisted)
+        await tx
+            .update(members)
+            .set({ slot: m.slot, x: m.x, y: m.y })
+            .where(
+                and(
+                    eq(members.recipe_id, id),
+                    eq(members.marcher_id, m.marcherId),
+                ),
+            )
+            .run();
+    if (left.length > 0) await deleteEmptyRecipes(tx);
+}
+
+/**
  * Takes `marcherIds` out of the other recipes at count `beat` (`saveShapeRecipeInTransaction`):
  * a shape or ungroup mark out of the others of its class and, unless `keepOrderMarks`, out of the
  * order marks; an order mark out of the other order marks only
