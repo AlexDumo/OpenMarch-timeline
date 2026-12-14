@@ -253,12 +253,14 @@ export async function reported(
         rewritten: [] as number[],
         endsMoved: [] as number[],
         joined: [] as WalkUpkeep["joined"][number][],
+        straight: [] as WalkUpkeep["straight"][number][],
         ended: [] as WalkUpkeep["ended"][number][],
     };
     const stop = onShapeWalkReport((did) => {
         out.rewritten.push(...did.rewritten);
         out.endsMoved.push(...did.endsMoved);
         out.joined.push(...did.joined);
+        out.straight.push(...did.straight);
         out.ended.push(...did.ended);
     });
     try {

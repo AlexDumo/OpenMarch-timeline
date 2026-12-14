@@ -35,6 +35,7 @@ import {
 import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
 import { assertNoTimelineCommitViolationsInTransaction } from "./timelineChanges";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitionsInTransaction";
+import { walkSlotsOf } from "./shapeWalkUpkeep";
 
 /**
  * **Keeping turning shapes true after an edit** (#355, bean council D1 and D5). When the move
@@ -527,6 +528,9 @@ async function planTurns(
         ),
     );
     const marchers = new Set(resolver.marcherIds());
+    // A walk's end spot is the walk's (written as it's walked again, or moved with it), not a stop
+    // the member set: a turn after the walk rides on from wherever it ends
+    const walked = written.size > 0 ? await walkSlotsOf(tx) : new Set<string>();
     const want = new Map<string, { key: number; part: RiderPart }>();
     for (const pair of pairs) {
         const only = whole(pair) ? undefined : turning.get(pairId(pair));
@@ -565,8 +569,10 @@ async function planTurns(
                 linked: (transitionId, slot) =>
                     ours.get(slotKey(transitionId, slot))?.shapeKey ===
                     pair.key,
-                wrote: (transitionId, slot) =>
-                    written.has(slotKey(transitionId, slot)),
+                wrote: (transitionId, slot) => {
+                    const k = slotKey(transitionId, slot);
+                    return written.has(k) && !walked.has(k);
+                },
             });
             for (const part of run ?? []) {
                 const k = slotKey(part.transitionId, part.slot);

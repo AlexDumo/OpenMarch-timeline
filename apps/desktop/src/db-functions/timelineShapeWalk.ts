@@ -240,7 +240,8 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
  * window's end (`moveMarchersInTarget`, every member set, the ones landing where they stood too),
  * then its walk and link (`writeShapeWalksInTransaction`). A member that doesn't stand on its spot
  * where the window starts (dragged off it, or a window starting mid-move) isn't moved and isn't
- * linked: it walks as it did (`straight`, `offSpot`; D6). Nor is one another shape lists inside the
+ * linked: it walks as it did (`straight`, `offSpot`; D6). Nor is one standing on a spot another
+ * member walks from (`sharedSpot`: one walker to a spot), nor one another shape lists inside the
  * window (`taken`): it's that shape's there, and nothing of that shape's is touched.
  *
  * Walking again replaces what the members do inside the window: their rows and holds there go
@@ -264,7 +265,7 @@ export async function walkShapeRound({
     shapeKey: number;
     spots: number;
 }): Promise<ShapeWalkResult> {
-    const { start, end, loop, n, members, offSpot, taken } =
+    const { start, end, loop, n, members, offSpot, shared, taken } =
         await shapeWalkStart({
             db,
             target,
@@ -290,6 +291,10 @@ export async function walkShapeRound({
             ...offSpot.map((marcherId) => ({
                 marcherId,
                 reason: "offSpot" as const,
+            })),
+            ...shared.map((marcherId) => ({
+                marcherId,
+                reason: "sharedSpot" as const,
             })),
             ...taken.map((marcherId) => ({
                 marcherId,
@@ -348,6 +353,11 @@ export interface ShapeWalkStart {
     /** Members that don't stand on their spot there (dragged off it, a window starting mid-move) */
     readonly offSpot: readonly number[];
     /**
+     * Members standing on a spot another member walks from (on a count the shape is only carried
+     * to, as a walk before can leave them): one walker to a spot (`startSlot`, `sharedSpot`)
+     */
+    readonly shared: readonly number[];
+    /**
      * Members another shape lists inside the window (after its start, up to its end): that
      * shape's there, so they're left out of the walk and do as they did (`taken`)
      */
@@ -405,6 +415,7 @@ export async function shapeWalkStart({
     const claimed = claimedBy(db)(shapeKey);
     const members: { marcherId: number; slot: number; at: XY }[] = [];
     const offSpot: number[] = [];
+    const shared: number[] = [];
     const taken: number[] = [];
     for (const member of mark.members) {
         if (carried && (await claimed(member.marcherId, mark.beat, start)))
@@ -415,7 +426,11 @@ export async function shapeWalkStart({
             continue;
         }
         const slot = startSlot(mark, loop, member.marcherId, start, at);
-        if (slot == null) {
+        if (slot === "sharedSpot") {
+            shared.push(member.marcherId);
+            continue;
+        }
+        if (slot === undefined || slot === "offSpot") {
             offSpot.push(member.marcherId);
             continue;
         }
@@ -426,7 +441,7 @@ export async function shapeWalkStart({
             at: { x: spot.x, y: spot.y },
         });
     }
-    return { start, end, loop, n, members, offSpot, taken };
+    return { start, end, loop, n, members, offSpot, shared, taken };
 }
 
 /** The walk round shape `shapeKey` ending at `end`: its routes, walkers and spots (`walkAt`) */
@@ -652,8 +667,8 @@ export async function shownWalkOf(
  * over the walk's move `range` (`moveMarchersInRangeInTransaction`, which adds them to the move).
  * A hold of theirs over the move is cut around the walk, as an edit over a hold walks it (#1460):
  * the part before the move stays, and the part after goes on from the end spot. Then their paths
- * and links (`writeShapeWalksInTransaction`). Returns the routes of those whose walks were written
- * (the caller rolls the joins back when some weren't).
+ * and links (`writeShapeWalksInTransaction`). Returns the routes of those whose walks were
+ * written, and why the others' weren't (the caller rolls the joins back when some weren't).
  */
 export async function joinWalkInTransaction({
     tx,
@@ -673,8 +688,8 @@ export async function joinWalkInTransaction({
         marcherId: number;
         at: readonly [number, number];
     }[];
-}): Promise<{ marcherId: number; routeId: number }[]> {
-    if (joiners.length === 0) return [];
+}): Promise<ShapeWalkWritten> {
+    if (joiners.length === 0) return { walking: [], straight: [] };
     const ids = joiners.map((j) => j.marcherId);
     const holds = await walkOutOfHoldsInTransaction(
         tx,
@@ -703,7 +718,7 @@ export async function joinWalkInTransaction({
         slid,
         marcherIds: ids,
     });
-    return [...written.walking];
+    return written;
 }
 
 /**
