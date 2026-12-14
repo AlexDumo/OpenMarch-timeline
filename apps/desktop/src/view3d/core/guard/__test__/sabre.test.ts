@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { cueLibraryValue } from "@openmarch/core";
 import {
     FOREARM,
     SHOULDER_L,
@@ -495,31 +496,38 @@ describe("the blade toss (first take, 2026-12-12)", () => {
 });
 
 describe.each([
-    ["drop spin", DROP, 1, RIGHT_FLAT, "right", MID_BLADE],
-    ["left spin", LEFT, -1, LEFT_FLAT, "left", HILT_GRIP],
+    ["drop spin", DROP, 1, "right", MID_BLADE],
+    ["left spin", LEFT, -1, "left", HILT_GRIP],
 ] as const)(
     "the sabre %s (first take, 2026-12-12)",
-    (_name, spin, way, home, spins, pivotOn) => {
+    (_name, spin, way, spins, pivotOn) => {
+        const home = RIGHT_FLAT;
         const free = spins === "right" ? "left" : "right";
         const sample = (t: number, length = 4, from: Hold = home) =>
             sampleMove(spin, { length, from, to: from }, t);
 
-        it("is a one-count loop in the toaster plane with no prep, out of its own flat's grips", () => {
+        it("is a one-count loop in the toaster plane with no prep, out of right flat's own grips, turning from its first click", () => {
             expect(spin).toMatchObject({
                 family: "sabre",
                 kind: "spin",
                 lead: 0,
                 loop: 1,
                 plane: "toaster",
-                enters: 0.5,
             });
-            const first = sample(1e-9).hold.instrument;
-            expect(dist(first.origin, home.instrument.origin)).toBeLessThan(
-                1e-6,
-            );
-            expect(dist(first.bellAxis, home.instrument.bellAxis)).toBeLessThan(
-                1e-6,
-            );
+            expect(spin.enters).toBeUndefined();
+            const first = sample(1e-9).hold;
+            expect(
+                dist(first.instrument.origin, home.instrument.origin),
+            ).toBeLessThan(1e-6);
+            for (const side of ["right", "left"] as const) {
+                expect(dist(first[side].wrist, home[side].wrist)).toBeLessThan(
+                    1e-6,
+                );
+                expect(first[side].handTurn).toBeCloseTo(
+                    home[side].handTurn!,
+                    3,
+                );
+            }
         });
 
         it("passes the move checks over every sabre position, and from each into each other", () => {
@@ -530,33 +538,45 @@ describe.each([
 
         it("turns once a count, the one way, in the plane across the body", () => {
             for (const t of [0.4, 1.1, 1.7, 2.5, 3.2]) {
-                expect(sample(t).turnRate).toBeCloseTo(way, 3);
+                // a turn a count, a fifth slower past each count and a fifth faster between
+                expect(sample(t).turnRate * way).toBeGreaterThan(0.79);
+                expect(sample(t).turnRate * way).toBeLessThan(1.21);
                 expect(sample(t).hold.instrument.bellAxis[2]).toBeCloseTo(0, 9);
             }
-            // level again on every count, the point up or down on the quarter
+            // level again on every count, the other way up on the half count
             expect(Math.abs(tipDeg(sample(1).hold))).toBeLessThan(1e-6);
-            expect(tipDeg(sample(1.25).hold)).toBeCloseTo(90 * way, 3);
+            expect(
+                Math.abs(Math.abs(tipDeg(sample(1.5).hold)) - 180),
+            ).toBeLessThan(1e-6);
+            expect(tipDeg(sample(1.25).hold) * way).toBeGreaterThan(70);
         });
 
-        it("turns about the spinning hand's grip, which stays where its flat has it", () => {
+        it("turns about the spinning hand's grip, which stays where right flat has it", () => {
             const pivot = pointOn(home, pivotOn);
             for (let t = 0; t <= 4; t += 1 / 60) {
                 const s = sample(t);
-                expect(dist(pointOn(s.hold, pivotOn), pivot)).toBeLessThan(
-                    0.01,
-                );
-                // that hand never leaves it, and its wrist stays put
+                // that hand never leaves it
                 expect(s.on[spins], `t=${t}`).toBe(true);
+                // The first and last quarter counts ease out of and back
+                // into the position, which pulls the grip up to 0.035 m
+                // off; between, it stays put.
+                const eases = t < 0.25 || t > 3.75;
+                const within = eases ? 0.04 : 0.02;
+                expect(
+                    dist(pointOn(s.hold, pivotOn), pivot),
+                    `t=${t}`,
+                ).toBeLessThan(within);
                 expect(
                     dist(s.hold[spins].wrist, home[spins].wrist),
-                ).toBeLessThan(0.01);
+                    `t=${t}`,
+                ).toBeLessThan(within);
             }
         });
 
-        it("has the free arm by the performer's side through the middle of each turn (owner, 2026-12-12)", () => {
+        it("has the free arm by the performer's side through the middle of each turn (a reading of the owner's 2026-12-12 rule)", () => {
             const shoulder = free === "left" ? SHOULDER_L : SHOULDER_R;
             const hanging = add(shoulder, [0, -REACH, 0]);
-            // on its end on the count, pushing it down
+            // on its end on the count
             expect(sample(1).on[free]).toBe(true);
             for (const t of [1.32, 1.4, 1.5, 1.56, 2.4, 3.5]) {
                 const s = sample(t);
@@ -569,51 +589,69 @@ describe.each([
             }
         });
 
-        it("changes into the other flat after it, the hands turning over, with no jump at the end", () => {
-            const other = home === RIGHT_FLAT ? LEFT_FLAT : RIGHT_FLAT;
-            const s = (t: number) =>
-                sampleMove(spin, { length: 2, from: home, to: other }, t).hold;
-            expect(s(2)).toEqual(other);
-            for (const side of ["right", "left"] as const)
-                expect(
-                    Math.abs(
-                        s(2 - 1 / 60)[side].handTurn! - other[side].handTurn!,
-                    ),
-                ).toBeLessThan(10);
+        it("keeps the hands as right flat has them where they hold: the right under the blade, the left on top of the hilt", () => {
+            const s = sample(1).hold;
+            expect(palmOf("right", s.right)[1]).toBeGreaterThan(0.9);
+            expect(palmOf("left", s.left)[1]).toBeLessThan(-0.9);
+            // the left hand of a left spin stays palm down all the way round
+            if (spins === "left")
+                for (const t of [1.2, 1.5, 1.8])
+                    expect(palmOf("left", sample(t).hold.left)[1]).toBeLessThan(
+                        -0.9,
+                    );
         });
 
         it("spins whole turns and stands in the position after", () => {
             expect(sample(4).hold).toEqual(home);
             expect(sample(2, 2, VERTICAL).hold).toEqual(VERTICAL);
+            expect(sample(2, 2, LEFT_FLAT).hold).toEqual(LEFT_FLAT);
         });
     },
 );
 
-describe("a spin out of its own flat, whatever way the hands' turn is written", () => {
-    it("starts turning on its first click when the position's hand turn is the same turn a whole turn round", () => {
-        // 180 and -180 are one turn: a hold whose turn is written a whole turn off is still the spin's own flat
-        const round: Hold = {
-            ...RIGHT_FLAT,
-            right: {
-                ...RIGHT_FLAT.right,
-                handTurn: RIGHT_FLAT.right.handTurn! - 360,
-            },
-            left: {
-                ...RIGHT_FLAT.left,
-                handTurn: RIGHT_FLAT.left.handTurn! + 360,
-            },
-        };
-        const at = (from: Hold, t: number) =>
-            sampleMove(DROP, { length: 2, from, to: from }, t).hold;
-        for (const t of [0.125, 0.25, 0.5, 1.75])
-            expect(at(round, t).instrument).toEqual(
-                at(RIGHT_FLAT, t).instrument,
-            );
-        // a quarter count in it has turned a quarter, not spent the time changing
-        expect(tipDeg(at(round, 0.25))).toBeCloseTo(90, 3);
-        // and the other flat, half a turn of each hand away, is still another position
-        expect(Math.abs(tipDeg(at(LEFT_FLAT, 0.25)))).toBeLessThan(1e-6);
-    });
+describe("a sabre spin placed at its library length reads as a spin (app run, 2026-12-14)", () => {
+    /** Whole turns the blade makes over the cue, and the share of the cue it is moving for. */
+    function played(spin: typeof DROP, from: Hold, length: number) {
+        const n = 60 * length;
+        let [turned, moving] = [0, 0];
+        let last = sampleMove(spin, { length, from, to: from }, 0).hold;
+        for (let i = 1; i <= n; i++) {
+            const h = sampleMove(spin, { length, from, to: from }, i / 60).hold;
+            let step = tipDeg(h) - tipDeg(last);
+            if (step > 180) step -= 360;
+            if (step < -180) step += 360;
+            turned += step;
+            if (dist(pointOn(h, POINT), pointOn(last, POINT)) > 0.005) moving++;
+            last = h;
+        }
+        return { turns: Math.abs(turned) / 360, moving: moving / n };
+    }
+
+    it.each([
+        ["drop spin", "builtin:sabre.dropSpin"],
+        ["left spin", "builtin:sabre.leftSpin"],
+    ] as const)(
+        "the %s turns a whole loop or more and is moving for most of the cue, out of right flat, left flat and vertical",
+        (_name, id) => {
+            const length = cueLibraryValue(id)!.defaultLength!;
+            expect(length).toBe(2);
+            for (const from of POSITIONS) {
+                const { turns, moving } = played(
+                    guardMoveOf(id)!,
+                    from,
+                    length,
+                );
+                expect(turns, `out of ${from.state}`).toBeGreaterThanOrEqual(
+                    1 - 1e-6,
+                );
+                expect(moving, `out of ${from.state}`).toBeGreaterThan(0.8);
+            }
+            // out of the default position it turns for the whole cue: two loops in two counts
+            expect(
+                played(guardMoveOf(id)!, RIGHT_FLAT, length).turns,
+            ).toBeCloseTo(2, 3);
+        },
+    );
 });
 
 type Segment = [Vec3, Vec3];

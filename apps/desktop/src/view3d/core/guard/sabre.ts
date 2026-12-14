@@ -410,8 +410,18 @@ const BLADE_TOSS: GuardMove = {
     },
 };
 
-/** Counts a spin takes to change from another position into its own flat's grips before it turns, and out again after (as the rifle's). */
-const SPIN_ENTERS = 0.5;
+/**
+ * How much a spin pulses, as a share of its speed: it is that much slower
+ * as it passes each count, where the other hand has its end, and that
+ * much faster half a count on. Whole turns still land on the counts.
+ * Without it a spin that comes out of vertical or settles into it, turning
+ * as it does, turns the blade 18 degrees in a sample, over the 17 the move
+ * checks allow.
+ */
+const SPIN_PULSE = 0.2;
+/** How far round a spin is `t` of the way through its count, in turns. */
+const spun = (t: number) =>
+    t - (SPIN_PULSE * Math.sin(2 * Math.PI * t)) / (2 * Math.PI);
 /** A spin's keys in each turn: a sixteenth of a turn apart, so the guard keeps to its circle. */
 const SPIN_KEYS = 16;
 const eased = (u: number) => {
@@ -442,87 +452,97 @@ function freeBetween(a: Free, b: Free, u: number): Free {
 }
 
 /**
- * One turn of a spin in one hand, a count long, as the rifle's spins are
- * built: `way` 1 counterclockwise as the performer sees it, -1 clockwise.
+ * One turn of a spin in one hand, a count long, out of right flat's own
+ * grips: `way` 1 counterclockwise as the performer sees it, -1 clockwise.
  *
- * The sabre turns about the spinning hand's grip, which stays where the
- * flat it starts from has it. That hand stays under the sabre and the
- * sabre rolls over it; when `palmTurns`, its palm turns with the blade
- * from flat to on its edge over the first quarter turn and comes back
- * flat for the next. The other hand is on top of its end on the count and
- * pushes it down. As it lets go its arm drops to the performer's side
+ * The sabre turns about the spinning hand's grip, which stays where right
+ * flat has it, and that hand never leaves it. The other hand has its end
+ * on the count and lets it go: its arm drops to the performer's side
  * (owner, 2026-12-12, of the flag's and the rifle's drop spins: "the free
  * arm should be by their side"; for the sabre, the same rule is this
- * file's reading), and comes back only to take its end again: up beside
- * the end's circle as the end comes over, and onto it for the last
- * sixteenth of the turn.
+ * file's reading) and comes back only to take its end again.
+ *
+ * Counterclockwise the sabre turns in the right hand, under the blade's
+ * mid-arc, whose palm turns with the blade from flat to on its edge over
+ * the first quarter turn and comes back flat for the next; the left hand,
+ * on top of the hilt, pushes it down, and comes back up beside the hilt's
+ * circle and onto it for the last sixteenth of the turn. Clockwise it
+ * turns in the left hand, on top of the hilt, palm down all the way; the
+ * right hand, under the blade, lets the blade drop away, and is back
+ * under where right flat has it for the blade to come down into.
  */
-function spinKeys(
-    way: 1 | -1,
-    spins: "right" | "left",
-    palmTurns: boolean,
-): MoveKey[] {
+function spinKeys(way: 1 | -1): MoveKey[] {
+    const spins = way === 1 ? "right" : "left";
     const other = spins === "right" ? "left" : "right";
     const onOf = { right: ON.blade, left: ON.hilt };
     const elbowOf = { right: FLAT_ELBOW_RIGHT, left: FLAT_ELBOW_LEFT };
     const pivot = add(FLAT_GUARD, mul(toTip(0), onOf[spins]));
     const pushedAt = add(FLAT_GUARD, mul(toTip(0), onOf[other]));
-    // toward the performer's own side of the pushing hand
+    // toward the performer's own side of the other hand
     const outward = other === "left" ? 1 : -1;
     const pushWrist = sub(pushedAt, mul(FORWARD, PALM));
-    /** The pushing hand off the sabre, its wrist `[out, up, forward]` from where it pushes. */
+    /** The other hand off the sabre, its wrist `[out, up, forward]` from where right flat has it, its palm as there. */
     const free = (by: Vec3): Free => ({
         wrist: add(pushWrist, [by[0] * outward, by[1], by[2]]),
         fingers: FORWARD,
-        palm: [0, -1, 0],
+        palm: [0, other === "left" ? -1 : 1, 0],
         out: elbowOf[other],
     });
     const side = SIDE_ARMS[other] as Free;
-    // lifted beside the end's circle as the end comes over, an eighth of a turn before the count
-    const above = free([0.005, 0.26, 0]);
-    // just off its grip, the push begun
-    const lets = free([0, -0.008, 0]);
+    // Where the hand is an eighth of a turn before the count. The left,
+    // which comes onto the hilt from on top: lifted beside the hilt's
+    // circle as the hilt comes over. The right, which the blade comes
+    // down into: under where right flat has the blade, open.
+    const ready =
+        other === "left" ? free([0.005, 0.26, 0]) : free([0, -0.02, 0]);
+    // just off its grip as its end leaves
+    const lets = free([0, other === "left" ? -0.008 : -0.02, 0]);
     /** Keys (sixteenths of the turn) by which the arm is down at the side, and from which it comes back up. */
     const [DOWN_BY, UP_FROM] = [5, 9];
-    const piece = (t: number) => sabreAt(pivot, 360 * way * t, onOf[spins]);
+    const tipAt = (t: number) => 360 * way * spun(t);
     const spinningAt = (t: number): HandKey =>
-        under(
-            onOf[spins],
-            palmTurns ? 90 * way * palmTurned(t) : 0,
-            elbowOf[spins],
-        );
-    const pushingAt = (t: number): HandKey =>
-        over(onOf[other], 360 * way * t, elbowOf[other]);
-    const key = (at: number, spinning: HandKey, pusher: HandKey): MoveKey =>
+        spins === "right"
+            ? under(ON.blade, 90 * way * palmTurned(t), elbowOf.right)
+            : over(ON.hilt, 0, elbowOf.left);
+    /** The other hand on its end, as right flat has it, the sabre turned as at `t`. */
+    const holdingAt = (t: number): HandKey =>
+        other === "left"
+            ? over(ON.hilt, tipAt(t), elbowOf.left)
+            : under(ON.blade, tipAt(t), elbowOf.right);
+    const key = (at: number, spinning: HandKey, holder: HandKey): MoveKey =>
         ({
             at,
-            piece: piece(at),
+            piece: sabreAt(pivot, tipAt(at), onOf[spins]),
             [spins]: spinning,
-            [other]: pusher,
+            [other]: holder,
         }) as unknown as MoveKey;
     const keys: MoveKey[] = [];
     for (let k = 0; k <= SPIN_KEYS; k++) {
         const t = k / SPIN_KEYS;
-        const pusher =
+        const holder =
             k === 0 || k === SPIN_KEYS
-                ? pushingAt(0)
-                : k === SPIN_KEYS - 1
-                  ? pushingAt(t)
+                ? holdingAt(0)
+                : // the left rides the hilt down the last sixteenth; the right waits under the blade
+                  k === SPIN_KEYS - 1 && other === "left"
+                  ? holdingAt(t)
                   : k < DOWN_BY
                     ? freeBetween(lets, side, k / DOWN_BY)
                     : k <= UP_FROM
                       ? side
                       : freeBetween(
                             side,
-                            above,
-                            (k - UP_FROM) / (SPIN_KEYS - 2 - UP_FROM),
+                            ready,
+                            Math.min(
+                                1,
+                                (k - UP_FROM) / (SPIN_KEYS - 2 - UP_FROM),
+                            ),
                         );
-        // off the sabre from the first instant after the count: the end drops away faster than the arm can follow
+        // off the sabre from the first instant after the count: the end goes faster than the arm can follow
         if (k === 1) {
             const first = 1 / (4 * SPIN_KEYS);
             keys.push(key(first, spinningAt(first), lets));
         }
-        keys.push(key(k === SPIN_KEYS ? 1 : t, spinningAt(t % 1), pusher));
+        keys.push(key(k === SPIN_KEYS ? 1 : t, spinningAt(t % 1), holder));
     }
     // the last key is the first, exactly
     keys[keys.length - 1] = { ...keys[0], at: 1 };
@@ -536,6 +556,11 @@ function spinKeys(
  * drops to the side; the sabre rolls over the right hand at the blade's
  * mid-arc, which stays where right flat has it; the right palm goes
  * horizontal, vertical, horizontal.
+ *
+ * It starts turning on its first click out of any position, coming out of
+ * the position underneath over its first quarter count as it turns: the
+ * sabre's flats share one line, so out of either the blade is on its way
+ * at once.
  */
 const DROP_SPIN: GuardMove = {
     id: "sabre.dropSpin",
@@ -544,17 +569,21 @@ const DROP_SPIN: GuardMove = {
     lead: 0,
     loop: 1,
     plane: "toaster",
-    enters: SPIN_ENTERS,
-    keys: spinKeys(1, "right", true),
+    keys: spinKeys(1),
 };
 
 /**
- * The left spin (first take): the drop spin's mirror, as the rifle's is,
- * out of left flat's grips. The sabre turns in the left hand, at the
- * hilt, clockwise as the performer sees it; the right hand pushes the
- * blade down and drops to the side. The left palm stays flat under the
- * hilt: in left flat the model's left hand is already turned as far as
- * its arm allows.
+ * The left spin (first take): the other way round, clockwise as the
+ * performer sees it, in the left hand, and also out of right flat's
+ * grips. The sabre turns about the hilt in the left hand, which stays on
+ * top of it, palm down; the right hand lets the blade drop, goes to the
+ * side, and is back under it for the blade to come down into on the
+ * count.
+ *
+ * Until 2026-12-14 it started from left flat's grips, as the rifle's does.
+ * A cue out of right flat, the default, then spent half a count changing
+ * the hands over with the blade still, turned once, and spent half a
+ * count changing back: it did not read as a spin.
  */
 const LEFT_SPIN: GuardMove = {
     id: "sabre.leftSpin",
@@ -563,10 +592,11 @@ const LEFT_SPIN: GuardMove = {
     lead: 0,
     loop: 1,
     plane: "toaster",
-    enters: SPIN_ENTERS,
-    keys: spinKeys(-1, "left", false),
+    keys: spinKeys(-1),
 };
 
+/** Counts a flourish takes to change from a position into its first key before it turns, and back after. */
+const FLOURISH_ENTERS = 0.5;
 /** How high the left hand has the hilt through a flourish, and how far in front of the body. */
 const FLOURISH_HEIGHT = 1.2;
 const FLOURISH_FRONT = 0.3;
@@ -674,7 +704,7 @@ const FLOURISH: GuardMove = {
     // A label only (nothing reads it for a sabre): each loop is nearest
     // the front-to-back plane, which the format has no name for.
     plane: "toaster",
-    enters: SPIN_ENTERS,
+    enters: FLOURISH_ENTERS,
     keys: flourishKeys(),
 };
 
