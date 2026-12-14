@@ -23,6 +23,7 @@ import {
     silkGround,
     silkPlanar,
     silkPoint,
+    SILK_PHYSICS,
     silkRestDrive,
     type SilkDriveInput,
 } from "@/view3d/core/instruments/silkWave";
@@ -136,8 +137,8 @@ function runInPage(r: Run): number[] | string {
 const SIX_FT = { fly: 1.37, header: 0.9 };
 const SWING = { fly: 66 * 0.0254, header: 44 * 0.0254 };
 
-/** A pole that turned and traveled: nothing lined up, every term in play. */
-function tumbling(seed: number, header: number): SilkDriveInput {
+/** A pole that turned and traveled: nothing lined up, every term in play. `reach` is how far, m. */
+function tumbling(seed: number, header: number, reach = 0.25): SilkDriveInput {
     let x = seed;
     const r = () => {
         x = (x * 16807) % 2147483647;
@@ -146,13 +147,17 @@ function tumbling(seed: number, header: number): SilkDriveInput {
     const v = (scale: number) => [r() * scale, r() * scale, r() * scale];
     const down = v(1);
     const l = Math.hypot(...down) || 1;
-    const top1 = v(0.3);
-    const top2 = v(0.6);
+    // farther back, farther off
+    const tops = Array.from({ length: SILK_PHYSICS.reads }, (_, j) =>
+        v(reach * (j + 1)),
+    );
     return {
-        top1,
-        bottom1: [top1[0] + r() * 0.3, top1[1] - header, top1[2] + r() * 0.3],
-        top2,
-        bottom2: [top2[0] + r() * 0.5, top2[1] - header, top2[2] + r() * 0.5],
+        tops,
+        bottoms: tops.map((t, j) => [
+            t[0] + r() * 0.2 * (j + 1),
+            t[1] - header,
+            t[2] + r() * 0.2 * (j + 1),
+        ]),
         down: down.map((d) => d / l),
         drift: v(1.5),
     };
@@ -220,6 +225,34 @@ const CASES: Case[] = [
         drive: tumbling(23, SWING.header),
         wavePhase: 4.2,
         bellyPhase: 1.1,
+    },
+    {
+        name: "slow air: each stream for itself, and a hang of its own",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 9,
+        drive: {
+            ...tumbling(71, 0.9, 0.04),
+            drift: [0.3, 0.1, -0.4],
+            hang: [0.6, -0.64, 0.48],
+        },
+        wavePhase: 1.4,
+        bellyPhase: 2.6,
+    },
+    {
+        name: "a pole just stopped: the newest streams still, the oldest fast",
+        size: SIX_FT,
+        mirror: -1,
+        cut: 0,
+        silk: 10,
+        drive: {
+            ...silkRestDrive(0.9, [1, 0, 0]),
+            tops: [0, 0, 0.3, 0.9, 1.5].map((d) => [-d, 0, 0.02 * d]),
+            bottoms: [0, 0, 0.3, 0.9, 1.5].map((d) => [-d, -0.9, 0.02 * d]),
+        },
+        wavePhase: 0.2,
+        bellyPhase: 4.4,
     },
     {
         name: "hanging from a level pole to the ground",
@@ -303,6 +336,7 @@ describe("the silk's shader, run", () => {
                 c.drive,
                 c.wavePhase,
                 c.bellyPhase,
+                c.mirror,
             );
         const points: number[] = [];
         const sizes: number[] = [];

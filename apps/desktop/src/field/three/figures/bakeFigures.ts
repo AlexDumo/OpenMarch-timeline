@@ -275,7 +275,8 @@ export async function bakeFigures(
             null,
             {
                 seconds: 0,
-                past: [0, 0],
+                // no earlier reads: the poles as they are now
+                past: [],
                 velocity: new Float32Array(n * 2),
                 turn: new Float32Array(n),
                 distance: new Float64Array(n),
