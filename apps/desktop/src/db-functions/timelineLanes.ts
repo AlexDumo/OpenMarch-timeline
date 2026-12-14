@@ -147,8 +147,9 @@ export async function riderRoutesOf(
 
 /**
  * SQL: whether a `recipe` link's `data` makes its route a turning shape's rider's: role `blend`.
- * Other recipe links (a walk round a shape, role `walk`) hang on paths that are the marcher's to
- * keep, so they lock Basic and stay through an edit like any drawn path.
+ * Other recipe links (a walk round a shape, role `walk`) aren't a rider's. A walk doesn't lock
+ * Basic: a Basic edit over the walk's window ends it (the walk upkeep drops the link, and the
+ * marcher walks straight), just as a Basic walk replaces an earlier walk there.
  */
 export const isRiderLinkSql = (data: SQLWrapper) =>
     sql`json_extract(${data}, '$.role') = 'blend'`;

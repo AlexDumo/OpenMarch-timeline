@@ -48,6 +48,7 @@ import {
 import {
     createResolver,
     exactEnd,
+    exactPointAt,
     retimeExactPath,
     splitExactPath,
     TICKS_PER_BEAT,
@@ -777,13 +778,22 @@ export interface UntrueWalk {
     /**
      * What's wrong: the walk it says can't be worked out, the stored path isn't it, or (with the
      * playback check) the path doesn't start where its walker stands at its start (`offStart`) or
-     * doesn't end on its end spot (`offEnd`), so playback bends its ends onto them (EP-F)
+     * doesn't end on its end spot (`offEnd`), so playback bends its ends onto them (EP-F), or it
+     * isn't what plays (`notPlaying`: another row of its walker plays over it)
      */
-    readonly problem: WalkEndReason | "stale" | "offStart" | "offEnd";
+    readonly problem:
+        | WalkEndReason
+        | "stale"
+        | "offStart"
+        | "offEnd"
+        | "notPlaying";
 }
 
 /** How far a walk's path may be off its walker's spots and still play as stored */
 const ON_ITS_SPOTS = 1e-6;
+
+/** Where in a walk's move the playback check compares the path with what plays */
+const PLAYBACK_SAMPLES = [0.25, 0.5, 0.75] as const;
 
 /**
  * **Walks are true** (D3): every walk link's stored path is the walk it says, worked out again
@@ -791,7 +801,8 @@ const ON_ITS_SPOTS = 1e-6;
  * redo.
  *
  * With `playback`, each stored path is checked against how it plays too: it starts where its
- * walker stands at its move's start (the resolver's) and ends on its row's end spot. Only checked
+ * walker stands at its move's start (the resolver's), ends on its row's end spot, and is what the
+ * resolver plays inside the move (no other row of its walker plays over it). Only checked
  * on request: a member dragged off its spot, or a walk's end spot moved by an Expert edit, plays
  * a bent walk until the link's next step (P6) decides what follows the shape.
  */
@@ -828,7 +839,10 @@ export async function walksAreTrue(
     return out;
 }
 
-/** The walks of `played` whose paths don't start where their walkers stand, or end off their end spots */
+/**
+ * The walks of `played` whose paths don't start where their walkers stand, end off their end
+ * spots, or aren't what plays over their moves
+ */
 async function offTheirSpots(
     db: DbConnection | DbTransaction,
     played: readonly { site: WalkSite; path: ExactPath }[],
@@ -857,11 +871,23 @@ async function offTheirSpots(
         const lane = site.lane!;
         const [x, y] = resolver.positionAt(site.marcherId!, lane.start);
         const end = endOf.get(`${lane.transitionId}:${lane.slot}`);
+        const ticks = path.keys[path.keys.length - 1]!.tick;
+        // What plays inside the move is the path, at the even share of its ticks (EP-R)
+        const plays = PLAYBACK_SAMPLES.every((p) => {
+            const [px, py] = exactPointAt(path, p * ticks);
+            const [rx, ry] = resolver.positionAt(
+                site.marcherId!,
+                lane.start + p * (lane.end - lane.start),
+            );
+            return !off([px, py], rx, ry);
+        });
         const problem = off(path.from, x, y)
             ? "offStart"
             : !end || off(exactEnd(path), end.x, end.y)
               ? "offEnd"
-              : null;
+              : !plays
+                ? "notPlaying"
+                : null;
         if (problem)
             out.push({
                 routeId: site.routeId,

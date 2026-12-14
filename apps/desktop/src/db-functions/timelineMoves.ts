@@ -1525,7 +1525,9 @@ export const moveMarchersInTarget = async ({
     /**
      * Called inside the edit just before it writes, with the moves it will write (locked items
      * left out), so a writer can clear what the edit replaces in the same undo step (a walk round
-     * a shape clears its members' rows inside its window, `walkShapeRound`)
+     * a shape clears its members' rows inside its window, `walkShapeRound`). Basic's lock is
+     * checked after it, on the rows it leaves, so a writer that clears rows for a Basic edit
+     * checks the lock first itself (`refuseLockedOnPageInTransaction`)
      */
     beforeWrite?: (
         tx: DbTransaction,

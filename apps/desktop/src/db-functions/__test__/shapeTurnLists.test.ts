@@ -147,6 +147,8 @@ describe("lane readers", () => {
             "writes any route's geometry, a frame included, keeping its lanes' Adjust",
         "db-functions/timelineRoutes.ts":
             "readRoutes leaves riders out; refusals drop riders first; a cut at a count splits the frame",
+        "db-functions/timelineShapeWalk.ts":
+            "the window clear reads only walk lanes (role walk); firstLanedRow leaves riders out, and taking walkers into their own move drops riders first",
         "db-functions/timelineSplitAtBeat.ts":
             "cuts every own lane, a rider's through cutFrame (splitFrame)",
         "db-functions/timelineSplitMoves.ts":

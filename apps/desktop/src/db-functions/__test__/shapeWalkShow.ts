@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import {
     createResolver,
@@ -7,7 +8,11 @@ import {
 } from "@openmarch/core";
 import { DbConnection, schema } from "@/test/base";
 import { readTimelineTables } from "@/timeline/timelineRows";
-import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
+import {
+    circleSpots,
+    outlineCircle,
+    radiusOf,
+} from "@/shapes/circle/circleGeometry";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { walkShapeRound } from "../timelineShapeWalk";
@@ -177,4 +182,40 @@ export async function placeCircleAtHome(db: DbConnection) {
         },
     });
     return { shapeKey, members };
+}
+
+/** Whether `a` is within `tol` of `b` */
+export const near = (a: XY, b: { x: number; y: number }, tol = 1e-9) =>
+    Math.hypot(a[0] - b.x, a[1] - b.y) <= tol;
+
+/**
+ * Every member goes round the circle over `span`, never across it, from its listed spot at the
+ * start to the one `k` on at the end
+ */
+export function expectRoundTheCircle(
+    r: Awaited<ReturnType<typeof resolverOf>>,
+    members: readonly number[],
+    span: { start: number; end: number },
+    k: number,
+) {
+    const radius = radiusOf(circle, N);
+    members.forEach((m, i) => {
+        expect(near(r.positionAt(m, span.start), spots[i]!, 1e-6)).toBe(true);
+        expect(
+            near(
+                r.positionAt(m, span.end),
+                spots[(((i + k) % N) + N) % N]!,
+                1e-6,
+            ),
+        ).toBe(true);
+        for (let j = 1; j < 32; j++) {
+            const p = r.positionAt(
+                m,
+                span.start + ((span.end - span.start) * j) / 32,
+            );
+            expect(
+                Math.abs(Math.hypot(p[0] - CENTER.x, p[1] - CENTER.y) - radius),
+            ).toBeLessThan(1e-6);
+        }
+    });
 }

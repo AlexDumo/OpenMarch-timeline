@@ -154,6 +154,44 @@ const refuseBeat = (beat: number, box: Box, strict: boolean) => {
         );
 };
 
+/** Basic's refusal for `locked`, marchers that aren't simple on the page (`notSimple`) */
+async function lockedOnPageRefusal(
+    tx: DbTransaction,
+    locked: readonly number[],
+): Promise<Error> {
+    const labels: string[] = [];
+    for (const id of locked) labels.push(await marcherLabel(tx, id));
+    const message =
+        labels.length === 1
+            ? `Marcher ${labels[0]} uses Expert moves on this page. Switch to Expert to edit it.`
+            : `Marchers ${labels.join(", ")} use Expert moves on this page. Switch to Expert to edit them.`;
+    return basicLockedRefusal(locked, message);
+}
+
+/**
+ * Basic's lock, checked ahead of an edit that clears rows before it writes (a walk round a shape,
+ * `clearWalkWindowInTransaction`): refuses (`notSimple`, naming them) any of `marcherIds` that
+ * isn't simple on page box `box`, leaving out the rows `except` says the edit replaces anyway.
+ */
+export async function refuseLockedOnPageInTransaction(
+    tx: DbTransaction,
+    box: Box,
+    marcherIds: readonly number[],
+    except: (row: BasicRow) => boolean = () => false,
+): Promise<void> {
+    const rows = await readBasicRows(tx, { marcherIds });
+    const inBox = new Map<number, BasicRow[]>();
+    for (const row of rows) {
+        if (!(row.start < box.end && row.end > box.start) || except(row))
+            continue;
+        inBox.set(row.marcherId, [...(inBox.get(row.marcherId) ?? []), row]);
+    }
+    const locked = [...new Set(marcherIds)]
+        .filter((id) => !marcherSimpleOnBox(inBox.get(id) ?? [], box).simple)
+        .sort((x, y) => x - y);
+    if (locked.length > 0) throw await lockedOnPageRefusal(tx, locked);
+}
+
 /**
  * Reads what the plans need, refusing a box that isn't a page's and marchers that aren't simple
  * on it (`notSimple`, naming them). With `refuseLocked` off, those marchers are listed in
@@ -178,15 +216,8 @@ const readBoxState = async (
     const locked = [...new Set(marcherIds)]
         .filter((id) => !marcherSimpleOnBox(inBox.get(id) ?? [], box).simple)
         .sort((x, y) => x - y);
-    if (refuseLocked && locked.length > 0) {
-        const labels: string[] = [];
-        for (const id of locked) labels.push(await marcherLabel(tx, id));
-        const message =
-            labels.length === 1
-                ? `Marcher ${labels[0]} uses Expert moves on this page. Switch to Expert to edit it.`
-                : `Marchers ${labels.join(", ")} use Expert moves on this page. Switch to Expert to edit them.`;
-        throw basicLockedRefusal(locked, message);
-    }
+    if (refuseLocked && locked.length > 0)
+        throw await lockedOnPageRefusal(tx, locked);
     const timelineIds = [
         ...new Set([...inBox.values()].flat().map((r) => r.timelineId)),
     ];
