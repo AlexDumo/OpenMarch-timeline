@@ -109,16 +109,19 @@ const NAME_PADDING_PX = 8;
  * The name a bar `width` px wide shows: its name, or its short form (a value's abbreviation, "R
  * flat" for "Right flat") when the name wouldn't fit and there is one. By a count of characters,
  * not a measurement: a narrow bar gets the short form a little early rather than "Ri…". A bar
- * showing the short form says its whole name in its tooltip.
+ * showing the short form says its whole name in its tooltip. With `hide` (the Position lane), a
+ * bar too narrow even for the shortest of them shows no name, not "Fla…": the tooltip has it.
  */
 export function barName(
     name: string,
     short: string | undefined,
     width: number,
+    hide = false,
 ): string {
-    return short !== undefined &&
-        short.length < name.length &&
-        name.length * NAME_CHAR_PX + NAME_PADDING_PX > width
-        ? short
-        : name;
+    const fits = (text: string) =>
+        text.length * NAME_CHAR_PX + NAME_PADDING_PX <= width;
+    if (fits(name)) return name;
+    const shortest =
+        short !== undefined && short.length < name.length ? short : name;
+    return hide && !fits(shortest) ? "" : shortest;
 }

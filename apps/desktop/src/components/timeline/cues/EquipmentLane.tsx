@@ -52,6 +52,7 @@ import {
     EyeSlashIcon,
 } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
+import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
@@ -85,7 +86,7 @@ import { cueEdgeDrag, cueNeighbours, turnCounts } from "@/cues/cueEdges";
 import {
     cueNaturalLength,
     isMomentaryOnly,
-    minLengthOf,
+    cueLeastLength,
     positionKeyOf,
     positionRoom,
     tossNumberOf,
@@ -597,6 +598,10 @@ export function EquipmentLaneView({
         const momentaryOnly = kind === "position" && isMomentaryOnly(cue.value);
         let dragging = false;
         let result = { ...span, end: pieceEnd };
+        /** The fewest counts it's kept at, and whether the drag last asked for fewer */
+        const least =
+            kind === "position" ? cueLeastLength(show, cue, cue.beatId) : 1;
+        let tooShort = false;
         /**
          * Where an edge at view beat `view` lands for a pointer `offset` beats away: every timeline
          * edge's rule (`snapEdgeBeat`, as a move's clip edge): page lines and the paused playhead
@@ -640,7 +645,7 @@ export function EquipmentLaneView({
                     : span.length !== null
                       ? at + span.length
                       : until;
-            const edged = cueEdgeDrag({
+            const edges = {
                 edge: mode,
                 cue: span,
                 until,
@@ -651,9 +656,13 @@ export function EquipmentLaneView({
                 previous: near.previous === null ? null : specAt(near.previous),
                 delta: landAt(ev, axis.toView(edgeAt), offset),
                 momentaryOnly,
-                // a value that needs some counts to play whole (a flourish's 3) keeps them
-                minLength: kind === "position" ? minLengthOf(cue.value) : 1,
-            });
+            };
+            // A value that needs some counts to play whole keeps them: a flourish's 3, a cone's
+            // one whole figure from the position underneath
+            const edged = cueEdgeDrag({ ...edges, minLength: least });
+            // Asked for less: the drop says why it stopped there
+            const asked = cueEdgeDrag(edges).length;
+            tooShort = least > 1 && asked !== null && asked < least;
             return {
                 ...edged,
                 start: Math.min(edged.start, beats.length - 1),
@@ -692,6 +701,12 @@ export function EquipmentLaneView({
                     ),
                 });
             const plan = dragging && commit ? planned() : null;
+            // A refused drop says why, as a refused clip drop does: it stopped at its least
+            // length, with the menu's own words
+            if (dragging && commit && mode !== "move" && tooShort)
+                toast.info(t("cues.reason.tooShort", { count: least }), {
+                    id: "cue-too-short",
+                });
             if (!plan) {
                 setDrag(null);
                 return;
@@ -1006,7 +1021,16 @@ function Piece({
     const handleWidth = clipHandleWidth(drawnWidth);
     const edges = isCue && !lead && !lockedReason && handleWidth > 0;
     // A short bar shows the value's abbreviation, and its whole name in its tooltip
-    const shown = barName(name, shortName, drawnWidth);
+    // Under the row's pinned name there is less room for its own
+    const shown = barName(
+        name,
+        shortName,
+        drawnWidth - Math.max(0, nameInset + ROW_NAME_GAP - left - BAR_PADDING),
+        shortName !== undefined,
+    );
+    /** A note about the piece, after its name where the bar doesn't show the whole of it */
+    const noted = (note: string) =>
+        shown === name ? note : t("cues.lane.nameAndNote", { name, note });
     /** One edge's handle: an ew-resize cursor, a bar on hover, and a finger's 44 px while picked */
     const edge = (side: "start" | "end") => {
         const label = t(
@@ -1075,15 +1099,17 @@ function Piece({
             data-unfit={piece.unfit ? "" : undefined}
             data-caught={piece.caught ? "" : undefined}
             title={
-                piece.unfit
-                    ? t("cues.lane.unfit")
-                    : piece.caught
-                      ? t("cues.lane.caught")
-                      : isCue && lockedReason
-                        ? lockedReason
-                        : shown !== name
-                          ? name
-                          : undefined
+                piece.short !== undefined
+                    ? noted(t("cues.lane.tooShortHere", { count: piece.short }))
+                    : piece.unfit
+                      ? noted(t("cues.lane.unfit"))
+                      : piece.caught
+                        ? noted(t("cues.lane.caught"))
+                        : isCue && lockedReason
+                          ? lockedReason
+                          : shown !== name
+                            ? name
+                            : undefined
             }
             className={clsx(
                 "text-micro absolute top-2 flex items-center px-4 leading-none whitespace-nowrap",
@@ -1343,6 +1369,10 @@ function CueMenuView({
         ? cueLibraryValue(position.value)?.defaultTransition
         : undefined;
     // Worked out here from the menu's own cue, not read from the commands' last pick
+    // The fewest counts it's kept at: a flourish's 3, a cone's whole figure from where they are
+    const least = position
+        ? cueLeastLength(show, position, position.beatId)
+        : 1;
     const natural = position
         ? (cueNaturalLength({ ...show, beats }, position, {
               beatId: position.beatId,
@@ -1430,12 +1460,9 @@ function CueMenuView({
                             testId={`cue-menu-momentary-${length}`}
                             reason={
                                 isActionEnabled("cueMakeMomentary")
-                                    ? position &&
-                                      length < minLengthOf(position.value)
+                                    ? position && length < least
                                         ? t("cues.reason.tooShort", {
-                                              count: minLengthOf(
-                                                  position.value,
-                                              ),
+                                              count: least,
                                           })
                                         : null
                                     : (actionDisabledReason(

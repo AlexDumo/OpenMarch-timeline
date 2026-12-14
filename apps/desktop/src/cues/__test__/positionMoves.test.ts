@@ -4,9 +4,12 @@ import { cueLibraryValue } from "@openmarch/core";
 import type { DatabaseCue } from "@/db-functions/cues";
 import { compileShowCues } from "../showCues";
 import { cueEdgeDrag, endAtCount } from "../cueEdges";
+import { positionLane } from "../equipmentLane";
 import {
+    cueLeastLength,
     cueNaturalLength,
     followNaturalLength,
+    isFigure,
     minLengthOf,
     naturalLengthAt,
     newPositionLength,
@@ -330,4 +333,76 @@ describe("where a performer is after the new moves", () => {
             expect(already(value(under))).toBe(true);
         },
     );
+});
+
+describe("a figure's least length is one whole figure from the position underneath", () => {
+    const least = (cues: DatabaseCue[], cue: DatabaseCue, count?: number) =>
+        cueLeastLength(
+            placeOf(cues),
+            cue,
+            count === undefined ? cue.beatId : beatOf(count),
+        );
+
+    it("is a figure for the cone, the carve and the flourish only", () => {
+        for (const key of ["flag.cone", "flag.carve", "sabre.flourish"])
+            expect(isFigure(value(key)), key).toBe(true);
+        for (const key of [
+            "flag.dropSpin",
+            "flag.doubleTime",
+            "rifle.dropSpin",
+            "rifle.doubleTime",
+            "rifle.leftDoubleTime",
+            "sabre.dropSpin",
+            "flag.toss",
+            "flag.carry",
+        ])
+            expect(isFigure(value(key)), key).toBe(false);
+    });
+
+    it("a cone needs five counts out of carry and four out of front angle; a carve five; a flourish three", () => {
+        const cone = stored(12, "flag.cone", [2], { length: 5 });
+        expect(least([cone], cone)).toBe(5);
+        const front = stored(4, "flag.frontAngle", [2]);
+        expect(least([front, cone], cone)).toBe(4);
+        const carve = stored(12, "flag.carve", [2], { length: 5 });
+        expect(least([front, carve], carve)).toBe(5);
+        const flourish = stored(12, "sabre.flourish", [4], { length: 3 });
+        expect(least([flourish], flourish)).toBe(3);
+        // where it would be, for a cue being moved
+        expect(least([front, cone], cone, 2)).toBe(5);
+    });
+
+    it("is the most any of its performers needs", () => {
+        const front = stored(4, "flag.frontAngle", [2]);
+        const cone = stored(12, "flag.cone", [2, 3], { length: 5 });
+        expect(least([front, cone], cone)).toBe(5);
+        expect(least([front, { ...cone, marcherIds: [2] }], cone)).toBe(5);
+    });
+
+    it("spins and tosses stay free: a count is their least", () => {
+        for (const key of ["flag.dropSpin", "flag.doubleTime", "flag.toss"]) {
+            const cue = stored(12, key, [2], { length: 2 });
+            expect(least([cue], cue), key).toBe(1);
+        }
+    });
+
+    it("a cone left too short by a change underneath is not resized: the lane flags it", () => {
+        const front = stored(4, "flag.frontAngle", [2]);
+        const cone = stored(12, "flag.cone", [2], { length: 4 });
+        const lane = (cues: DatabaseCue[]) => {
+            const place = placeOf(cues);
+            return positionLane({ ...place, cues: place.cues })
+                .rows.flatMap((r) => r.pieces)
+                .find((p) => p.cueId === cone.id);
+        };
+        expect(lane([front, cone])).toMatchObject({ from: 12, to: 16 });
+        expect(lane([front, cone])?.unfit).toBeUndefined();
+        // front angle deleted: out of carry it needs five
+        expect(lane([cone])).toMatchObject({
+            from: 12,
+            to: 16,
+            unfit: true,
+            short: 5,
+        });
+    });
 });

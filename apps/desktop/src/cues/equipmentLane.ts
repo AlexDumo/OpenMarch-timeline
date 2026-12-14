@@ -26,7 +26,7 @@ import {
     type SegmentKind,
 } from "@openmarch/core";
 import type { DatabaseCue } from "@/db-functions/cues";
-import { positionAfter } from "./position";
+import { isFigure, leastLengthFor, positionAfter } from "./position";
 
 const lookup = cueValueLookup();
 
@@ -57,6 +57,12 @@ export interface LanePiece {
      * given other equipment since), so it does nothing. Drawn so it can be picked, moved or deleted.
      */
     readonly unfit?: true;
+    /**
+     * The Position lane: a figure's cue (a cone, a carve, a flourish) shorter than one whole
+     * figure takes from the position now underneath: the counts it needs. It is not resized;
+     * it is drawn as a cue that doesn't fit (`unfit`), saying so.
+     */
+    readonly short?: number;
 }
 
 export interface LaneRow {
@@ -150,7 +156,7 @@ function piecesOf(
 }
 
 const pieceKey = (p: LanePiece) =>
-    `${p.from}:${p.to}:${p.kind}:${p.value ?? ""}:${p.cueId ?? ""}`;
+    `${p.from}:${p.to}:${p.kind}:${p.value ?? ""}:${p.cueId ?? ""}:${p.short ?? ""}`;
 
 /**
  * The lane for the show's Equipment cues: a row per group of performers sharing one history, in
@@ -265,7 +271,10 @@ function cueLane({
         );
         // A Position cue skips a performer it doesn't fit: with no cue showing, they have no row
         if (leads && pieces.every((p) => p.cueId === null)) continue;
-        if (leads) caughtPieces(pieces, compiled, id, usual.get(id)!, toneOf);
+        if (leads) {
+            caughtPieces(pieces, compiled, id, usual.get(id)!, toneOf);
+            shortPieces(pieces, compiled, id, equipment);
+        }
         const key = pieces.map(pieceKey).join("|");
         const group = groups.get(key);
         if (group) group.ids.push(id);
@@ -373,6 +382,31 @@ function caughtPieces(
             cueId: null,
             caught: true,
         };
+    });
+}
+
+/**
+ * The Position lane: a figure's piece whose cue is shorter than the figure takes from where this
+ * performer is (`leastLengthFor`) is flagged, with the counts it needs. Changed in place.
+ */
+function shortPieces(
+    pieces: LanePiece[],
+    compiled: CompiledCues,
+    marcherId: number,
+    cues: readonly DatabaseCue[],
+): void {
+    pieces.forEach((piece, i) => {
+        if (piece.kind !== "momentary" || piece.cueId === null) return;
+        const cue = cues.find((c) => c.id === piece.cueId);
+        if (!cue || cue.length === null || !isFigure(cue.value)) return;
+        const least = leastLengthFor(compiled, {
+            valueId: cue.value,
+            marcherId,
+            count: piece.from,
+            withoutCueId: cue.id,
+        });
+        if (cue.length < least)
+            pieces[i] = { ...piece, unfit: true, short: least };
     });
 }
 

@@ -49,7 +49,8 @@ import {
     fitLength,
     followNaturalLength,
     isMomentaryOnly,
-    minLengthOf,
+    cueLeastLength,
+    leastLengthFor,
     naturalLengthAt,
     newPositionLength,
     planPositionSets,
@@ -244,6 +245,12 @@ export interface CueCommands {
      * doesn't fit what they hold on its count.
      */
     readonly addSkipped: () => readonly number[];
+    /**
+     * The fewest counts the picked cue is kept at where it is: its value's least length, and for
+     * a figure (a cone, a carve, a flourish) one whole figure from the position underneath. 1 for
+     * any other cue.
+     */
+    readonly leastLength: () => number;
     /** Changes what the picked Position cue sets, as one undo step (`planPositionValue`). */
     readonly setCueValue: (valueId: string) => void;
     /** Throws the picked cue's toss by another number, as one undo step (`planTossNumber`). */
@@ -438,6 +445,13 @@ export function useCueCommands(): CueCommands {
                       // and with room for what its value needs to play whole
                       cues: show.cues,
                       showEnd: show.beatIds.length,
+                      leastFor: (marcherId) =>
+                          leastLengthFor(show.compiled, {
+                              valueId: cue.value,
+                              marcherId,
+                              count: show.countOfBeat.get(cue.beatId),
+                              withoutCueId: cue.id,
+                          }),
                   })
                 : { fits: cue ? [...idsFor(cue)] : [], skipped: [] };
         const edited = (edit: "add" | "remove") =>
@@ -448,6 +462,11 @@ export function useCueCommands(): CueCommands {
                       edit,
                   )
                 : null;
+        /** The fewest counts a cue is kept at where it is: a figure's one whole figure there */
+        const leastOf = (target: DatabaseCue) =>
+            show && target.type === "position"
+                ? cueLeastLength(show, target, target.beatId)
+                : 1;
         const endToPlayhead = () => {
             if (!cue || !show) return null;
             if (count === null) return { refused: "noCount" as const };
@@ -464,7 +483,7 @@ export function useCueCommands(): CueCommands {
                 // A toss or spin keeps a length (#1297)
                 momentaryOnly:
                     cue.type === "position" && isMomentaryOnly(cue.value),
-                minLength: cue.type === "position" ? minLengthOf(cue.value) : 1,
+                minLength: leastOf(cue),
             });
         };
         /** Where a toss's natural length is read from: the compiled show and its beats */
@@ -649,12 +668,7 @@ export function useCueCommands(): CueCommands {
             setLength: (length) => {
                 if (!cue || !show) return;
                 // never shorter than its value plays whole at
-                if (
-                    length !== null &&
-                    cue.type === "position" &&
-                    length < minLengthOf(cue.value)
-                )
-                    return;
+                if (length !== null && length < leastOf(cue)) return;
                 const plan = cueChangeEdit(show, cue.id, { length }, words);
                 if (plan) edit(plan);
             },
@@ -771,7 +785,12 @@ export function useCueCommands(): CueCommands {
                 // Each performer's own length: a toss's natural one from the position they
                 // throw from, in the room they have before their next cue, change of piece or
                 // the show's end. Where the lengths differ, each is a cue of its own
-                const least = minLengthOf(valueId);
+                const leastFor = (id: number) =>
+                    leastLengthFor(show.compiled, {
+                        valueId,
+                        marcherId: id,
+                        count: count ?? undefined,
+                    });
                 const roomOf = (id: number) =>
                     positionRoom({
                         cues: show.cues,
@@ -784,12 +803,12 @@ export function useCueCommands(): CueCommands {
                 // performer with less room than that: they're left out, as one holding other
                 // equipment is
                 const noRoom = isMomentaryOnly(valueId)
-                    ? ids.filter((id) => roomOf(id) < least)
+                    ? ids.filter((id) => roomOf(id) < leastFor(id))
                     : [];
                 if (noRoom.length > 0)
                     toast.info(
                         t("cues.notice.noRoom", {
-                            count: least,
+                            count: Math.max(...noRoom.map(leastFor)),
                             names: describePerformers({
                                 ids: noRoom,
                                 marchers: show.marchers,
@@ -899,6 +918,7 @@ export function useCueCommands(): CueCommands {
                 edit(plan);
             },
             addSkipped: () => addable().skipped,
+            leastLength: () => (cue ? leastOf(cue) : 1),
             setCueValue: (valueId) => {
                 if (!positionCue || !show) return;
                 const plan = planPositionValue({
@@ -906,6 +926,12 @@ export function useCueCommands(): CueCommands {
                     cueId: positionCue.id,
                     valueId,
                     natural: naturalOfCue,
+                    least: (next) =>
+                        cueLeastLength(
+                            show,
+                            { ...positionCue, value: next },
+                            positionCue.beatId,
+                        ),
                     relabelFor: relabelIn(show, words),
                 });
                 if (!equipmentSetIsEmpty(plan)) edit(plan);

@@ -129,6 +129,7 @@ export function splitByFit({
     countOf,
     cues,
     showEnd,
+    leastFor,
 }: {
     compiled: CompiledCues;
     cue: Pick<DatabaseCue, "type" | "value" | "beatId"> &
@@ -142,11 +143,14 @@ export function splitByFit({
      */
     cues?: readonly DatabaseCue[];
     showEnd?: number;
+    /** A performer's own least length there (`leastLengthFor`); the library's when left out */
+    leastFor?: (marcherId: number) => number;
 }): { fits: number[]; skipped: number[] } {
     const count = countOf(cue.beatId);
     if (cue.type !== "position" || count === undefined)
         return { fits: [...marcherIds], skipped: [] };
-    const least = cue.length == null ? 1 : minLengthOf(cue.value);
+    const leastOf = (id: number) =>
+        cue.length == null ? 1 : (leastFor?.(id) ?? minLengthOf(cue.value));
     const fits = whoFits({
         compiled,
         valueId: cue.value,
@@ -154,7 +158,7 @@ export function splitByFit({
         count,
     }).filter(
         (id) =>
-            least <= 1 ||
+            leastOf(id) <= 1 ||
             cues === undefined ||
             showEnd === undefined ||
             positionRoom({
@@ -164,7 +168,7 @@ export function splitByFit({
                 exceptId: cue.id,
                 countOf,
                 showEnd,
-            }) >= least,
+            }) >= leastOf(id),
     );
     return { fits, skipped: marcherIds.filter((id) => !fits.includes(id)) };
 }
@@ -279,6 +283,80 @@ export const isMomentaryOnly = (valueId: string): boolean => {
  */
 export const minLengthOf = (valueId: string): number =>
     Math.max(1, cueLibraryValue(valueId)?.minLength ?? 1);
+
+/**
+ * The figures (the coordinator's call, 2026-12-14): moves that are one shape drawn once, which a
+ * shorter cue doesn't play at all, only a twitch into their grips and back. A drop spin or a
+ * double time is not one: any number of counts of it is that many turns.
+ */
+const FIGURES: ReadonlySet<string> = new Set([
+    "builtin:flag.cone",
+    "builtin:flag.carve",
+    "builtin:sabre.flourish",
+]);
+
+/** Whether a value is a figure (`FIGURES`): its cue is kept long enough to draw it once. */
+export const isFigure = (valueId: string): boolean =>
+    FIGURES.has(currentCueValueId(valueId));
+
+/**
+ * The fewest counts a cue of `valueId` for `marcherId` on `count` is kept at: the library's
+ * (`minLengthOf`), and for a figure the counts one whole figure takes from the position they are
+ * actually in there (`naturalSpinLength`: a cone's 4 out of front angle and 5 out of anything
+ * else), which one number in the library can't say. `withoutCueId` leaves the cue itself out of
+ * where they are.
+ */
+export function leastLengthFor(
+    compiled: CompiledCues,
+    {
+        valueId,
+        marcherId,
+        count,
+        withoutCueId,
+    }: {
+        valueId: string;
+        marcherId: number;
+        count: number | undefined;
+        withoutCueId?: number;
+    },
+): number {
+    const least = minLengthOf(valueId);
+    if (!isFigure(valueId)) return least;
+    return Math.max(
+        least,
+        naturalSpinLength({
+            valueId,
+            from:
+                count === undefined
+                    ? null
+                    : positionAfter(compiled, marcherId, count, withoutCueId),
+        }) ?? least,
+    );
+}
+
+/**
+ * The fewest counts Position cue `cue` is kept at on beat `beatId` (its own, or where it is being
+ * moved to): the most any of its performers needs there (`leastLengthFor`), so the figure plays
+ * whole for all of them.
+ */
+export function cueLeastLength(
+    place: Pick<TossPlace, "compiled" | "countOfBeat">,
+    cue: Pick<DatabaseCue, "id" | "value" | "marcherIds">,
+    beatId: number,
+): number {
+    const count = place.countOfBeat.get(beatId);
+    return Math.max(
+        minLengthOf(cue.value),
+        ...cue.marcherIds.map((marcherId) =>
+            leastLengthFor(place.compiled, {
+                valueId: cue.value,
+                marcherId,
+                count,
+                withoutCueId: cue.id,
+            }),
+        ),
+    );
+}
 
 /**
  * The natural length in counts of the spin or figure `valueId` over the position `from`: the
@@ -488,8 +566,11 @@ export function cueNaturalLength(
     });
     // its least length wins over the room: cut shorter it wouldn't play at all, and a cue that
     // runs into the next one shows in the lane
+    // A figure is its natural length or nothing: it is never cut to the room
     return {
-        length: Math.max(fitLength(full, room), minLengthOf(valueId)),
+        length: isFigure(valueId)
+            ? full
+            : Math.max(fitLength(full, room), minLengthOf(valueId)),
         full,
     };
 }
@@ -726,12 +807,15 @@ export function planPositionValue({
     cueId,
     valueId,
     natural,
+    least = minLengthOf,
     relabelFor,
 }: {
     cues: readonly DatabaseCue[];
     cueId: number;
     valueId: string;
     natural: NaturalLength;
+    /** The fewest counts the cue is kept at as that value (`cueLeastLength`); the library's when left out */
+    least?: (valueId: string) => number;
     relabelFor: (marcherIds: readonly number[]) => string | null;
 }): EquipmentSet {
     const plan = emptyPlan();
@@ -750,7 +834,7 @@ export function planPositionValue({
         ? cue.length === null || wasNatural
             ? newPositionLength(valueId, natural(valueId, turns))
             : // a length the designer set stays, but never under what the new value needs
-              Math.max(cue.length, minLengthOf(valueId))
+              Math.max(cue.length, least(valueId))
         : isMomentaryOnly(cue.value)
           ? null
           : cue.length;

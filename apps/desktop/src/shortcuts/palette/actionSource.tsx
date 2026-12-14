@@ -186,7 +186,9 @@ const askedParams = (
 export function askActionParams(id: ActionId): boolean {
     const def = getActionDefinition(id);
     if (!def.params) return false;
-    const t = (key: string) => tolgee.t(key);
+    // With its params: a label that names an item ("Position: {item}") is filled in
+    const t = (key: string, params?: Record<string, string | number>) =>
+        tolgee.t(key, params);
     const label = actionLabelNow(id) ?? getActionLabel(id, t);
     const run = paramsCommand(
         [label],

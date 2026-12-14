@@ -477,6 +477,10 @@ test.describe("with the flag given a sabre", () => {
             await page.mouse.move(box.x - perCount, from.y, { steps: 12 });
             await page.mouse.up();
             await expect.poll(() => flourishLength(show)).toBe(3);
+            // and the drop says why it stopped there, in the menu's words
+            await expect(
+                page.getByText("It needs at least 3 counts to play whole"),
+            ).toBeVisible();
             // its menu greys the lengths under three, and says why
             await waitForIdle(page);
             await cue.click({ button: "right" });
@@ -511,4 +515,89 @@ test.describe("with the flag given a sabre", () => {
             expect(await flourishLength(show)).toBeUndefined();
         });
     });
+});
+
+// Found in the app: a numbered toss chosen in the field menu asks its number in the command bar,
+// whose heading is the action's name with its {item} filled in
+test("a toss from the field menu asks its number under its own name, and is one undo step", async ({
+    show,
+}) => {
+    const { page } = show;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await selectRifles(page);
+    const r1 = (await drawnMarchers(page)).find((m) => m.drillNumber === "R1")!;
+    await page.mouse.click(r1.screen.x, r1.screen.y, { button: "right" });
+    await page.getByTestId("field-menu-position").click();
+    await page
+        .getByTestId("field-menu-position-content")
+        .getByTestId("field-menu-positionRifleToss")
+        .click();
+    const bar = page.getByTestId("docked-command-bar");
+    await expect(bar).toBeVisible();
+    await expect(bar).toContainText("Position: Rifle toss");
+    await expect(bar.locator("label")).toHaveText(/^Toss number/);
+    await page.getByTestId("docked-command-input").fill("6");
+    await page.keyboard.press("Enter");
+    await expect
+        .poll(() => positionCues(show))
+        .toEqual([
+            expect.objectContaining({
+                beat_id: 9,
+                value: "builtin:rifle.toss",
+                settings_json: '{"turns":6}',
+                length: 3,
+                who: "1,2",
+            }),
+        ]);
+    await waitForIdle(page);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => positionCues(show)).toEqual([]);
+});
+
+// A figure is kept long enough to be drawn once from the position underneath: a cone out of
+// carry needs five counts
+test("a cone is placed at five counts over carry, and its end can't be dragged under them", async ({
+    show,
+}) => {
+    const { page } = show;
+    const coneLength = async () =>
+        (await positionCues(show)).find((c) => c.value === "builtin:flag.cone")
+            ?.length;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await clickMarcher(page, "G1");
+    await palette(page, "Position: Flag cone");
+    await expect(page.getByRole("option").first()).toHaveText(
+        /^Position: Flag cone/,
+    );
+    await page.keyboard.press("Enter");
+    await expect.poll(coneLength).toBe(5);
+    const cue = page.getByTestId("position-lane-cue").first();
+    await expect(cue).toBeVisible();
+    await waitForIdle(page);
+    const box = (await cue.boundingBox())!;
+    await cue.hover();
+    const grip = (await cue
+        .getByTestId("position-lane-cue-end")
+        .boundingBox())!;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(grip.x + grip.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 5, y, { steps: 12 });
+    await page.mouse.up();
+    await expect(
+        page.getByText("It needs at least 5 counts to play whole"),
+    ).toBeVisible();
+    await waitForIdle(page);
+    expect(await coneLength()).toBe(5);
+    await cue.click({ button: "right" });
+    await expect(page.getByTestId("cue-menu-momentary-4")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+    );
+    await expect(page.getByTestId("cue-menu-momentary-8")).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+    );
 });

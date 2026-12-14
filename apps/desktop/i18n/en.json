@@ -4972,7 +4972,9 @@
             "changeAtOnce": "No time",
             "changeOver": "{count, plural, one {# count} other {# counts}}",
             "unfit": "This cue fits none of its performers here: they hold something else. Move it, or delete it.",
-            "caught": "Where they stay after the catch, until their next position"
+            "caught": "Where they stay after the catch, until their next position",
+            "nameAndNote": "{name} · {note}",
+            "tooShortHere": "Too short here: it needs {count, plural, one {# count} other {# counts}} to play whole. Drag its end, or choose Natural length."
         },
         "item": {
             "flag": "Flag",

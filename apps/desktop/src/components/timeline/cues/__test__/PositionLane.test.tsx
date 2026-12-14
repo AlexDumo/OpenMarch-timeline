@@ -27,6 +27,13 @@ import {
 import { EquipmentLaneView } from "../EquipmentLane";
 import { barName } from "../cueLaneParts";
 
+// What the lane says in a toast
+const toasts: string[] = [];
+vi.mock("sonner", async (original) => ({
+    ...(await original<typeof import("sonner")>()),
+    toast: { info: (message: string) => toasts.push(message) },
+}));
+
 // The edits a drag writes, instead of the database
 const written: CueEdit[] = [];
 vi.mock("@/hooks/queries/useCues", async (original) => ({
@@ -170,6 +177,16 @@ describe("a bar's name", () => {
         expect(barName("Right flat", "R flat", 30)).toBe("R flat");
         expect(barName("Pop toss", "Pop", 15)).toBe("Pop");
         expect(barName("Toss", "Toss", 15)).toBe("Toss");
+        expect(barName("Rifle", undefined, 15)).toBe("Rifle");
+    });
+
+    it("is nothing where even the abbreviation wouldn't fit, when asked to hide", () => {
+        expect(barName("Flat right", "Flat R", 20, true)).toBe("");
+        expect(barName("Carry", "Carry", 20, true)).toBe("");
+        expect(barName("Carry", undefined, 20, true)).toBe("");
+        expect(barName("Flat right", "Flat R", 40, true)).toBe("Flat R");
+        expect(barName("Carry", "Carry", 60, true)).toBe("Carry");
+        // not asked (the Equipment lane): it truncates as it always has
         expect(barName("Rifle", undefined, 15)).toBe("Rifle");
     });
 });
@@ -394,21 +411,91 @@ describe("the Position lane (fork #1297)", () => {
         expect(getByTestId("cue-menu")).toBeTruthy();
     });
 
-    it("a bar too narrow for its name shows the value's abbreviation, and its name in its tooltip", () => {
+    it("a bar too narrow for its name shows the value's abbreviation, or nothing, and its name in its tooltip", () => {
         const { container } = renderLane([
-            cue(1, 4, "rightShoulder", { length: 2 }),
-            toss(2, 12, 6, 1),
+            cue(1, 4, "rightShoulder", { length: 4 }),
+            toss(2, 12, 6, 3),
             cue(3, 20, "rightShoulder", { length: 8 }),
+            cue(4, 30, "rightShoulder", { length: 1 }),
         ]);
-        // two counts are 31 px: "Right shoulder" doesn't fit
+        // four counts are 63 px: "Right shoulder" doesn't fit, "Shoulder" does
         expect(bar(container, 1).textContent).toBe("Shoulder");
         expect(bar(container, 1).title).toBe("Right shoulder");
-        // "Toss 6" has no shorter form
+        // "Toss 6" fits three counts
         expect(bar(container, 2).textContent).toBe("Toss 6");
         expect(bar(container, 2).title).toBe("");
         // with room, the name, and no tooltip
         expect(bar(container, 3).textContent).toBe("Right shoulder");
         expect(bar(container, 3).title).toBe("");
+        // one count: not even the abbreviation, so no "Sh…", and the tooltip names it
+        expect(bar(container, 4).textContent).toBe("");
+        expect(bar(container, 4).title).toBe("Right shoulder");
+    });
+
+    it("a short catch piece shows no name, and its tooltip says what and why", () => {
+        // caught on 13 in right flat, until Vertical on 15
+        const { container } = renderLane([
+            cue(1, 4, "leftFlat"),
+            toss(2, 12, 1, 1),
+            cue(3, 15, "vertical"),
+        ]);
+        const caught = container.querySelector<HTMLElement>("[data-caught]")!;
+        expect(caught.style.width).toBe(`${2 * PPB - 1}px`);
+        expect(caught.textContent).toBe("");
+        expect(caught.title).toBe(
+            "Right flat · Where they stay after the catch, until their next position",
+        );
+    });
+
+    it("a cone too short for where it is is drawn as not fitting, and says what it needs", () => {
+        const flag = {
+            ...cue(9, 0, "x"),
+            type: "equipment",
+            value: "builtin:equipment.flag",
+        };
+        const cone = {
+            ...cue(2, 12, "x", { length: 4 }),
+            value: "builtin:flag.cone",
+        };
+        const { container } = renderLane([flag, cone]);
+        expect(bar(container, 2).hasAttribute("data-unfit")).toBe(true);
+        expect(bar(container, 2).title).toMatch(
+            /^Too short here: it needs 5 counts/,
+        );
+    });
+
+    it("dragging a cone's end under one whole figure stops there and says why", async () => {
+        const flag = {
+            ...cue(9, 0, "x"),
+            type: "equipment",
+            value: "builtin:equipment.flag",
+        };
+        const cone = {
+            ...cue(2, 12, "x", { length: 7 }),
+            value: "builtin:flag.cone",
+        };
+        const { container } = renderLane([flag, cone]);
+        const dragEnd = async (to: number) => {
+            await act(async () => {
+                fireEvent.pointerDown(endOf(container, 2), {
+                    ...pointer,
+                    clientX: 500,
+                });
+            });
+            await act(async () => {
+                fireEvent.pointerMove(window, { ...pointer, clientX: to });
+                fireEvent.pointerUp(window, { ...pointer, clientX: to });
+            });
+        };
+        toasts.length = 0;
+        // one count shorter is fine, and says nothing
+        await dragEnd(500 - PPB);
+        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 6 }]);
+        expect(toasts).toEqual([]);
+        // down to a count: it stops at the five a cone needs out of carry
+        await dragEnd(500 - 6 * PPB);
+        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 5 }]);
+        expect(toasts).toEqual(["It needs at least 5 counts to play whole"]);
     });
 
     it("a flourish's end can't be dragged under the three counts it needs, and its menu greys shorter lengths", async () => {
@@ -462,7 +549,7 @@ describe("the Position lane (fork #1297)", () => {
     });
 
     it("names a toss stored under its old id with its number", () => {
-        const { container } = renderLane([cue(2, 12, "toss2", { length: 1 })]);
+        const { container } = renderLane([cue(2, 12, "toss2", { length: 3 })]);
         expect(bar(container, 2).textContent).toBe("Toss 2");
     });
 

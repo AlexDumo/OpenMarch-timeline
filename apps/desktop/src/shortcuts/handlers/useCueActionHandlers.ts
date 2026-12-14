@@ -50,7 +50,6 @@ import {
 import { setEquipmentIcons } from "@/field/fieldShow";
 import {
     isMomentaryOnly,
-    minLengthOf,
     positionValueId,
     tossNumberOf,
     tossTurnsField,
@@ -632,7 +631,7 @@ export function useCueActionHandlers() {
         },
     );
     // What the lane's menu reads for a length under the picked cue's least (a flourish's 3)
-    const leastLength = positionCue ? minLengthOf(positionCue.value) : 1;
+    const leastLength = commands.leastLength();
     useEffect(() => {
         setActionParamsNow(
             "cueMakeMomentary",
