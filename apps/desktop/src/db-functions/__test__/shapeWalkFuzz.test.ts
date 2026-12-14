@@ -1528,27 +1528,34 @@ async function expectJoinsAccounted(
         const end = ownMarkAt(now.marks, walk.end);
         designer.set(start, !!end && ownsEndSpots(end, [mark, old]));
     }
-    const said = new Map<number, string>([
+    // What the report says of each member, once per walk it was added where: a member added where
+    // two walks start (chained from one mark) can join one and not the other
+    const said = new Map<number, string[]>();
+    for (const [id, why] of [
         ...did.joined.map((j) => [j.marcherId, "joined"] as const),
         ...did.straight.map((s) => [s.marcherId, s.reason] as const),
-    ]);
+    ])
+        said.set(id, [...(said.get(id) ?? []), why]);
     const anyAdded = new Set([...added.values()].flat());
     for (const [start, ids] of added)
         for (const id of ids) {
-            const why = said.get(id);
+            // Each walk takes one of the member's outcomes: `endMarkSet` where the designer's mark
+            // where it ends owns its end spots; otherwise `joined` where it walks it now, or why not
+            const left = said.get(id) ?? [];
+            const walks = now.walks.get(start)?.walkers.has(id) ?? false;
+            const joined = walks ? left.indexOf("joined") : -1;
+            const at = designer.get(start)
+                ? left.indexOf("endMarkSet")
+                : joined >= 0
+                  ? joined
+                  : left.findIndex(
+                        (why) => why !== "endMarkSet" && why !== "joined",
+                    );
             expect(
-                why,
-                `${what}: ${id} added at ${start}, not reported`,
-            ).toBeDefined();
-            expect(
-                why === "endMarkSet",
-                `${what}: ${id} added at ${start}: ${why}`,
-            ).toBe(designer.get(start));
-            if (why === "joined")
-                expect(
-                    now.walks.get(start)?.walkers.has(id),
-                    `${what}: ${id} joined at ${start} but doesn't walk it`,
-                ).toBe(true);
+                at,
+                `${what}: ${id} added at ${start} (${designer.get(start) ? "the designer's end mark" : "no end mark of the designer's"}${walks ? ", walks it" : ""}): ${left.join(", ") || "not reported"}`,
+            ).toBeGreaterThanOrEqual(0);
+            left.splice(at, 1);
         }
     // Everyone the report names was added where a walk starts
     const marks = [...base.walks.keys(), ...now.walks.keys()].map((start) => ({
@@ -2040,6 +2047,66 @@ const FOUND: readonly {
             },
         ],
     ),
+    {
+        seed: -1168484939,
+        what: "a walk to a count inside the page, cut, then the circle turned at the cut with each member on its own slot: the shape changes inside the walk, so both parts end (`markInside`; `notAsWhole` and `offStart` before)",
+        show: "home",
+        steps: [
+            {
+                kind: "walk",
+                spots: 25,
+                next: false,
+                basic: true,
+                span: "inside",
+                at: 3,
+            },
+            { kind: "deletePage", order: 2 },
+            { kind: "members", more: false, interval: 40 },
+            { kind: "cut", at: 2, next: true },
+            { kind: "cut", at: 2, next: false },
+            { kind: "turn", angle: Math.PI / 6 },
+        ],
+    },
+    {
+        seed: -1602101831,
+        what: "chained walks from one mark, the second a bean, then the start shape dealt again: a member added there joins the first walk and not the bean (`endMarkSet`), each walk accounted for on its own",
+        show: "home",
+        steps: [
+            { kind: "drag", member: 6, dx: 0.004, dy: 2 },
+            {
+                kind: "canvasDrag",
+                member: 9,
+                where: "mark",
+                dx: 0.5,
+                dy: 0,
+                basic: false,
+            },
+            {
+                kind: "canvasDrag",
+                member: 0,
+                where: "next",
+                dx: 0.5,
+                dy: 0,
+                basic: false,
+            },
+            {
+                kind: "walk",
+                spots: 7,
+                next: true,
+                basic: false,
+                span: "page",
+                at: 2,
+            },
+            {
+                kind: "endMark",
+                form: "move",
+                quarters: 1,
+                next: true,
+                basic: true,
+            },
+            { kind: "reshape", interval: 32, move: true },
+        ],
+    },
 ];
 
 describeDbTests("Walks are true (property)", (it) => {

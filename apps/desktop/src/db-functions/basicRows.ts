@@ -2,7 +2,11 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { schema } from "@/global/database/db";
 import type { BasicRow } from "@/timeline/basicSimple";
 import type { DbConnection, DbTransaction } from "./types";
-import { isLapRouteSql, isWalkRouteSql } from "./shapeWalkUpkeep";
+import {
+    isLapRouteSql,
+    isLaterWalkPartRouteSql,
+    isWalkRouteSql,
+} from "./shapeWalkUpkeep";
 import { isRiderRouteSql, isTurnOnlyRouteSql } from "./timelineLanes";
 
 /**
@@ -39,6 +43,13 @@ export async function readBasicRows(
             laps: sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index} AND ${isLapRouteSql(sql`l.route_id`)})`.mapWith(
                 Boolean,
             ),
+            // The row walks a later part of a walk round a shape cut in two: it starts where the
+            // part before leaves it, which the same edit can move, so Basic sets an end spot set
+            // back there, and it stays a walk (P8: Make shape match previous page on a cut bean)
+            walkPart:
+                sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index} AND ${isLaterWalkPartRouteSql(sql`l.route_id`)})`.mapWith(
+                    Boolean,
+                ),
         })
         .from(a)
         .innerJoin(t, eq(a.transition_id, t.id));

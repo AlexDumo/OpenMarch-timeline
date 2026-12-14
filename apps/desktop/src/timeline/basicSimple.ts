@@ -44,6 +44,11 @@ export interface BasicRow {
     laned?: boolean;
     /** Its slot walks whole times round a shape (#1208), so it ends where it starts (P8) */
     laps?: boolean;
+    /**
+     * Its slot walks a later part of a walk round a shape cut in two (#1208): it starts where the
+     * part before leaves it, which the same edit can move (P8)
+     */
+    walkPart?: boolean;
 }
 
 export type SimpleVerdict =
