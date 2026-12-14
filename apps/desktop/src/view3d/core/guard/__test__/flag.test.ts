@@ -585,3 +585,193 @@ describe("the flag pop", () => {
         }
     });
 });
+
+/** The tip's direction through spin `id` over `from`, at count `t` of a cue of `length`. */
+const spinOf = (id: string, from: Hold, length: number) => {
+    const move = guardMoveOf(`builtin:flag.${id}`)!;
+    return {
+        move,
+        at: (t: number) => sampleMove(move, { length, from, to: from }, t),
+    };
+};
+/** The pose a spin that enters starts turning from: its first key, one count in. */
+const HALF = 0.5;
+
+describe("flag double time", () => {
+    const { move, at } = spinOf("doubleTime", RIGHT_SHOULDER, 4);
+    const tip = (t: number) => at(t).hold.instrument.bellAxis;
+
+    it("passes the move checks from every position into every other", () => {
+        for (const from of REFS)
+            for (const to of REFS)
+                checkMove(move, {
+                    from: holdOf("flag", from),
+                    to: holdOf("flag", to),
+                });
+    });
+
+    it("changes to the choke over half a count, then turns a whole turn a count the way the drop spin goes", () => {
+        expect(move).toMatchObject({ kind: "spin", loop: 1, enters: HALF });
+        expect(at(0.25).turnRate).toBe(0);
+        expect(tip(HALF)[1]).toBeGreaterThan(0.999); // upright at the choke
+        for (const t of [0.6, 1, 1.4, 2.2]) {
+            expect(at(t).turnRate).toBeCloseTo(1, 6);
+            expect(tip(t)[2]).toBeCloseTo(0, 9);
+        }
+        // a quarter count on the tip is to the performer's left, half a count on it is down
+        expect(tip(HALF + 0.25)[0]).toBeGreaterThan(0.99);
+        expect(tip(HALF + 0.5)[1]).toBeLessThan(-0.99);
+        expect(tip(HALF + 1)[1]).toBeGreaterThan(0.99);
+    });
+
+    it("always has a hand on the pole, and passes it hand to hand each half turn", () => {
+        for (let t = HALF; t <= 3; t += 1 / 60) {
+            const { on } = at(t);
+            expect(on.right || on.left).toBe(true);
+        }
+        expect(at(HALF + 0.2).on).toEqual({ right: true, left: false });
+        expect(at(HALF + 0.5).on).toEqual({ right: true, left: true });
+        expect(at(HALF + 0.7).on).toEqual({ right: false, left: true });
+    });
+
+    it("keeps both ends of the pole off the ground", () => {
+        for (let t = 0; t <= 4; t += 1 / 60) {
+            expect(along(at(t).hold, TIP)[1]).toBeGreaterThan(0.03);
+            expect(along(at(t).hold, BOTTOM_CAP)[1]).toBeGreaterThan(0.03);
+        }
+    });
+});
+
+describe("the flag cone", () => {
+    const FRONT = position("frontAngle");
+    const { move, at } = spinOf("cone", FRONT, 4);
+    const tip = (t: number) => at(t).hold.instrument.bellAxis;
+
+    it("passes the move checks from every position into every other, a whole cone included", () => {
+        for (const from of REFS)
+            for (const to of REFS)
+                checkMove(move, {
+                    from: holdOf("flag", from),
+                    to: holdOf("flag", to),
+                    lengths: [2, 4, 5, 9],
+                });
+    });
+
+    it("out of front angle goes once round in four counts: front, the performer's left, back, right", () => {
+        expect(at(0).hold).toEqual(FRONT);
+        expect(tip(1)[0]).toBeGreaterThan(0.4); // left
+        expect(tip(2)[2]).toBeLessThan(-0.1); // back
+        expect(tip(3)[0]).toBeLessThan(-0.4); // right
+        expect(at(4).hold).toEqual(FRONT);
+        expect(at(2).turnRate).toBeGreaterThan(0);
+    });
+
+    it("keeps the lower hand still, the point of the cone, and both hands on the pole", () => {
+        const apex = at(0.01).hold.left.wrist;
+        for (let t = 0.05; t < 4; t += 1 / 30) {
+            const s = at(t);
+            expect(s.on).toEqual({ right: true, left: true });
+            expect(dist(s.hold.left.wrist, apex)).toBeLessThan(0.12);
+        }
+    });
+
+    it("leans forward: 45 degrees at the front, 10 at the back, over the head", () => {
+        expect(lean(at(0.001).hold)).toBeCloseTo(45, 0);
+        expect(lean(at(2).hold)).toBeCloseTo(10, 0);
+    });
+});
+
+describe("the flag carve", () => {
+    const { move, at } = spinOf("carve", RIGHT_SHOULDER, 5);
+    const tip = (t: number) => at(t).hold.instrument.bellAxis;
+
+    it("passes the move checks from every position into every other, a whole carve included", () => {
+        for (const from of REFS)
+            for (const to of REFS)
+                checkMove(move, {
+                    from: holdOf("flag", from),
+                    to: holdOf("flag", to),
+                    lengths: [2, 5, 9],
+                });
+    });
+
+    it("swoops down to the performer's left on its first count and to their right on its third, upright between", () => {
+        expect(move).toMatchObject({ kind: "spin", loop: 4, enters: HALF });
+        expect(tip(HALF)[1]).toBeGreaterThan(0.999);
+        expect(tip(HALF + 1)[0]).toBeGreaterThan(0.6);
+        expect(tip(HALF + 1)[1]).toBeLessThan(-0.5); // below level
+        expect(tip(HALF + 1)[2]).toBeGreaterThan(0.3); // and out in front
+        expect(tip(HALF + 2)[1]).toBeGreaterThan(0.999);
+        expect(tip(HALF + 3)[0]).toBeLessThan(-0.6);
+        expect(tip(HALF + 3)[1]).toBeLessThan(-0.5);
+        expect(tip(HALF + 4)[1]).toBeGreaterThan(0.999);
+    });
+
+    it("keeps both hands on the pole at the tab and the silk off the ground", () => {
+        for (let t = HALF; t <= HALF + 4; t += 1 / 30) {
+            const s = at(t);
+            expect(s.on).toEqual({ right: true, left: true });
+            expect(along(s.hold, TIP)[1]).toBeGreaterThan(0.3);
+        }
+    });
+});
+
+describe("the flag 45 toss", () => {
+    const TOSS_45 = guardMoveOf("builtin:flag.toss45")!;
+
+    it("passes the move checks out of every position, for every number at its natural length at 90, 120 and 180 bpm and a count either side", () => {
+        for (const ref of REFS) {
+            const from = holdOf("flag", ref);
+            for (const turns of [1, 2, 3, 4])
+                for (const bpm of [90, 120, 180]) {
+                    const natural = naturalCounts(
+                        TOSS_45,
+                        { from, to: FLAT_RIGHT, turns },
+                        60 / bpm,
+                    );
+                    checkMove(TOSS_45, {
+                        from,
+                        to: FLAT_RIGHT,
+                        turns: [turns],
+                        lengths: [
+                            Math.max(1, natural - 1),
+                            natural,
+                            natural + 1,
+                        ],
+                        preps: [undefined, 0.75, 0],
+                    });
+                }
+        }
+    });
+
+    it("turns in the 45 plane by its number, to the toss's heights, and is caught in flat right", () => {
+        expect(TOSS_45.air).toMatchObject({ turns: "setting", plane: "45" });
+        expect(TOSS_45.ends).toBe("flag.flatRight");
+        [8, 12, 16, 20].forEach((feet, i) => {
+            const c: MoveContext = {
+                length: 1,
+                turns: i + 1,
+                from: UP,
+                to: FLAT_RIGHT,
+            };
+            c.length = naturalCounts(TOSS_45, c, 0.5);
+            expect(peakOf(TOSS_45, c) / FOOT).toBeCloseTo(feet, 1);
+            expect(sampleMove(TOSS_45, c, c.length).hold).toEqual(FLAT_RIGHT);
+        });
+    });
+
+    it("leaves the hands with the tip going up and back on the performer's right, the cap end away from the body", () => {
+        const c: MoveContext = {
+            length: 2,
+            turns: 1,
+            from: UP,
+            to: FLAT_RIGHT,
+        };
+        const [release, after] = [0, 0.2].map(
+            (t) => sampleMove(TOSS_45, c, t).hold.instrument.bellAxis,
+        );
+        expect(release[0]).toBeLessThan(-0.9);
+        expect(after[1]).toBeGreaterThan(release[1]);
+        expect(after[2]).toBeLessThan(release[2]);
+    });
+});

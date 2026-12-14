@@ -28,11 +28,27 @@ const IDS = [
     "builtin:flag.dropSpin",
     "builtin:flag.pop",
     "builtin:flag.toss",
+    "builtin:flag.doubleTime",
+    "builtin:flag.cone",
+    "builtin:flag.carve",
+    "builtin:flag.toss45",
 ];
 
 describe("the flag's cue values", () => {
     it("keep the same ids in the same order", () => {
         expect(values.map((v) => v.id)).toEqual(IDS);
+    });
+});
+
+describe("the flag's spins", () => {
+    it("are momentary: double time two counts, a cone and a carve the four counts one takes", () => {
+        const length = (id: string) => [
+            cueLibraryValue(`builtin:flag.${id}`)?.natural,
+            cueLibraryValue(`builtin:flag.${id}`)?.defaultLength,
+        ];
+        expect(length("doubleTime")).toEqual(["momentary", 2]);
+        expect(length("cone")).toEqual(["momentary", 4]);
+        expect(length("carve")).toEqual(["momentary", 4]);
     });
 });
 
@@ -75,5 +91,8 @@ describe("the flag's renamed values", () => {
             },
         ]);
         expect(cueLibraryValue("builtin:flag.pop")?.settings).toBeUndefined();
+        expect(cueLibraryValue("builtin:flag.toss45")?.settings).toEqual(
+            toss?.settings,
+        );
     });
 });
