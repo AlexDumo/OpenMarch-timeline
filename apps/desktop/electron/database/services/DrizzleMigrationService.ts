@@ -4,7 +4,10 @@ import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { movePropTurnsToFacing } from "../propTurnsToFacing";
 import { moveHiddenAppearancesToVisible } from "../hiddenAppearancesToVisible";
 import { convertStoredShapesToSpots } from "../storedShapesToSpots";
-import { dropMovesBeforeShowStart } from "../movesBeforeShowStart";
+import {
+    dropMovesBeforeShowStart,
+    recipesOnMovesBeforeShowStart,
+} from "../movesBeforeShowStart";
 import * as schema from "../migrations/schema";
 import path from "path";
 import fs from "fs";
@@ -432,6 +435,13 @@ export class DrizzleMigrationService {
                 console.log("Repaired a file saved by a fork build:", report);
             }
 
+            // The recipes saved on a move before the show starts, read while the file still
+            // says whose they are: 0032 below drops that, and the cleanup after it deletes them
+            const recipesBeforeShowStart =
+                userVersion === PAGE_MODEL_USER_VERSION
+                    ? null
+                    : recipesOnMovesBeforeShowStart(this.rawDb);
+
             console.log("Applying pending Drizzle migrations...");
 
             // A page-model file stops before the timeline-only migrations: they drop the tables
@@ -500,7 +510,7 @@ export class DrizzleMigrationService {
                 moveHiddenAppearancesToVisible(this.rawDb);
                 // A move ending before the show starts has no counts, yet played instead of the
                 // starting spots Home shows (fork #1764), so the open removes it
-                dropMovesBeforeShowStart(this.rawDb);
+                dropMovesBeforeShowStart(this.rawDb, recipesBeforeShowStart);
             }
             inOneTransaction(this.rawDb, () => createAllTriggers(this.rawDb));
             this.rawDb.prepare("PRAGMA foreign_keys = ON").run();
