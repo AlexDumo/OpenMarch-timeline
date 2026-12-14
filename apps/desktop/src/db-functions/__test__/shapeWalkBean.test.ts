@@ -1729,6 +1729,86 @@ describeDbTests("The walk's own mark inside it", (it) => {
             for (let i = 0; i < 3; i++) await performRedo(db);
             expect(await tables(db)).toEqual(after);
         });
+
+    // The final pair review of #1786 + #1798, finding 1: the mark inside listed only the members it
+    // listed already, so the shape after the walk left the joiner out, and walking the next page
+    // left it behind. Sliding 4, the 13 stand on spots halfway; sliding 6 (7 of 13 once it joins),
+    // they stand between two
+    for (const slide of [4, 6])
+        it(`a member added where an uncut walk sliding ${slide} starts, after one was dragged off its spot halfway: it joins, the walk's own mark halfway lists it, one to a spot, and it walks the next page with the others`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, slide);
+            const { b, c } = await moves(db);
+            const at = b.start_beat + (b.end_beat - b.start_beat) / 2;
+            const [x, y] = (await resolverOf(db)).positionAt(members[6]!, at);
+            await dragAsCanvas(
+                db,
+                { kind: "range", start: b.start_beat, end: at },
+                at,
+                [{ marcherId: members[6]!, x: x + 3, y: y - 40 }],
+            );
+            const walkers = members.filter((m) => m !== members[6]);
+            const ownMark = (await readShapeMarks(db, [shapeKey])).find((m) =>
+                sameBeat(m.beat, at),
+            )!;
+            expect(ownMark.members).toHaveLength(N - 1);
+            const joiner = (await resolverOf(db)).marcherIds()[N]!;
+            const before = await tables(db);
+
+            const did = await reported(() =>
+                editCircle(db, shapeKey, [...members, joiner], circle),
+            );
+            expect(did.joined.map((j) => j.marcherId)).toEqual([joiner]);
+            expect(did.ended).toEqual([]);
+            expect(await walkGeometries(db)).toHaveLength(N);
+            expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+            const marks = await readShapeMarks(db, [shapeKey]);
+            const start = marks.find((m) => m.beat < at - 1e-9)!;
+            const there = marks.find((m) => sameBeat(m.beat, at))!;
+            // Still the walk's own, listing the 11 and the joiner, one to a spot; each on the spot
+            // it stands on there, when it stands on one
+            expect(ownsEndSpots(there, [start])).toBe(false);
+            expect(there.members.map((m) => m.marcherId).sort()).toEqual(
+                [...walkers, joiner].sort(),
+            );
+            const slots = there.members.map((m) => m.slot);
+            expect(new Set(slots).size).toBe(slots.length);
+            const spotsThere = circleSpots(circle, N + 1);
+            const r = await resolverOf(db);
+            for (const m of there.members) {
+                const stands = r.positionAt(m.marcherId, at);
+                const onOne = spotsThere.findIndex((p) =>
+                    near(stands, p, 0.01),
+                );
+                if (onOne >= 0)
+                    expect([m.marcherId, m.slot]).toEqual([m.marcherId, onOne]);
+            }
+            // The shape after the walk lists it
+            const inForce = [...marks]
+                .reverse()
+                .find((m) => m.beat <= b.end_beat + 1e-9)!;
+            expect(inForce.members.map((m) => m.marcherId)).toContain(joiner);
+            const joined = await tables(db);
+            await performUndo(db);
+            expect(await tables(db)).toEqual(before);
+            await performRedo(db);
+            expect(await tables(db)).toEqual(joined);
+
+            // Walking the next page takes all 12, the joiner too
+            const next = await walkShapeRound({
+                db,
+                target: { kind: "range", start: c.start_beat, end: c.end_beat },
+                shapeKey,
+                spots: 2,
+            });
+            expect(next.walking.map((w) => w.marcherId).sort()).toEqual(
+                [...walkers, joiner].sort(),
+            );
+            expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+        });
 });
 
 describeDbTests("Make shape match previous page on a bean cut in two", (it) => {
