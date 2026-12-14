@@ -77,26 +77,49 @@ other, and it curves toward the back, 0.085 m off straight at the point.
   on the hilt on the count, pushes it down and lets go. The right hand stays
   under the blade and the blade rolls over it: the palm goes horizontal,
   vertical, horizontal.
+- **Left spin** (first take, rebuilt 2026-12-14 after an app run): the
+  other way round, clockwise as the performer sees it, in the left hand,
+  and also out of right flat's grips. The sabre turns about the hilt in the
+  left hand, which stays on top of it, palm down. The right hand, under the
+  blade on the count, lets the blade drop away, goes to the side, and is
+  back under where right flat has the blade for it to come down into on the
+  next count. Turning about the hilt, the point sweeps a circle nearly 6 ft
+  across; whether a sabre left spin turns there or nearer the guard on the
+  blade is the owner's to say.
+  - It first started from left flat's grips, as the rifle's left spin does.
+    Placed as a 2-count cue out of right flat, the default, it spent half a
+    count turning the hands over with the blade still, turned once, and
+    spent half a count turning them back: the blade moved for half the cue
+    and it did not read as a spin. It now moves for the whole cue and turns
+    twice. The left palm is also where the arm leaves it, not half a turn
+    round as under the hilt.
 - **The free arm is by the performer's side** (owner, 2026-12-12, of the
   flag's and the rifle's drop spins: "the free arm should be by their
-  side"; applying it to the sabre is a reading, 2026-12-14). As the left
+  side"; applying it to the sabre is a reading, 2026-12-14). As the other
   hand lets go its arm drops straight down outside the leg. It is down by
   five sixteenths of the turn and stays until nine sixteenths, then comes
-  back up beside the hilt's circle and onto the hilt for the last sixteenth.
-  The first build had both hands working at the blade's middle, the free
-  one waiting just behind it; that did not follow the rule and is gone.
-- **Left spin** (first take, 2026-12-14): the drop spin's mirror, as the
-  rifle's is, out of left flat's grips: the sabre turns in the left hand, at
-  the hilt, clockwise as the performer sees it; the right hand, on top of
-  the blade on the count, pushes it down and drops to the side. The left
-  palm stays flat under the hilt. Turning about the hilt, the point sweeps a
-  circle nearly 6 ft across; whether a sabre left spin turns there or nearer
-  the guard on the blade is the owner's to say.
-- **Out of another position** a spin takes half a count to change into its
-  own flat's grips before it turns, and half a count to change out, as the
-  rifle's spins do. So a spin cued over vertical for 2 counts turns once.
-  The spin no longer pulses: the pulse was there only to keep a quarter-count
-  blend into vertical inside the checks.
+  back: the left up beside the hilt's circle and onto the hilt for the last
+  sixteenth, the right to under the blade.
+- **A spin turns from its first click out of any position** (2026-12-14).
+  It comes out of the position underneath over its first quarter count as
+  it turns, and settles into the position after over its last. The sabre's
+  two flats share one line, so out of either the blade is on its way at
+  once; out of vertical it swings down as it starts. For a short while on
+  2026-12-14 the spins changed into their grips over half a count first, as
+  the rifle's do; that is what left the blade still for half a short cue.
+  Sampled at the library's 2 counts: out of right flat both spins turn
+  twice and the point is moving for the whole cue; out of left flat and
+  vertical they turn at least once and it is moving for over four fifths
+  of the cue (a test holds this).
+- **The Position lane's natural length agrees.** It asks the sampler for
+  the counts one whole loop needs out of the position underneath; for
+  these spins that is the loop's one count from anywhere, so the lane
+  offers the library's 2 counts, which is two turns.
+- **A spin pulses** (2026-12-14): it is a fifth slower as it passes each
+  count and a fifth faster half a count on. Whole turns still land on the
+  counts. The reason is a limit, not a source: a steady spin coming out of
+  vertical as it turns moves the blade 18 degrees in a sample, and the move
+  checks allow 17.
 - **Flourish** (first take, 2026-12-14; rebuilt the same day after a
   review): a figure eight in one hand, two counts a loop pair. The reference
   pack names a sabre flourish and describes none; the figure eight is the
@@ -223,6 +246,10 @@ the cue's setting holds the range.
   it drew dark green and was hard to find from a wide camera. Satin steel
   takes the light and reads pale. The hilt, guard and pommel are still
   chrome.
+- **The blade vanishes for a frame or two when it points at the camera**
+  (app run, 2026-12-14), most in the flourish, whose blade points forward
+  on every count. End on it is 1 in. across and less than a pixel from a
+  wide camera. It is the same gap as the next one.
 - **It is still a thin line from far away.** The blade is 1 in. wide, a
   third of a rifle's stock. Nothing in the renderer keeps a thin piece from
   shrinking under a pixel; a floor on a piece's on-screen width would be a

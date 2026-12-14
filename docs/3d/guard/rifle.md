@@ -181,6 +181,53 @@ the other hand holding. In a quarter count the hand turns 47 to 54 degrees
 a sample (the limit is 40), and the pushing hand is off the rifle then, so
 nobody would be holding it.
 
+### The rifle waits when a spin is cued over the other flat (open, 2026-12-14)
+
+Seen in the app: at the library's two counts, a left spin or left double
+time over right flat (the default) has the rifle still for half the cue.
+Measured, the share of the cue the rifle is moving and its turns, out of
+each position and back to it:
+
+| Spin, 2 counts   | right flat | left flat | vertical  | right shoulder |
+| ---------------- | ---------- | --------- | --------- | -------------- |
+| drop spin        | 100%, 2    | 50%, 1    | 100%, 1.7 | 100%, 1.7      |
+| double time      | 100%, 4    | 50%, 2    | 100%, 2.7 | 100%, 2.7      |
+| left spin        | 50%, 1     | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
+| left double time | 50%, 2     | 100%, 4   | 100%, 2.7 | 100%, 2.7      |
+
+At three counts the 50% is 67%, at four 75%. The two flats share one
+line, so the half count of hands trading shows as a still rifle.
+
+Not fixed, and why none of the three ways out passes without loosening a
+limit:
+
+- **Turning during the change.** Both hands have to trade faces, one at a
+  time, the other holding. While a hand goes round a turning rifle it is
+  carried in the rifle's frame and swings out of reach; and the hand that
+  will spin can only take over where its grip point stands still, which
+  is when the rifle is level again, a whole turn later.
+- **A shorter change.** The trade passes the arms' limit of 40 degrees a
+  sample down to 0.4 of a count (31 and 37 degrees, the two ways); at a
+  third of a count it is 38 and 42. A spin turns whole turns only, so at
+  two counts 0.4 either side still leaves one turn and a still rifle for
+  the other count.
+- **The left spins out of right flat's grips**, as the sabre's now are.
+  In right flat the rifle's left hand is on top of the tip's edge, so a
+  spin in the left hand from there turns the rifle about its muzzle, the
+  butt sweeping from 9 inches off the ground to over 6 ft: not a left
+  spin. Turned in the right hand at the neck instead it is a drop spin
+  backward, not a left spin, and the left hand on top of the tip is in
+  the way of a tip that comes up. And either way the wait only moves to
+  left flat: whichever flat a spin's grips are, the other flat needs the
+  trade.
+
+What would fix it is in shared code or is the owner's call: a way in
+through a turn in the other hand (the first turn in the hand that already
+has the rifle while the other goes round, the spin's own hand taking over
+as the rifle comes level), which the move format can't say today; or the
+rule that a left spin is cued from left flat, with the lane offering left
+flat before it. `enters` is unchanged at half a count.
+
 ## Not built
 
 - **The hand that trades faces for the toss still turns over beside the wood**
