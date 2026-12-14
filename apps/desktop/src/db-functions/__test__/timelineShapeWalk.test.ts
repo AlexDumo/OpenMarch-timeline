@@ -441,6 +441,52 @@ describeDbTests("Walk round a shape: the data", (it) => {
         expect(await walksAreTrue(db, { playback: true })).toEqual([]);
     });
 
+    it("in Basic, walking again to a later count inside the page replaces the walk to an earlier one, and the page's end stays", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        await walkShapeRound({
+            db,
+            target: { kind: "point", beat: page.start + 2, box: page },
+            shapeKey,
+            spots: 3,
+        });
+        let r = await resolverOf(db);
+        const pageEnd = members.map((m) => r.positionAt(m, page.end));
+
+        const again = await walkShapeRound({
+            db,
+            target: { kind: "point", beat: page.start + 4, box: page },
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.straight).toEqual([]);
+        expect(again.walking).toHaveLength(N);
+        expect(await links(db)).toHaveLength(N);
+        r = await resolverOf(db);
+        expectRoundTheCircle(
+            r,
+            members,
+            { start: page.start, end: page.start + 4 },
+            5,
+        );
+        members.forEach((m, i) =>
+            expect(
+                near(r.positionAt(m, page.end), {
+                    x: pageEnd[i]![0],
+                    y: pageEnd[i]![1],
+                }),
+            ).toBe(true),
+        );
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+    });
+
     it("in Basic, a drag inside a hold that grows out of a walk takes the dragged walker out of it", async ({
         db,
         marchersAndPages: _,

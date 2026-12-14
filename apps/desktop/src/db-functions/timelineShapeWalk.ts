@@ -41,6 +41,7 @@ import {
 } from "./timelineMoves";
 import { refuse } from "./timelineErrors";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
+import { removeMarchersFromMoveForRangeInTransaction } from "./timelineMoveCuts";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import { text } from "@/timeline/timelineText";
 
@@ -310,10 +311,13 @@ export async function walkShapeRound({
 /**
  * Clears what a walk over `[start, end]` replaces for `marcherIds` (`walkShapeRound`): each of
  * their rows lying inside the window but not over all of it goes, with any walk on it (an earlier
- * walk's parts, a move cut in two, a count set inside the page), and so does each of their holds
- * starting inside it, a hold running past the window's end keeping its part after. The window's
- * move is then theirs to write whole. A row over exactly the window stays: the edit sets it in
- * place. What they do before and after the window is left alone, so they start from the same spot.
+ * walk's parts, a move cut in two, a count set inside the page); a row starting inside it and
+ * running past its end loses its part inside, cut at the window's end with the holds' remove
+ * (`removeMarchersFromMoveForRangeInTransaction`), so the part after keeps its end spot; and each
+ * of their holds starting inside it goes, one running past the window's end keeping its part
+ * after. The window's move is then theirs to write whole. A row over exactly the window stays: the
+ * edit sets it in place. What they do before and after the window is left alone, so they start
+ * from the same spot.
  */
 export async function clearWalkWindowInTransaction(
     tx: DbTransaction,
@@ -355,6 +359,7 @@ export async function clearWalkWindowInTransaction(
             dropLeavers: [...new Set(inside.map((row) => row.marcher_id))],
         });
     }
+    await cutRowsAtWindowEnd(tx, { start, end, ids });
     if (!(await hasHeldMarksTable(tx))) return;
     const H = schema.timeline_held_marks;
     for (const mark of await readHeldMarks(tx, ids)) {
@@ -366,5 +371,55 @@ export async function clearWalkWindowInTransaction(
                 .update(H)
                 .set({ start_beat: end })
                 .where(eq(H.id, mark.id));
+    }
+}
+
+/**
+ * `ids`' rows that start inside `[start, end]` and run past its end leave their moves over the
+ * part inside, one move at a time (a cut renames the parts), each cut at `end`
+ */
+async function cutRowsAtWindowEnd(
+    tx: DbTransaction,
+    { start, end, ids }: { start: number; end: number; ids: readonly number[] },
+): Promise<void> {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const tried = new Set<string>();
+    for (let i = 0; i <= 4 * ids.length; i++) {
+        const across = (
+            await tx
+                .select({
+                    marcherId: A.marcher_id,
+                    start: A.start_beat,
+                    timelineId: T.timeline_id,
+                })
+                .from(A)
+                .innerJoin(T, eq(T.id, A.transition_id))
+                .where(
+                    and(
+                        inArray(A.marcher_id, [...ids]),
+                        sql`${A.start_beat} > ${start + 1e-9}`,
+                        sql`${A.start_beat} < ${end - 1e-9}`,
+                        sql`${A.end_beat} > ${end + 1e-9}`,
+                    ),
+                )
+                .orderBy(A.start_beat, A.id)
+                .all()
+        ).filter((r) => !tried.has(`${r.timelineId}:${r.marcherId}`));
+        const first = across[0];
+        if (!first) return;
+        const these = across.filter(
+            (r) =>
+                r.timelineId === first.timelineId &&
+                sameBeat(r.start, first.start),
+        );
+        // One that has to stay in its move (a follow-the-leader member) stays: not asked again
+        for (const r of these) tried.add(`${r.timelineId}:${r.marcherId}`);
+        await removeMarchersFromMoveForRangeInTransaction({
+            tx,
+            timelineId: first.timelineId,
+            marcherIds: these.map((r) => r.marcherId),
+            range: { start: first.start, end },
+        });
     }
 }

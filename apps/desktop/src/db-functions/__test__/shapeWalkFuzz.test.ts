@@ -97,6 +97,8 @@ type Step =
           basic: boolean;
           /** Over the move, over its whole page (a cut move too), or to a count inside the page */
           span: "move" | "page" | "inside";
+          /** The count inside the page, from its start, for `inside` */
+          at: number;
       }
     | { kind: "undo" }
     | { kind: "redo" };
@@ -215,6 +217,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
                 "page" as const,
                 "inside" as const,
             ),
+            at: fc.constantFrom(2, 3, 5),
         }),
     },
     { weight: 2, arbitrary: fc.constant({ kind: "undo" as const }) },
@@ -556,7 +559,7 @@ async function run(
                               end_beat:
                                   s.span === "page"
                                       ? page.end
-                                      : Math.min(page.start + 3, page.end),
+                                      : Math.min(page.start + s.at, page.end),
                           };
                 const target: TimelineEditTarget = !s.basic
                     ? range(window)
