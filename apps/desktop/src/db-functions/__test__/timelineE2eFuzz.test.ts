@@ -890,6 +890,7 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
                 (await readTimelineTables(tx)).snapshot,
             );
             const own = R() < 0.3;
+            const logged = await undoRows(tx);
             await basic(() =>
                 setPositionsAtBeatInTransaction({
                     tx,
@@ -902,7 +903,8 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
                     keepUnchanged: true,
                 }),
             );
-            return true;
+            // A spot set where it already is writes nothing
+            return (await undoRows(tx)) !== logged;
         }),
         op("Basic remove point in a turn", async (tx) => {
             const box = await pickPageInTurn(tx, pick);
@@ -1206,6 +1208,14 @@ const pickPageInTurn = async (tx: DbTransaction, pick: Rand["pick"]) => {
     return members.length ? { start, end, members } : undefined;
 };
 
+/** How many rows the undo log holds: more after a call that wrote something */
+const undoRows = async (tx: DbTransaction) => {
+    const row = (await tx.get(
+        sql.raw("SELECT count(*) AS n FROM history_undo"),
+    )) as { n: number } | number[];
+    return Number(Array.isArray(row) ? row[0] : row.n);
+};
+
 /** Basic's refusal of a marcher it can't edit (not simple) as a timeline rejection */
 const basic = async <T>(write: () => Promise<T>): Promise<T> => {
     try {
@@ -1373,7 +1383,7 @@ async function runSeed(
         // Mostly marchers of its own, so Basic can edit them there; sometimes one with rows below
         const existing = await idsOf(tx, schema.marchers);
         for (let m = ri(2, 3); m > 0; m--) await addMarcher(tx, pt());
-        const marchers = [
+        const candidates = [
             ...existing.slice(0, ri(0, 1)),
             ...(await idsOf(tx, schema.marchers)).filter(
                 (id) => !existing.includes(id),
@@ -1381,6 +1391,18 @@ async function runSeed(
         ];
         const from = ri(2, 14);
         const to = ri(from + 6, SHOW_END - 6);
+        // Not one with a row of its own on the move's layer there (E-A3)
+        const rows = await assignmentsOf(tx);
+        const marchers = candidates.filter(
+            (id) =>
+                !rows.some(
+                    (r) =>
+                        r.marcher_id === id &&
+                        r.layer === 3 &&
+                        r.start_beat < to &&
+                        r.end_beat > from,
+                ),
+        );
         // A count per beat and a page at each mark, so [from, to) is a page's box for Basic
         for (let position = 1; position <= SHOW_END + 8; position++)
             await tx
