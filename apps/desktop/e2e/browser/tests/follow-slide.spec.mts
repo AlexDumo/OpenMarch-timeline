@@ -31,10 +31,11 @@ const HOME: SeedPosition[] = Array.from({ length: N }, (_, i) => [
 ]);
 const ALL = HOME.map(([id]) => id);
 
-test.use({
-    seedSql: seedShowSql({
+/** The show, its pages starting at `pageStarts` */
+const seed = (pageStarts: number[]) =>
+    seedShowSql({
         beats: 48,
-        pageStarts: [16, 32],
+        pageStarts,
         measureStarts: Array.from({ length: 12 }, (_, i) => 1 + i * 4),
         marchers: HOME.map(([id]) => ({
             id,
@@ -44,7 +45,11 @@ test.use({
         })),
         // Page 2 has no positions of its own: everyone holds, in the circle
         positions: [HOME, HOME, []],
-    }),
+    });
+
+test.use({
+    // A count-in before Page 1
+    seedSql: seed([16, 32]),
     allowedPageErrors: [/Audio worklet error/],
 });
 
@@ -212,97 +217,115 @@ async function openSlide(show: Show) {
     await expect(page.getByTestId("slide-spots")).toBeVisible();
 }
 
-test("change: Follow on a placed circle slides everyone round it, laps past a full loop, the number typed, Remove trail takes the walk away", async ({
-    show,
-}) => {
-    test.setTimeout(120_000);
-    const { page } = show;
-    await expectCanvasMatchesShow(show);
-    await placeCircle(show);
-    await selectPage(show, "Page 2");
+// Basic writes the slide at the page's end, through the page's box; Expert over the page's move
+for (const editorMode of ["expert", "basic"] as const)
+    test.describe(`in ${editorMode === "basic" ? "Basic" : "Expert"} mode`, () => {
+        test.use({
+            appSettings: { optOutAnalytics: true, editorMode },
+            // Basic with Page 1 on the count after Page 0: with a count-in before it, Basic's box
+            // for Page 1 starts at Page 0's count and every edit there is refused (not the slide's)
+            ...(editorMode === "basic" ? { seedSql: seed([1, 17]) } : {}),
+        });
 
-    // Three spots round, one marcher dragged: everyone goes, one undo step
-    await openSlide(show);
-    await expect(page.getByTestId("slide-spots-number")).toHaveText("0");
-    const steps = await undoSteps(show);
-    const { center, grab } = await drawnCircle(page);
-    // Down the screen from the leftmost marcher: anticlockwise on screen
-    await dragRound(page, center, grab, 3, -1, () =>
-        expect(page.getByTestId("slide-spots-number")).toHaveText(/^-?3$/),
-    );
-    await expect(page.getByTestId("path-pen-banner")).toBeHidden();
-    await expect.poll(() => walkLinks(show)).toHaveLength(N);
-    const [three] = await walkLinks(show);
-    expect(Math.abs(three!)).toBe(3);
-    await expectSlid(show, 3, -1);
-    expect(await undoSteps(show)).toBe(steps + 1);
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => walkLinks(show)).toEqual([]);
-    await page.keyboard.press("ControlOrMeta+Shift+z");
-    await expect.poll(() => walkLinks(show)).toHaveLength(N);
-    await waitForIdle(page);
+        test("change: Follow on a placed circle slides everyone round it, laps past a full loop, the number typed, Remove trail takes the walk away", async ({
+            show,
+        }) => {
+            test.setTimeout(120_000);
+            const { page } = show;
+            await expectCanvasMatchesShow(show);
+            await placeCircle(show);
+            await selectPage(show, "Page 2");
 
-    // Reopened at its spots; dragged on round past a full loop: a lap, 17 spots
-    await openSlide(show);
-    await expect(page.getByTestId("slide-spots-number")).toHaveText(`${three}`);
-    const again = await drawnCircle(page);
-    await dragRound(page, again.center, again.grab, 14, -1);
-    await expect
-        .poll(() => walkLinks(show))
-        .toEqual(Array(N).fill(Math.sign(three!) * 17));
-    await expectSlid(show, 17, -1);
-    await waitForIdle(page);
+            // Three spots round, one marcher dragged: everyone goes, one undo step
+            await openSlide(show);
+            await expect(page.getByTestId("slide-spots-number")).toHaveText(
+                "0",
+            );
+            const steps = await undoSteps(show);
+            const { center, grab } = await drawnCircle(page);
+            // Down the screen from the leftmost marcher: anticlockwise on screen
+            await dragRound(page, center, grab, 3, -1, () =>
+                // Written with a minus sign (−) the other way round
+                expect(page.getByTestId("slide-spots-number")).toHaveText(
+                    /^−?3$/,
+                ),
+            );
+            await expect(page.getByTestId("path-pen-banner")).toBeHidden();
+            await expect.poll(() => walkLinks(show)).toHaveLength(N);
+            const [three] = await walkLinks(show);
+            expect(Math.abs(three!)).toBe(3);
+            await expectSlid(show, 3, -1);
+            expect(await undoSteps(show)).toBe(steps + 1);
+            await page.keyboard.press("ControlOrMeta+z");
+            await expect.poll(() => walkLinks(show)).toEqual([]);
+            await page.keyboard.press("ControlOrMeta+Shift+z");
+            await expect.poll(() => walkLinks(show)).toHaveLength(N);
+            await waitForIdle(page);
 
-    // Typed: 2 the other way round the shape's order
-    await openSlide(show);
-    await page.getByTestId("slide-spots-number").click();
-    const input = page.getByTestId("slide-spots-number-input");
-    await input.fill(`${-Math.sign(three!) * 2}`);
-    await input.press("Enter");
-    await expect
-        .poll(() => walkLinks(show))
-        .toEqual(Array(N).fill(-Math.sign(three!) * 2));
-    await expectSlid(show, 2, 1);
-    await waitForIdle(page);
+            // Reopened at its spots; dragged on round past a full loop: a lap, 17 spots
+            await openSlide(show);
+            await expect(page.getByTestId("slide-spots-number")).toHaveText(
+                three! < 0 ? `−${-three!}` : `${three}`,
+            );
+            const again = await drawnCircle(page);
+            await dragRound(page, again.center, again.grab, 14, -1);
+            await expect
+                .poll(() => walkLinks(show))
+                .toEqual(Array(N).fill(Math.sign(three!) * 17));
+            await expectSlid(show, 17, -1);
+            await waitForIdle(page);
 
-    // The walk's own paths: Reverse leader greyed out with its reason, Remove trail
-    await page.keyboard.press("ControlOrMeta+a");
-    const bar = page.getByTestId("path-own-paths");
-    await expect(bar).toBeVisible();
-    await expect(bar.getByTestId("path-reverse")).toBeDisabled();
-    await expect(bar.getByTestId("path-reverse")).toHaveAccessibleName(
-        /has no leader/,
-    );
-    const ends = byId(await savedPositions(show, 2));
-    await bar.getByTestId("path-remove").click();
-    await expect.poll(() => walkLinks(show)).toEqual([]);
-    expect(byId(await savedPositions(show, 2))).toEqual(ends);
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => walkLinks(show)).toHaveLength(N);
-    await waitForIdle(page);
+            // Typed: 2 the other way round the shape's order
+            await openSlide(show);
+            await page.getByTestId("slide-spots-number").click();
+            const input = page.getByTestId("slide-spots-number-input");
+            await input.fill(`${-Math.sign(three!) * 2}`);
+            await input.press("Enter");
+            await expect
+                .poll(() => walkLinks(show))
+                .toEqual(Array(N).fill(-Math.sign(three!) * 2));
+            await expectSlid(show, 2, 1);
+            await waitForIdle(page);
 
-    // One walker selected: its bar has the walk's actions, and Remove trail takes the whole walk
-    await clickMarcher(page, "T1");
-    await expect
-        .poll(async () => (await readField(page)).selection)
-        .toEqual([1]);
-    const own = page.getByTestId("path-editor");
-    await expect(own.getByTestId("path-reverse")).toBeDisabled();
-    await own.getByTestId("path-remove").click();
-    await expect.poll(() => walkLinks(show)).toEqual([]);
-    expect(byId(await savedPositions(show, 2))).toEqual(ends);
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => walkLinks(show)).toHaveLength(N);
-    await waitForIdle(page);
+            // The walk's own paths: Reverse leader greyed out with its reason, Remove trail
+            await page.keyboard.press("ControlOrMeta+a");
+            const bar = page.getByTestId("path-own-paths");
+            await expect(bar).toBeVisible();
+            await expect(bar.getByTestId("path-reverse")).toBeDisabled();
+            await expect(bar.getByTestId("path-reverse")).toHaveAccessibleName(
+                /has no leader/,
+            );
+            const ends = byId(await savedPositions(show, 2));
+            await bar.getByTestId("path-remove").click();
+            await expect.poll(() => walkLinks(show)).toEqual([]);
+            expect(byId(await savedPositions(show, 2))).toEqual(ends);
+            await page.keyboard.press("ControlOrMeta+z");
+            await expect.poll(() => walkLinks(show)).toHaveLength(N);
+            await waitForIdle(page);
 
-    // Typed 0: everyone back on their own spots, and the walk goes
-    await openSlide(show);
-    await page.getByTestId("slide-spots-number").click();
-    await page.getByTestId("slide-spots-number-input").fill("0");
-    await page.getByTestId("slide-spots-number-input").press("Enter");
-    await expect.poll(() => walkLinks(show)).toEqual([]);
-    await expectSlid(show, 0, 1);
-});
+            // One walker selected: its bar has the walk's actions, and Remove trail takes the whole walk
+            await clickMarcher(page, "T1");
+            await expect
+                .poll(async () => (await readField(page)).selection)
+                .toEqual([1]);
+            const own = page.getByTestId("path-editor");
+            await expect(own.getByTestId("path-reverse")).toBeDisabled();
+            await own.getByTestId("path-remove").click();
+            await expect.poll(() => walkLinks(show)).toEqual([]);
+            expect(byId(await savedPositions(show, 2))).toEqual(ends);
+            await page.keyboard.press("ControlOrMeta+z");
+            await expect.poll(() => walkLinks(show)).toHaveLength(N);
+            await waitForIdle(page);
+
+            // Typed 0: everyone back on their own spots, and the walk goes
+            await openSlide(show);
+            await page.getByTestId("slide-spots-number").click();
+            await page.getByTestId("slide-spots-number-input").fill("0");
+            await page.getByTestId("slide-spots-number-input").press("Enter");
+            await expect.poll(() => walkLinks(show)).toEqual([]);
+            await expectSlid(show, 0, 1);
+        });
+    });
 
 test("change: on the page the circle is placed, Follow on one of its marchers says to go to the next page", async ({
     show,
