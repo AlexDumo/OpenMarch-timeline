@@ -178,6 +178,7 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
         fieldImage: () => field.fieldImage(),
         shapeOverlay: () => shapeOverlayOf(field),
         marchersShown: () => !marchersHiddenNow(),
+        marchersDrawn: () => field.marchers.drawnBeat !== null,
         placedBoxes: () =>
             field.placedBoxes().map(({ id, label, rect }) => ({
                 id,

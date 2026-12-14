@@ -11,6 +11,8 @@ import {
 import { setPositionsAtBeatInTransaction } from "@/db-functions/timelinePointMoves";
 import { setMovePath } from "@/db-functions/timelineCommands";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
+import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
+import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 import { readBasicRows } from "@/db-functions/basicRows";
 import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
 import {
@@ -839,6 +841,52 @@ describeDbTests("turning shapes", (it) => {
         expect(links).toHaveLength(IDS.length - 1);
         expect(lanes).toHaveLength(IDS.length - 1);
         expectRigid(IDS.slice(1), 17, 21, Math.PI / 4);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("a drag of page 4's hold from before it moves the turned mark it lands on; the turn is laid to it again", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        await holdFromPreviousPage({
+            db,
+            pageBox: { start: 25, end: 33 },
+            marcherIds: IDS,
+        });
+        await timelineResolverSettled();
+        const before = await markAt(db, 25);
+        const D = { x: 30, y: 10 };
+        // The flag at 17, before the hold: the whole hold moves, landing at its start (count 25)
+        await moveMarchersAndOfferFollowUp({
+            database: db,
+            target: { kind: "range", start: 17, end: 33 },
+            moves: IDS.map((marcherId) => {
+                const [x, y] = positionAt(marcherId, 33);
+                return { marcherId, x: x + D.x, y: y + D.y };
+            }),
+            quiet: true,
+        });
+        await timelineResolverSettled();
+        // The membership rule moved the mark at 25 with everyone standing in it (rule 2)
+        const after = await markAt(db, 25);
+        after.members.forEach((m, i) => {
+            expect(m.x).toBeCloseTo(before.members[i]!.x + D.x, 9);
+            expect(m.y).toBeCloseTo(before.members[i]!.y + D.y, 9);
+        });
+        expect(
+            (await readAllShapeRecipes(db)).map((r) => r.beat).sort(),
+        ).toEqual([17, 25]);
+        // The riders turn to the moved mark
+        expect((await blends(db)).links).toHaveLength(IDS.length);
+        expectRigid(IDS, 17, 21, Math.PI / 4);
+        expectRigid(IDS, 17, 25, Math.PI / 2);
+        IDS.forEach((id) => {
+            const [x, y] = positionAt(id, 25);
+            const m = after.members.find((x) => x.marcherId === id)!;
+            expect(x).toBeCloseTo(m.x, 6);
+            expect(y).toBeCloseTo(m.y, 6);
+        });
         expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
     });
 

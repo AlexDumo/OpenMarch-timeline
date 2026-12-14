@@ -3,6 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { type DbConnection, describeDbTests } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
@@ -108,6 +109,7 @@ for (const [mode, plan] of [
                     moves,
                     beat: 25,
                     positionOf: (id) => at(id, 25),
+                    spansOf: (id) => resolverSpans(resolver(), id),
                 });
                 await moveMarchersInTarget({
                     db,
@@ -399,6 +401,7 @@ for (const [mode, plan] of [
                     moves,
                     beat: 25,
                     positionOf: (id) => at(id, 25),
+                    spansOf: (id) => resolverSpans(resolver(), id),
                 });
                 await moveMarchersInTarget({
                     db,
@@ -691,6 +694,7 @@ for (const [mode, plan] of [
                         moves,
                         beat: 33,
                         positionOf: (id) => at(id, 33),
+                        spansOf: (id) => resolverSpans(resolver(), id),
                     });
                     await moveMarchersInTarget({
                         db,
@@ -787,6 +791,7 @@ for (const [mode, plan] of [
                             moves,
                             beat: 9,
                             positionOf: (id, b = 9) => at(id, b),
+                            spansOf: (id) => resolverSpans(resolver(), id),
                         });
                         await moveMarchersInTarget({
                             db,

@@ -131,7 +131,8 @@ async function walkTarget(
 /**
  * The designer's mark of the shape where the walk ends, as the app writes an edit of the shape
  * there: `members` (in their start slot order) moved onto `recipe`'s spots `at`, member `i` on
- * slot `(i + slide) % N`, and the mark saved over the one there (if any), in one edit
+ * slot `(i + slide) % N`, and the mark saved over the one there (if any), in one edit; `range`:
+ * the move to edit, ending where the walk ends (the walk's move by default)
  */
 async function markWalkEnd(
     db: DbConnection,
@@ -141,15 +142,19 @@ async function markWalkEnd(
     at: readonly { x: number; y: number }[],
     slide: number,
     basic = false,
+    range?: { start: number; end: number },
 ) {
     const { b } = await moves(db);
+    const end = range?.end ?? b.end_beat;
     const there = (await readShapeMarks(db, [shapeKey])).find(
-        (m) => Math.abs(m.beat - b.end_beat) < 1e-9,
+        (m) => Math.abs(m.beat - end) < 1e-9,
     );
     const slotOf = (i: number) => (((i + slide) % N) + N) % N;
     await moveMarchersInTarget({
         db,
-        target: await walkTarget(db, basic),
+        target: range
+            ? { kind: "range", ...range }
+            : await walkTarget(db, basic),
         moves: members.map((marcherId, i) => ({
             marcherId,
             x: at[slotOf(i)]!.x,
@@ -307,9 +312,9 @@ describeDbTests("The bean: a walk round a shape that turns", (it) => {
                 members,
                 b.start_beat + ((b.end_beat - b.start_beat) * k) / 8,
             );
-        // The playback check: each path starts where its member stands, and lands on its end spot
-        // carried by its frame
-        expect(await walksAreTrue(db)).toEqual([]);
+        // The playback check: each path starts where its member stands, lands on its end spot
+        // carried by its frame, and is what plays inside its move, carried by it too
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     for (const [j, k] of [
@@ -581,6 +586,54 @@ describeDbTests("The bean: a walk round a shape that turns", (it) => {
         expect(await tables(db)).toEqual(bean);
         expect(await walksAreTrue(db)).toEqual([]);
     });
+
+    for (const cut of [false, true])
+        it(`a designer's mark where the walk ends that puts its members where the walk can't take them${cut ? ", the walk cut in two" : ""}: they leave the walk for their spots there (endOffWalk)`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            if (cut) {
+                await splitTimelineAtBeat({
+                    db,
+                    timelineId: b.id,
+                    beat: b.start_beat + 2,
+                });
+                expect(await links(db)).toHaveLength(2 * N);
+            }
+            // Turned 3 spots' worth, but each member on the turned spot of the one it started on:
+            // the walk 3 round, carried by the turn, lands 3 spots past it
+            const params = turnedBy(3);
+            const at = circleSpots(params, N);
+            const did = await reported(() =>
+                markWalkEnd(
+                    db,
+                    shapeKey,
+                    members,
+                    circleRecipe(params),
+                    at,
+                    0,
+                    false,
+                    { start: b.start_beat + (cut ? 2 : 0), end: b.end_beat },
+                ),
+            );
+            expect(new Set(did.ended.map((e) => e.reason))).toEqual(
+                new Set(["endOffWalk"]),
+            );
+            // No walk is left: each rides the turn to its spot, or walks straight to it
+            expect(
+                (await links(db)).filter((l) => walkLinkOf(l.data) !== null),
+            ).toEqual([]);
+            const r = await resolverOf(db);
+            members.forEach((m, i) =>
+                expect(near(r.positionAt(m, b.end_beat), at[i]!, 1e-9)).toBe(
+                    true,
+                ),
+            );
+            expect(await walksAreTrue(db)).toEqual([]);
+        });
 
     it("Split at a count inside the bean: both halves stay linked, each rides its share of the frame, and together they play the whole", async ({
         db,
