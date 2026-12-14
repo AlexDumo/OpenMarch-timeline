@@ -14,10 +14,10 @@ async function loadStore(saved?: unknown) {
 afterEach(() => localStorage.clear());
 
 describe("start flag positions settings", () => {
-    it("start with selected dots normally and everything while N is held", async () => {
+    it("start with the selection's dots and paths normally and everything while N is held", async () => {
         const store = await loadStore();
         expect(store.getState().uiSettings.startFlagPositions).toEqual({
-            always: { dots: "selected", paths: "off" },
+            always: { dots: "selected", paths: "selected" },
             hold: { dots: "all", paths: "all" },
         });
     });
@@ -43,14 +43,14 @@ describe("start flag positions settings", () => {
             },
         });
         expect(store.getState().uiSettings.startFlagPositions).toEqual({
-            always: { dots: "selected", paths: "off" },
+            always: { dots: "selected", paths: "selected" },
             hold: { dots: "all", paths: "all" },
         });
         const partial = await loadStore({
             startFlagPositions: { always: { dots: "all" } },
         });
         expect(partial.getState().uiSettings.startFlagPositions).toEqual({
-            always: { dots: "all", paths: "off" },
+            always: { dots: "all", paths: "selected" },
             hold: { dots: "all", paths: "all" },
         });
     });
