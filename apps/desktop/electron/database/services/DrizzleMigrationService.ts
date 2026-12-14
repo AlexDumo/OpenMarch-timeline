@@ -4,6 +4,7 @@ import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { movePropTurnsToFacing } from "../propTurnsToFacing";
 import { moveHiddenAppearancesToVisible } from "../hiddenAppearancesToVisible";
 import { convertStoredShapesToSpots } from "../storedShapesToSpots";
+import { dropMovesBeforeShowStart } from "../movesBeforeShowStart";
 import * as schema from "../migrations/schema";
 import path from "path";
 import fs from "fs";
@@ -497,6 +498,9 @@ export class DrizzleMigrationService {
                 // Visible replaces the appearance eye (fork #1245): hidden section styles and tag
                 // appearances move into Visible cues, as no undo step either
                 moveHiddenAppearancesToVisible(this.rawDb);
+                // A move ending before the show starts has no counts, yet played instead of the
+                // starting spots Home shows (fork #1764), so the open removes it
+                dropMovesBeforeShowStart(this.rawDb);
             }
             inOneTransaction(this.rawDb, () => createAllTriggers(this.rawDb));
             this.rawDb.prepare("PRAGMA foreign_keys = ON").run();
