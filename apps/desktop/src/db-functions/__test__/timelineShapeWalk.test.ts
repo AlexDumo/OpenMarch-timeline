@@ -24,6 +24,7 @@ import {
 import type { TimelineWriteError } from "../timelineErrors";
 import { MAX_WALK_LAPS } from "@/shapes/geometry/loopWalk";
 import { drawRoute } from "../timelineRoutes";
+import { holdOverWindow } from "../timelineHoldOverWindow";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { walksAreTrue, SHAPE_WALK_ROLE } from "../shapeWalkUpkeep";
@@ -437,6 +438,60 @@ describeDbTests("Walk round a shape: the data", (it) => {
         expect(again.walking).toHaveLength(N);
         expect(await links(db)).toHaveLength(N);
         expectRoundTheCircle(await resolverOf(db), members, page, 5);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+    });
+
+    it("in Basic, a drag inside a hold that grows out of a walk takes the dragged walker out of it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        const count = page.start + 4;
+        // Walk 3 to a count inside the page, then hold over the rest of it
+        await walkShapeRound({
+            db,
+            target: { kind: "point", beat: count, box: page },
+            shapeKey,
+            spots: 3,
+        });
+        const held = await holdOverWindow({
+            db,
+            window: { start: count, end: page.end },
+            marcherIds: members,
+        });
+        expect(held.held).toHaveLength(N);
+        expect(await links(db)).toHaveLength(N);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+
+        // A Basic drag at the page's end moves the hold's arrival, the walk's end: that walker
+        // walks straight there instead, and holds; the others go on round
+        const dragged = members[2]!;
+        let r = await resolverOf(db);
+        const from = r.positionAt(dragged, page.start);
+        const to = { x: CENTER.x + 3, y: CENTER.y + 1 };
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "point", beat: page.end, box: page },
+            moves: [{ marcherId: dragged, ...to }],
+        });
+        expect(await links(db)).toHaveLength(N - 1);
+        r = await resolverOf(db);
+        expect(near(r.positionAt(dragged, count), to)).toBe(true);
+        expect(near(r.positionAt(dragged, page.end), to)).toBe(true);
+        expect(
+            near(r.positionAt(dragged, (page.start + count) / 2), {
+                x: (from[0] + to.x) / 2,
+                y: (from[1] + to.y) / 2,
+            }),
+        ).toBe(true);
+        expect(near(r.positionAt(members[3]!, count), spots[6]!, 1e-6)).toBe(
+            true,
+        );
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
         expect(await walksAreTrue(db, { playback: true })).toEqual([]);
     });
 

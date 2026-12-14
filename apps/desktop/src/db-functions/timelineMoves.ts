@@ -54,6 +54,7 @@ import {
     type HeldHomeEdit,
 } from "./timelineHeldMarks";
 import { arrivalRowSql } from "./timelineHeldArrival";
+import { dropWalkLanesInTransaction } from "./shapeWalkUpkeep";
 import {
     arrivalHoldsLostInTransaction,
     readHeldArrivalsBefore,
@@ -1352,8 +1353,11 @@ async function arrivalRowsAt(
  * move together (holds decision 4). Adds what it wrote to `result`.
  *
  * With `basic`, the arrival must be one Basic edits: simple on the page box it ends (Basic's lock,
- * `heldArrivalLock`), else the edit is refused (`notSimple`), naming the marchers. With
- * `keepUnchanged`, a marcher left where it is is still written (a shape's members).
+ * `heldArrivalLock`), else the edit is refused (`notSimple`), naming the marchers. A walk round a
+ * shape isn't a drawn path to Basic, so its walkers are edited too, and each one edited leaves its
+ * walk (`dropWalkLanesInTransaction`), as a Basic edit of a walker's own row does: it walks
+ * straight to its new end spot, and holds there. With `keepUnchanged`, a marcher left where it is
+ * is still written (a shape's members).
  */
 async function moveHeldArrivalsInTransaction(
     tx: DbTransaction,
@@ -1376,6 +1380,14 @@ async function moveHeldArrivalsInTransaction(
             moves,
             skipUnchanged: !keepUnchanged,
         });
+        if (basic)
+            await dropWalkLanesInTransaction(
+                tx,
+                written.slots.map((slot) => ({
+                    transitionId: slot.transitionId,
+                    slotIndex: slot.slotIndex,
+                })),
+            );
         result.slots.push(...written.slots);
     }
 }
