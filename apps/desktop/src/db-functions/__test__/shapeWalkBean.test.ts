@@ -408,49 +408,89 @@ describeDbTests("The bean: a walk round a shape that turns", (it) => {
     });
 
     for (const mode of ["Basic", "Expert"] as const)
-        it(`Make shape match previous page, in ${mode}, takes the frame away: the static walk is back, one undo step`, async ({
-            db,
-            marchersAndPages: _,
-        }) => {
-            const { shapeKey, members } = await placeCircle(db);
-            await walk(db, shapeKey, 3);
-            const plain = await playback(db, members);
-            const { b } = await moves(db);
-            await turnWalkEnd(db, shapeKey, members, 3, 3);
-            const bean = await tables(db);
-            await startTimelineResolver(db);
-            const marks = await readShapeMarks(db, [shapeKey]);
-            const mark = marks.find(
-                (m) => Math.abs(m.beat - b.end_beat) < 1e-9,
-            )!;
-            const previous = marks.find((m) => m.beat < b.end_beat)!;
-            const target = await walkTarget(db, mode === "Basic");
-            expect(
-                await writeMatchPreviousPage({
-                    mark,
-                    previous,
-                    plan: { ok: true, target, beat: b.end_beat },
-                    queryClient: new QueryClient(),
-                    failure: "Couldn't match",
-                }),
-            ).toBe(true);
-            await timelineResolverSettled();
-            expect(
-                (await readShapeMarks(db, [shapeKey])).map((m) => m.beat),
-            ).toEqual([previous.beat]);
-            expect(await links(db)).toHaveLength(N);
-            for (const g of await walkGeometries(db))
-                expect("frame" in g).toBe(false);
-            await expectWalkRound(db, members, circle, 3);
-            expectSamePlayback(await playback(db, members), plain);
-            expect(await walksAreTrue(db)).toEqual([]);
-            const matched = await tables(db);
+        for (const [slide, walked] of [
+            [3, "3 round"],
+            // Once round, the static walk ends where it starts: Basic keeps it as Expert does
+            [N, "once round"],
+        ] as const)
+            it(`Make shape match previous page, in ${mode}, on a walk ${walked}, takes the frame away: the static walk is back, one undo step`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { shapeKey, members } = await placeCircle(db);
+                await walk(db, shapeKey, slide);
+                const plain = await playback(db, members);
+                const { b } = await moves(db);
+                await turnWalkEnd(db, shapeKey, members, 3, slide);
+                const bean = await tables(db);
+                await startTimelineResolver(db);
+                const marks = await readShapeMarks(db, [shapeKey]);
+                const mark = marks.find(
+                    (m) => Math.abs(m.beat - b.end_beat) < 1e-9,
+                )!;
+                const previous = marks.find((m) => m.beat < b.end_beat)!;
+                const target = await walkTarget(db, mode === "Basic");
+                expect(
+                    await writeMatchPreviousPage({
+                        mark,
+                        previous,
+                        plan: { ok: true, target, beat: b.end_beat },
+                        queryClient: new QueryClient(),
+                        failure: "Couldn't match",
+                    }),
+                ).toBe(true);
+                await timelineResolverSettled();
+                expect(
+                    (await readShapeMarks(db, [shapeKey])).map((m) => m.beat),
+                ).toEqual([previous.beat]);
+                expect(await links(db)).toHaveLength(N);
+                for (const g of await walkGeometries(db))
+                    expect("frame" in g).toBe(false);
+                await expectWalkRound(db, members, circle, slide);
+                expectSamePlayback(await playback(db, members), plain);
+                expect(await walksAreTrue(db)).toEqual([]);
+                const matched = await tables(db);
 
-            await performUndo(db);
-            expect(await tables(db)).toEqual(bean);
-            await performRedo(db);
-            expect(await tables(db)).toEqual(matched);
-        });
+                await performUndo(db);
+                expect(await tables(db)).toEqual(bean);
+                await performRedo(db);
+                expect(await tables(db)).toEqual(matched);
+            });
+
+    it("a member added to the shape where the walk starts doesn't join the bean: the designer's mark where it ends keeps its spots and gets no spot for them", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        await turnWalkEnd(db, shapeKey, members, 3, 3);
+        const { b } = await moves(db);
+        const extra = (await resolverOf(db)).marcherIds()[N]!;
+        const stood = (await resolverOf(db)).positionAt(extra, b.end_beat);
+        const did = await reported(() =>
+            editCircle(db, shapeKey, [...members, extra], circle),
+        );
+        expect(did.joined).toEqual([]);
+        expect(did.ended).toEqual([]);
+        expect(await links(db)).toHaveLength(N);
+        const r = await resolverOf(db);
+        // The new member walks straight from its spot on the start shape to where it stood
+        expect(
+            near(r.positionAt(extra, b.end_beat), { x: stood[0], y: stood[1] }),
+        ).toBe(true);
+        const end = (await readShapeMarks(db, [shapeKey])).find(
+            (m) => Math.abs(m.beat - b.end_beat) < 1e-9,
+        )!;
+        expect(end.members.map((m) => m.marcherId)).not.toContain(extra);
+        // The walkers still land exactly on the designer's spots there
+        const turned = circleSpots(turnedBy(3), N);
+        members.forEach((m, i) =>
+            expect(
+                near(r.positionAt(m, b.end_beat), turned[(i + 3) % N]!, 1e-9),
+            ).toBe(true),
+        );
+        expect(await walksAreTrue(db)).toEqual([]);
+    });
 
     it("another kind where the walk ends unlinks it: its members walk straight to where they're put, and Undo brings the bean back", async ({
         db,

@@ -384,8 +384,14 @@ const planPoint = async (
     if (ending && still) return;
     if (ending) {
         // Back onto where the move starts: the point goes. A shape's members are set there
-        // instead, so its recipe has a move holding them (#485)
-        if (!keepUnchanged && samePosition(point, await at(ending.start))) {
+        // instead, so its recipe has a move holding them (#485). A walk whole times round a shape
+        // ends where it starts too: its end spot is set there, as Expert's is, and the walk stays
+        // (P8: Make shape match previous page on a lap with a turn where it ends)
+        if (
+            !keepUnchanged &&
+            !ending.laps &&
+            samePosition(point, await at(ending.start))
+        ) {
             const next = rows.find((r) => r.start === beat);
             if (next) {
                 await planMerge(plan, state, ending, next);

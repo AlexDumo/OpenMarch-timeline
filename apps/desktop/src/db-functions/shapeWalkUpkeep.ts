@@ -688,6 +688,40 @@ export const isWalkRouteSql = (routeId: SQL): SQL =>
     sql`EXISTS (SELECT 1 FROM timeline_route_sources ws WHERE ws.route_id = ${routeId} AND ws.kind = 'recipe' AND json_extract(ws.data, '$.role') = ${SHAPE_WALK_ROLE})`;
 
 /**
+ * SQL: whether route `routeId` is a whole walk round a shape that goes whole times round it
+ * (#1208), so it ends where it starts: set back there, it stays a walk (P8)
+ */
+export const isLapRouteSql = (routeId: SQL): SQL =>
+    sql`EXISTS (SELECT 1 FROM timeline_route_sources ws WHERE ws.route_id = ${routeId} AND ws.kind = 'recipe' AND json_extract(ws.data, '$.role') = ${SHAPE_WALK_ROLE} AND json_extract(ws.data, '$.part') IS NULL AND json_extract(ws.data, '$.n') > 0 AND json_extract(ws.data, '$.spots') % json_extract(ws.data, '$.n') = 0)`;
+
+/**
+ * Which of `marcherIds` walk whole times round a shape (`isLapRouteSql`) over a move inside
+ * `range` that ends at its end: set back where the range starts, such a walk stays a walk (P8),
+ * rather than being taken out of the page as a move that goes nowhere
+ * (`moveMarchersInRangeInTransaction`)
+ */
+export async function lapsEndingAt(
+    db: DbConnection | DbTransaction,
+    range: { readonly start: number; readonly end: number },
+    marcherIds: readonly number[],
+): Promise<Set<number>> {
+    if (marcherIds.length === 0) return new Set();
+    // Raw rows: objects or arrays, as the driver returns them
+    const rows = await db.all<{ marcherId: number } | [number]>(sql`
+        SELECT DISTINCT a.marcher_id AS marcherId FROM timeline_assignments a
+          JOIN timeline_lanes l
+            ON l.transition_id = a.transition_id AND l.slot_index = a.slot_index
+         WHERE a.marcher_id IN (${sql.join(
+             marcherIds.map((id) => sql`${id}`),
+             sql`, `,
+         )})
+           AND abs(a.end_beat - ${range.end}) < 1e-9
+           AND a.start_beat >= ${range.start} - 1e-9
+           AND ${isLapRouteSql(sql`l.route_id`)}`);
+    return new Set(rows.map((r) => (Array.isArray(r) ? r[0] : r.marcherId)));
+}
+
+/**
  * **A Basic edit of a walker's row ends its walk** (#1208): the own lanes of `slots` that walk
  * round a shape go, with their routes and links, so the rows walk straight to wherever the edit
  * puts them. Walking round the shape again lays a new walk after it. Other lanes are left alone.
