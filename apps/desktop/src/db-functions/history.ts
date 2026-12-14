@@ -24,6 +24,12 @@ import {
 } from "./timelineHeldUpkeep";
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
 import {
+    keepShapeTurnsTrueInTransaction,
+    readTurnLinksBefore,
+    notifyShapeTurnReport,
+    type ShapeTurnReport,
+} from "./shapeTurnUpkeep";
+import {
     bumpTimelineDisplayVersion,
     historyStatementTable,
     touchesTimelineDisplayTables,
@@ -280,6 +286,8 @@ export const transactionWithHistory = async <T>(
         // This edit's undo group and the history left once it is in, read before the commit
         let stepGroup = 0;
         let bounds: HistoryBounds | undefined;
+        // What the turn upkeep did, handed to its listeners once the edit commits
+        let turns: ShapeTurnReport | null = null;
         // eslint-disable-next-line max-lines-per-function
         const output = await db.transaction(async (tx) => {
             const startMessage = `=========== start ${funcName} ============`;
@@ -328,6 +336,9 @@ export const transactionWithHistory = async <T>(
                 // after the edit can tell a deleted arrival from a re-timed one (ADR 0012
                 // amendment 2026-10-30, Upkeep)
                 const heldBefore = await readHeldUpkeepBefore(tx);
+                // The turning shapes' riders' links, so the report lists those the edit's own
+                // writes take away (#355, for P6)
+                const turnLinksBefore = await readTurnLinksBefore(tx);
                 // Execute the function
                 result = await func(tx);
                 // Every layer the edit touched is worked out from the rule (spec §6.2 L-6, ADR 0012
@@ -341,6 +352,13 @@ export const transactionWithHistory = async <T>(
                 // the edit's undo step, in place of the old cascade from moves (ADR 0006 revision
                 // of 2026-11-22, §4); read from the change log, before it's drained below
                 await keepShapeRecipesTrueInTransaction(tx);
+                // Turning shapes (#355): each member that rides a turned move between two marks
+                // of its shape walks its own lane in the turn, laid from the marks as they now
+                // stand, in the edit's undo step. Never in undo or redo replay
+                turns = await keepShapeTurnsTrueInTransaction(
+                    tx,
+                    turnLinksBefore,
+                );
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 
@@ -441,6 +459,7 @@ export const transactionWithHistory = async <T>(
                 }
         }
         notifyTimelineBatch(drained);
+        notifyShapeTurnReport(turns);
         if (touchedDisplayTables) bumpTimelineDisplayVersion();
         notifyHistoryChange();
         // Last, so a throwing caller can't stop the drained batch reaching its listeners. Same

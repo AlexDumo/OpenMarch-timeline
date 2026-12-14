@@ -19,17 +19,19 @@
  * from the marcher's real start to its real destination. An exact path (ADR 0018 step 3,
  * `timelineExactPaths`) is retimed by a range edit and cut by EP-T here.
  */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
 import {
     checkExactPath,
     createResolver,
     EPS_GEOM,
     exactPathOnSpots,
     exactPointAt,
+    frameMotion,
     retimeExactPath,
     routePath,
     routePoint,
     splitExactPath,
+    splitFrame,
     TICKS_PER_BEAT,
     validateRouteGeometry,
     type ExactPath,
@@ -62,11 +64,15 @@ import {
 } from "./timelineRouteGeometry";
 import {
     deleteRouteSourcesInTransaction,
+    dropRiderLanesInTransaction,
     firstLanedRow,
+    isRiderLinkSql,
+    isRiderRouteSql,
     laneOn,
     lanesOfRoute,
     lanesOfTransitions,
     markLaneModelInTransaction,
+    riderRoutesOf,
     sweepOrphanRoutesInTransaction,
     type DatabaseTimelineLane,
 } from "./timelineLanes";
@@ -198,7 +204,10 @@ export const moveNameOf = async (
     );
 };
 
-/** The first of `timelineIds` (ascending) with a lane on any of its transitions. */
+/**
+ * The first of `timelineIds` (ascending) with a drawn path (a lane that isn't a turning shape's
+ * rider, `riderRoutesOf`) on any of its transitions.
+ */
 async function firstMoveWithLanes(
     tx: DbTransaction,
     timelineIds: readonly number[],
@@ -210,7 +219,12 @@ async function firstMoveWithLanes(
         .select({ timelineId: T.timeline_id })
         .from(L)
         .innerJoin(T, eq(T.id, L.transition_id))
-        .where(inArray(T.timeline_id, [...timelineIds]))
+        .where(
+            and(
+                inArray(T.timeline_id, [...timelineIds]),
+                not(isRiderRouteSql(L.route_id)),
+            ),
+        )
         .orderBy(asc(T.timeline_id))
         .get();
     return row?.timelineId;
@@ -218,28 +232,45 @@ async function firstMoveWithLanes(
 
 /**
  * AP-R6: refuses (`E-ARGS`, "this move has a drawn path") when any of the moves `timelineIds`
- * has a lane. For edits that can't keep a path through yet: merging, Remove keyframe's join.
+ * has a lane. For edits that can't keep a path through yet: merging, Remove keyframe's join. A
+ * turning shape's rider lanes don't refuse: they go first, and the upkeep after the edit lays them
+ * again where they still ride (#355).
  */
 export async function refuseRoutesInMoves(
     tx: DbTransaction,
     timelineIds: Iterable<number>,
 ): Promise<void> {
-    const withLanes = await firstMoveWithLanes(tx, [...new Set(timelineIds)]);
+    const ids = [...new Set(timelineIds)];
+    const withLanes = await firstMoveWithLanes(tx, ids);
     if (withLanes !== undefined)
         refuse(routeRefusal.notYet(await moveNameOf(tx, withLanes)));
+    if (ids.length === 0) return;
+    const T = schema.timeline_transitions;
+    const transitions = await tx
+        .select({ id: T.id })
+        .from(T)
+        .where(inArray(T.timeline_id, ids))
+        .all();
+    await dropRiderLanesInTransaction(tx, {
+        transitionIds: transitions.map((t) => t.id),
+    });
 }
 
 /**
  * AP-H2 (refuse half): refuses (`E-ARGS`, "this move has a drawn path") when any of `rows` sits on
  * a laned slot. For edits that would move such a row to another transition and can't carry its
  * lane yet: split by marchers, and holds that would take a path's marcher into a move of its own.
+ * A turning shape's rider lane on one of `rows` doesn't refuse: it goes first (#355).
  */
 export async function refuseLanedRows(
     tx: DbTransaction,
     rows: readonly { transition_id: number; slot_index: number }[],
 ): Promise<void> {
     const laned = await firstLanedRow(tx, rows);
-    if (!laned) return;
+    if (!laned) {
+        await dropRiderLanesInTransaction(tx, { rows });
+        return;
+    }
     const t = await tx
         .select({ timelineId: schema.timeline_transitions.timeline_id })
         .from(schema.timeline_transitions)
@@ -248,13 +279,68 @@ export async function refuseLanedRows(
     refuse(routeRefusal.notYet(await moveNameOf(tx, t?.timelineId ?? 0)));
 }
 
-/** AP-R2: the Move card's Straight and Arc refuse a move with a path; the path stays. */
+/**
+ * AP-R2: the Move card's Straight and Arc refuse a move with a path; the path stays. A turning
+ * shape's riders don't refuse: Straight and Arc replace them (`ridersAsPathsInTransaction`).
+ */
 export async function refuseMoveRoutesForPath(
     tx: DbTransaction,
     timelineId: number,
 ): Promise<void> {
     if ((await firstMoveWithLanes(tx, [timelineId])) !== undefined)
         refuse(routeRefusal.removePathFirst(await moveNameOf(tx, timelineId)));
+}
+
+/**
+ * The Move card's Straight and Arc on a move a turning shape's riders walk (#355, departure 3):
+ * each rider's route loses its turn and becomes a path as drawn, straight or one arc of `bulge`
+ * (null for straight), walked as that style walks (R-8), so the click does what it says. Its lane
+ * stays, a path like any drawn one, and the turn upkeep ends its link. Returns how many it
+ * replaced.
+ */
+export async function ridersAsPathsInTransaction(
+    tx: DbTransaction,
+    timelineId: number,
+    bulge: number | null,
+): Promise<number> {
+    const T = schema.timeline_transitions;
+    const transitions = await tx
+        .select({ id: T.id })
+        .from(T)
+        .where(eq(T.timeline_id, timelineId))
+        .all();
+    const lanes = await lanesOfTransitions(
+        tx,
+        transitions.map((t) => t.id),
+    );
+    const riders = await riderRoutesOf(
+        tx,
+        lanes.map((l) => l.route_id),
+    );
+    const R = schema.timeline_routes;
+    let replaced = 0;
+    for (const routeId of new Set(lanes.map((l) => l.route_id))) {
+        if (!riders.has(routeId)) continue;
+        const route = (await tx
+            .select({ geometry: R.geometry })
+            .from(R)
+            .where(eq(R.id, routeId))
+            .get())!;
+        const {
+            frame: _turn,
+            toBulge: _bulge,
+            ...ends
+        } = JSON.parse(route.geometry) as RouteGeometry;
+        void _turn;
+        void _bulge;
+        await writeRouteGeometryInTransaction(tx, routeId, {
+            ...ends,
+            points: [],
+            ...(bulge === null ? {} : { toBulge: bulge }),
+        });
+        replaced++;
+    }
+    return replaced;
 }
 
 // ---------------------------------------------------------------------------
@@ -286,7 +372,8 @@ export interface MoveRoute {
 
 /**
  * Every route with a marcher on one of its lanes, one entry per lane and marcher, with the lane's
- * transition, move and slot; or only those of `timelineId`. By route, then marcher.
+ * transition, move and slot; or only those of `timelineId`. By route, then marcher. A turning
+ * shape's rider routes aren't paths, so they're left out (#355).
  */
 export async function readRoutes(
     db: DbConnection | DbTransaction,
@@ -327,9 +414,13 @@ export async function readRoutes(
             ),
         )
         .where(
-            timelineId === undefined
-                ? undefined
-                : eq(T.timeline_id, timelineId),
+            and(
+                // A turning shape's rider walks the shape's route, not a path (#355)
+                not(isRiderRouteSql(R.id)),
+                timelineId === undefined
+                    ? undefined
+                    : eq(T.timeline_id, timelineId),
+            ),
         )
         .orderBy(asc(R.id), asc(A.marcher_id), asc(A.start_beat))
         .all();
@@ -767,11 +858,18 @@ export async function planRouteCut(
     if (!route) refuse(`route ${lane.route_id} does not exist`);
     const A = resolver.explain(m, t.start_beat).origin;
     const B = await destinationOf(tx, t, row.slot_index);
+    const geometry = JSON.parse(route.geometry) as RouteGeometry;
+    const at = { transitionId: t.id, slot: lane.slot_index, routeId: route.id };
+    const pB = (beat - t.start_beat) / (t.end_beat - t.start_beat);
+    if (geometry.frame) {
+        // R-21: a turning shape's rider (a frame, nothing drawn) is cut into its frame's two
+        // parts (`splitFrame`), which play the same as the whole
+        await refuseDrawnInFrame(tx, t, route, geometry);
+        return { ...at, ...cutFrame(geometry, A, B, pB) };
+    }
     if (route.exact_path !== null)
         return {
-            transitionId: t.id,
-            slot: lane.slot_index,
-            routeId: route.id,
+            ...at,
             ...cutExactPath(
                 JSON.parse(route.exact_path) as ExactPath,
                 A,
@@ -780,10 +878,8 @@ export async function planRouteCut(
                 (t.end_beat - beat) * TICKS_PER_BEAT,
             ),
         };
-    const geometry = JSON.parse(route.geometry) as RouteGeometry;
     // R-14 with the route's tensions and the ends it was drawn against (step 2)
     const path = routePath(A, geometry.points, B, geometry);
-    const pB = (beat - t.start_beat) / (t.end_beat - t.start_beat);
     const d = pB * path.L;
     const C = routePoint(path, pB);
     const far = (k: number) =>
@@ -792,9 +888,7 @@ export async function planRouteCut(
         .map((src, k) => ({ src, k }))
         .filter(({ src }) => src >= 0);
     return {
-        transitionId: t.id,
-        slot: lane.slot_index,
-        routeId: route.id,
+        ...at,
         C,
         ...cutHalves(
             geometry,
@@ -803,6 +897,59 @@ export async function planRouteCut(
             C,
             inner.filter(({ k }) => far(k)),
         ),
+    };
+}
+
+/** R-21: a path drawn inside a turning shape's frame isn't cut at a count yet. */
+async function refuseDrawnInFrame(
+    tx: DbTransaction,
+    t: typeof schema.timeline_transitions.$inferSelect,
+    route: typeof schema.timeline_routes.$inferSelect,
+    geometry: RouteGeometry,
+) {
+    if (
+        route.exact_path !== null ||
+        geometry.points.length > 0 ||
+        geometry.toBulge !== undefined
+    )
+        refuse(routeRefusal.notYet(await moveNameOf(tx, t.timeline_id)));
+}
+
+/**
+ * AP-R7 on a turning shape's rider (#355): the walk `push(p, lerp(A, pull(B), p))` in `geometry`'s
+ * frame, cut at share `s` of its move. `C` is where it is then; each half is a line in its part of
+ * the frame (`splitFrame`), so the two play the same as the whole.
+ */
+export function cutFrame(
+    geometry: RouteGeometry,
+    A: XY,
+    B: XY,
+    s: number,
+): Pick<RouteCut, "before" | "after" | "C"> {
+    const frame = geometry.frame!;
+    const motion = frameMotion(frame);
+    const end = motion.pull(B);
+    const C = motion.push(s, [
+        A[0] + (end[0] - A[0]) * s,
+        A[1] + (end[1] - A[1]) * s,
+    ]);
+    const [first, second] = splitFrame(frame, s);
+    return {
+        C,
+        before: {
+            v: 1,
+            from: [A[0], A[1]],
+            to: [C[0], C[1]],
+            points: [],
+            frame: first,
+        },
+        after: {
+            v: 1,
+            from: [C[0], C[1]],
+            to: [geometry.to[0], geometry.to[1]],
+            points: [],
+            frame: second,
+        },
     };
 }
 
@@ -1025,6 +1172,25 @@ export async function writeRouteCutBeforeInTransaction(
         offset_x: null,
         offset_y: null,
     });
+    // A turning shape's rider: the half before rides the same shape (#355)
+    const S = schema.timeline_route_sources;
+    for (const link of await tx
+        .select()
+        .from(S)
+        .where(
+            and(
+                eq(S.route_id, cut.routeId),
+                eq(S.kind, "recipe"),
+                isRiderLinkSql(S.data),
+            ),
+        )
+        .orderBy(asc(S.id))
+        .all())
+        await tx.insert(S).values({
+            route_id: route.id,
+            kind: link.kind,
+            data: link.data,
+        });
 }
 
 /**
