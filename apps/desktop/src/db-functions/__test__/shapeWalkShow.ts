@@ -376,6 +376,8 @@ export async function dragAsCanvas(
             const [x, y] = r.positionAt(id, at ?? beat);
             return { x, y };
         },
+        // As the app's drag reads them: how long each dragged marcher stands where it lands
+        spansOf: (id) => r.spanInfos(id),
     });
     await moveMarchersInTarget({
         db,

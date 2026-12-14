@@ -1274,16 +1274,10 @@ async function editAtCountInTransaction({
     await restoreHoldsNotWalkedInTransaction(tx, walks);
     let wroteAppData = false;
     if (afterWrite) {
-        const writes: { beat: number; ids: number[] }[] = [];
+        const writes: EditWrite[] = [];
         if (rest.length > 0)
             writes.push({ beat, ids: rest.map((m) => m.marcherId) });
-        const byArrival = new Map<number, number[]>();
-        for (const h of held)
-            byArrival.set(h.timelineId, [
-                ...(byArrival.get(h.timelineId) ?? []),
-                h.move.marcherId,
-            ]);
-        for (const ids of byArrival.values()) writes.push({ beat, ids });
+        writes.push(...heldWrites(held, beat));
         if (homes.length > 0)
             writes.push({ beat: 0, ids: homes.map((h) => h.move.marcherId) });
         for (const write of writes)
@@ -1475,7 +1469,47 @@ export type AfterWrite = (
 export interface EditWrite {
     readonly beat: number;
     readonly ids: readonly number[];
+    /**
+     * Where the new spot of each marcher listed starts, when that's before `beat`: a Held
+     * marcher whose whole hold moved lands at its hold's start (ADR 0012 §8.4). A marcher not
+     * listed lands at `beat` (count 0 for the starting spots). The shape upkeep reads how long
+     * each one then stands there from the resolver (ADR 0006 §9.3).
+     */
+    readonly landings?: readonly EditLanding[];
 }
+
+/** Where a marcher's new spot starts in an edit (`EditWrite.landings`) */
+export interface EditLanding {
+    readonly marcherId: number;
+    readonly at: number;
+}
+
+/**
+ * The `AfterWrite` calls for Held marchers whose whole hold an edit at `beat` moved: one per move
+ * arriving at their holds, each marcher landing at its hold's start
+ */
+const heldWrites = (
+    held: readonly HeldArrivalEdit<{ marcherId: number }>[],
+    beat: number,
+): EditWrite[] => {
+    const byArrival = new Map<
+        number,
+        HeldArrivalEdit<{ marcherId: number }>[]
+    >();
+    for (const h of held)
+        byArrival.set(h.timelineId, [
+            ...(byArrival.get(h.timelineId) ?? []),
+            h,
+        ]);
+    return [...byArrival.values()].map((group) => ({
+        beat,
+        ids: group.map((h) => h.move.marcherId),
+        landings: group.map((h) => ({
+            marcherId: h.move.marcherId,
+            at: h.mark.start,
+        })),
+    }));
+};
 
 /**
  * A canvas move as one undoable edit (UI-9 Editing, Home; UI-10): the homes for `{kind: "home"}`,
@@ -1735,21 +1769,14 @@ export const moveMarchersInTarget = async ({
             // shape whose members went to several saves its recipe once, at the first (#1460).
             // A recipe stands at a count (ADR 0006): every call but the homes' gets the count
             // the edit writes at, and the shape's writer works out where it stands from there
-            const writes: { beat: number; ids: number[] }[] = [];
+            const writes: EditWrite[] = [];
             if (afterWrite) {
                 if (rest.length > 0)
                     writes.push({
                         beat: editedBeat,
                         ids: rest.map((m) => m.marcherId),
                     });
-                const byArrival = new Map<number, number[]>();
-                for (const h of held)
-                    byArrival.set(h.timelineId, [
-                        ...(byArrival.get(h.timelineId) ?? []),
-                        h.move.marcherId,
-                    ]);
-                for (const ids of byArrival.values())
-                    writes.push({ beat: editedBeat, ids });
+                writes.push(...heldWrites(held, editedBeat));
                 if (homes.length > 0)
                     writes.push({
                         beat: 0,
