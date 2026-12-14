@@ -22,9 +22,10 @@ cdp_up() { curl -fs -m 5 http://127.0.0.1:9333/json/version > /dev/null; }
 field() { grep -o "\"$1\":[^,}]*" | head -1 | cut -d: -f2- | tr -d '"'; }
 START=$(date '+%Y-%m-%d %H:%M:%S')
 
-SNAP_FILE=$(ls apps/desktop/release/*.snap | head -1)
+SNAP_FILE=$(find apps/desktop/release -name "*.snap" | head -1)
 check "the release command built a .snap" test -f "$SNAP_FILE"
-ls -la apps/desktop/release > "$R/release-files.txt"
+[ -f "$SNAP_FILE" ] || { cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+find apps/desktop/release -maxdepth 2 -ls > "$R/release-files.txt"
 sudo apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb imagemagick xdotool dbus-x11 squashfs-tools libglib2.0-bin desktop-file-utils > "$R/apt-tools.log" 2>&1
 unsquashfs -cat "$SNAP_FILE" meta/snap.yaml > "$R/snap.yaml"
