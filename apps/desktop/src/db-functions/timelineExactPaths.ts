@@ -17,7 +17,7 @@
  * There is no editing UI yet (#1166 bakes and edits, #1165 imports); this is the one writer, for one
  * marcher or a batch (the walk round a shape, `timelineShapeWalk.ts`).
  */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
     checkExactPath,
     createResolver,
@@ -44,6 +44,7 @@ import {
     sweepOrphanRoutesInTransaction,
 } from "./timelineLanes";
 import { marcherName, refuseSharedSpot, routeRefusal } from "./timelineRoutes";
+import { arrivalRowSql } from "./timelineHeldArrival";
 import {
     exactRouteGeometry,
     writeExactPathInTransaction,
@@ -78,6 +79,11 @@ export interface ExactPathWrite {
     timelineId: number;
     marcherId: number;
     path: ExactPath;
+    /**
+     * The marcher's row in the move to write it on (its `timeline_assignments` id), when the
+     * caller has picked it; by default its first row in the move
+     */
+    assignmentId?: number;
 }
 
 /** What `setExactPathsInTransaction` did with each path, in the order given. */
@@ -155,7 +161,7 @@ export async function setExactPathsInTransaction({
     let resolver: Resolver | undefined;
     let marked = false;
     const out: ExactPathWritten[] = [];
-    for (const { timelineId, marcherId, path } of paths) {
+    for (const { timelineId, marcherId, path, assignmentId } of paths) {
         let found: {
             row: typeof A.$inferSelect;
             transition: typeof T.$inferSelect;
@@ -169,6 +175,9 @@ export async function setExactPathsInTransaction({
                     and(
                         eq(T.timeline_id, timelineId),
                         eq(A.marcher_id, marcherId),
+                        ...(assignmentId === undefined
+                            ? []
+                            : [eq(A.id, assignmentId)]),
                     ),
                 )
                 .orderBy(asc(A.start_beat), asc(A.id))
@@ -273,6 +282,45 @@ export async function setExactPathsInTransaction({
         );
     }
     return out;
+}
+
+/**
+ * {@link setExactPathInTransaction} in the move marcher `marcherId` arrives in at count `beat`
+ * (`arrivalRowSql`), for a writer that knows the count a coordinate edit wrote at rather than its
+ * move (an `AfterWrite`, which gets the count). Refused as a marcher not in the move when nothing
+ * of the marcher's arrives there, or when what arrives doesn't start at `start`, the window the
+ * path was made for: an edit that kept the marcher's end spot writes it no move there, and the
+ * move it still arrives in is another length.
+ */
+export async function setExactPathAtCountInTransaction({
+    tx,
+    start,
+    beat,
+    marcherId,
+    path,
+}: {
+    tx: DbTransaction;
+    start: number;
+    beat: number;
+    marcherId: number;
+    path: ExactPath;
+}): Promise<SetExactPathResult> {
+    const T = schema.timeline_transitions;
+    const A = schema.timeline_assignments;
+    const found = await tx
+        .select({ timelineId: T.timeline_id, start: T.start_beat })
+        .from(A)
+        .innerJoin(T, eq(A.transition_id, T.id))
+        .where(eq(A.id, sql`${arrivalRowSql(sql`${marcherId}`, sql`${beat}`)}`))
+        .get();
+    if (!found || Math.abs(found.start - start) > 1e-9)
+        refuse(routeRefusal.notInMove(await marcherName(tx, marcherId)));
+    return await setExactPathInTransaction({
+        tx,
+        timelineId: found.timelineId,
+        marcherId,
+        path,
+    });
 }
 
 /** `setExactPathInTransaction` as one undoable edit. */

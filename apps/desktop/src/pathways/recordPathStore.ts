@@ -57,13 +57,7 @@ import {
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import { timelinePositionsSettled } from "@/timeline/timelineCoordinateWrites";
 import { stopTimelinePlayback } from "@/timeline/timelineTransport";
-import {
-    timelineErrorMessage,
-    toastTimelineError,
-} from "@/timeline/timelineErrorMessages";
-import { TimelineWriteError } from "@/db-functions/timelineErrors";
-import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
-import { setExactPathInTransaction } from "@/db-functions/timelineExactPaths";
+import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { currentShapeField } from "@/shapes/field/shapeField";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
 import { rangeWhere } from "@/timeline/timelineRangeWords";
@@ -74,6 +68,7 @@ import {
 } from "./recordedPath";
 import { setRecordSmooth, storedRecordSmooth } from "./recordSmooth";
 import { countInStartBeat, storedCountIn } from "./recordCountIn";
+import { writeTake } from "./recordTakeWrite";
 
 type XYPoint = { x: number; y: number };
 
@@ -714,37 +709,12 @@ async function saveTake(current: Take, smooth: boolean): Promise<number[]> {
         moves.push({ marcherId, ...end });
     }
     if (paths.length === 0) return [];
-    const saved: number[] = [];
-    const skipped = new Map<number, string>();
-    // The window's move, made or joined as a drag over it would (passing any flags inside)
-    await moveMarchersInTarget({
-        db,
-        target: { kind: "range", start: current.start, end: current.end },
+    const { saved, skipped } = await writeTake({
+        database: db,
+        start: current.start,
+        end: current.end,
+        paths,
         moves,
-        afterWrite: async (tx, timelineId, marcherIds) => {
-            if (timelineId === null) return false;
-            let wrote = false;
-            for (const { marcherId, path } of paths) {
-                if (!marcherIds.includes(marcherId)) continue;
-                // One marcher who can't walk a recorded path here (a hold that ends it early,
-                // a follow move) keeps its old way there; the others' takes still save
-                const refused = await exactPathRefusal(() =>
-                    setExactPathInTransaction({
-                        tx,
-                        timelineId,
-                        marcherId,
-                        path,
-                    }),
-                );
-                if (refused !== null) {
-                    skipped.set(marcherId, refused);
-                    continue;
-                }
-                if (!saved.includes(marcherId)) saved.push(marcherId);
-                wrote = true;
-            }
-            return wrote;
-        },
     });
     for (const [marcherId, reason] of skipped)
         if (!saved.includes(marcherId))
@@ -754,23 +724,5 @@ async function saveTake(current: Take, smooth: boolean): Promise<number[]> {
                 }),
                 { id: `record-skipped-${marcherId}` },
             );
-    return saved;
-}
-
-/**
- * Runs a write that may refuse (a `TimelineWriteError` with text, thrown before it writes): its
- * reason, or null when it wrote. Anything else is thrown on, failing the take's save.
- */
-async function exactPathRefusal(
-    write: () => Promise<unknown>,
-): Promise<string | null> {
-    try {
-        await write();
-        return null;
-    } catch (error) {
-        // A refusal for the user (it carries its text) is checked before anything is written
-        if (error instanceof TimelineWriteError && error.text)
-            return timelineErrorMessage(error);
-        throw error;
-    }
+    return [...saved];
 }

@@ -542,7 +542,9 @@ describeDbTests("Walk round a shape: the link", (it) => {
                 shapeKey,
                 spots: 3,
             }),
-        ).rejects.toThrow();
+        ).rejects.toMatchObject({
+            text: { key: "timeline.refusals.walk.noneOnSpot" },
+        });
 
         // Held on the circle over the page, they stand on it mid-page and walk from there
         const held = await holdFromPreviousPage({

@@ -65,6 +65,15 @@ describe("Walk round shape (palette)", () => {
             walkRoundBlock({ ...free, isolated: true }, boxOf(), plan, marks),
         ).toBe("isolated");
         expect(walkRoundBlock(free, boxOf(true), plan, marks)).toBe("noLoop");
+        // Page 1, the starting spots: no move to walk in
+        expect(
+            walkRoundBlock(
+                free,
+                boxOf(),
+                { ok: true, target: { kind: "home" }, beat: 0 },
+                [{ shapeKey: 7, beat: 0 }],
+            ),
+        ).toBe("pageOne");
         // The shape changes inside the window (at its end here): a walk goes round it as it stands
         expect(
             walkRoundBlock(free, boxOf(), plan, [
