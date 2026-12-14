@@ -24,6 +24,7 @@ const IDS = [
     "builtin:sabre.vertical",
     "builtin:sabre.dropSpin",
     "builtin:sabre.leftSpin",
+    "builtin:sabre.flourish",
     "builtin:sabre.toss",
     "builtin:sabre.bladeToss",
 ];
@@ -92,6 +93,17 @@ describe("the sabre's cue values", () => {
                 defaultLength: 2,
                 fits: ["sabre"],
             });
+    });
+
+    it("has a flourish, momentary and locked, three counts unless its cue says", () => {
+        expect(cueLibraryValue("builtin:sabre.flourish")).toMatchObject({
+            name: "Sabre flourish",
+            label: "Flourish",
+            natural: "momentary",
+            locked: true,
+            defaultLength: 3,
+            fits: ["sabre"],
+        });
     });
 
     it("has a hilt toss thrown by its number, 1 to 10, a count long unless its cue says", () => {
