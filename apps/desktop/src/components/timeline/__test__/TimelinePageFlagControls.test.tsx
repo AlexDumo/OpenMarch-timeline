@@ -366,6 +366,21 @@ describe("the selection after Delete page and its moves (lead default)", () => {
         ).toEqual({ kind: "home" });
     });
 
+    it("the first page after a count-in: the next page's own box, which keeps its start", () => {
+        // Page "1" [5, 9) after a count-in, page "2" [9, 17)
+        const countIn = [
+            { id: 1, beats: [{ index: 0 }] },
+            { id: 2, beats: [5, 6, 7, 8].map((index) => ({ index })) },
+            {
+                id: 3,
+                beats: Array.from({ length: 8 }, (_, i) => ({ index: 9 + i })),
+            },
+        ];
+        expect(selectionAfterDeleteWithMoves(countIn, 2, range(5, 9))).toEqual(
+            range(9, 17),
+        );
+    });
+
     it("leaves another selection alone", () => {
         expect(
             selectionAfterDeleteWithMoves(PAGES4, 3, range(1, 9)),

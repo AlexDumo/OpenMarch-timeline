@@ -37,7 +37,8 @@ import {
  * Page flags in timeline mode (docs/timeline/ui.md UI-9 **+** and Deleting a flag; P8.13).
  *
  * A page is a cosmetic flag: it owns no motion (C-12). Page N is named by its **end** flag, where
- * marchers arrive, and its box is the range from the previous flag to its own. Pages still store
+ * marchers arrive, and its box is the range from its own first count to its flag: the previous
+ * flag, except page 1 after a count-in (`countInOf`, `pageFlags`). Pages still store
  * their **start** beat, so in rows a flag at beat `b` is the start beat of the page after it (or,
  * for the last page, its start plus `utility.last_page_counts`).
  *

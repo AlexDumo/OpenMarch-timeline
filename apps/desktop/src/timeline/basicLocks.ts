@@ -19,6 +19,7 @@ import {
     type BasicRow,
     type SimpleVerdict,
 } from "./basicSimple";
+import { countInOf } from "./timelinePlayhead";
 
 /**
  * Basic mode's locks (UI-19, docs/timeline/research/basic-mode, "Simple"): per page box, the
@@ -48,6 +49,11 @@ interface BasicLocksState {
      */
     readonly heldLocks: readonly (BasicHold & { reason: Reason })[];
     /**
+     * The marchers with a move in the count-in before page 1 (`countInOf`): Basic edits the
+     * starting spots there, as at home, and they aren't on theirs (`marchersMovingInCountIn`)
+     */
+    readonly countInLocked: ReadonlySet<number>;
+    /**
      * @param holds the show's Held holds (`readHeldMarks`): a marcher Held from a move Basic
      *   can't edit is locked where it's held (`heldArrivalLock`)
      */
@@ -65,8 +71,12 @@ export const useBasicLocksStore = create<BasicLocksState>((set) => ({
     boxes: [],
     locked: NONE,
     heldLocks: [],
+    countInLocked: new Set(),
     set: (rows, boxes, holds = []) =>
         set({
+            countInLocked: rows
+                ? marchersMovingInCountIn(rows, boxes)
+                : new Set(),
             rows,
             boxes,
             locked:
@@ -76,6 +86,23 @@ export const useBasicLocksStore = create<BasicLocksState>((set) => ({
             heldLocks: rows ? lockedHolds(rows, boxes, holds) : [],
         }),
 }));
+
+/**
+ * The marchers with a move over any count of the count-in before page 1 (`countInOf`), or none
+ * without a count-in. Only Expert makes such a move: Basic never writes there.
+ */
+export function marchersMovingInCountIn(
+    rows: readonly Pick<BasicRow, "marcherId" | "start" | "end">[],
+    boxes: readonly { readonly start: number }[],
+): Set<number> {
+    const countIn = countInOf(boxes);
+    if (!countIn) return new Set();
+    return new Set(
+        rows
+            .filter((r) => r.start < countIn.end && r.end > countIn.start)
+            .map((r) => r.marcherId),
+    );
+}
 
 /** The holds of `holds` Basic can't edit inside (`heldArrivalLock`), with why */
 function lockedHolds(
@@ -135,8 +162,9 @@ export function lockedOnBox(
 
 /**
  * Splits a Basic edit's moves into the ones it may write and the locked marchers it drops: those
- * locked on its page, and those Held at its count from a move Basic can't edit (`heldLocks`). Any
- * other target (Expert, home, a range) passes through unchanged.
+ * locked on its page, and those Held at its count from a move Basic can't edit (`heldLocks`); in
+ * the count-in before page 1 (a home target with `countIn`), those with a move there
+ * (`countInLocked`). Any other target (Expert, home, a range) passes through unchanged.
  */
 export function withoutLockedMarchers<
     M extends Pick<TimelineMarcherMove, "marcherId">,
@@ -145,9 +173,11 @@ export function withoutLockedMarchers<
     moves: readonly M[],
     state: Pick<BasicLocksState, "boxes" | "locked"> &
         Partial<
-            Pick<BasicLocksState, "heldLocks">
+            Pick<BasicLocksState, "heldLocks" | "countInLocked">
         > = useBasicLocksStore.getState(),
 ): { moves: M[]; locked: number[] } {
+    if (target.kind === "home" && target.countIn)
+        return splitLocked(moves, state.countInLocked ?? new Set());
     if (target.kind !== "point") return { moves: [...moves], locked: [] };
     const locked = new Set(lockedOnBox(target.box, state).keys());
     // A count inside a hold edits the move arriving at its start (`isInsideHeldMark`), unless
@@ -159,6 +189,14 @@ export function withoutLockedMarchers<
             basicEditMovesHold(hold, target.box.start)
         )
             locked.add(hold.marcherId);
+    return splitLocked(moves, locked);
+}
+
+/** `moves` without the `locked` marchers', and the locked marchers among them. */
+function splitLocked<M extends Pick<TimelineMarcherMove, "marcherId">>(
+    moves: readonly M[],
+    locked: ReadonlySet<number>,
+): { moves: M[]; locked: number[] } {
     if (locked.size === 0) return { moves: [...moves], locked: [] };
     return {
         moves: moves.filter((m) => !locked.has(m.marcherId)),

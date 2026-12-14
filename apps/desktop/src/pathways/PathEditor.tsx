@@ -110,6 +110,8 @@ import {
 } from "./pathPenStore";
 import { drawingOf, ownLineDrawingOf } from "./pathPenMode";
 import { useOrderHoverProps } from "./marcherOrderStore";
+import { WalkFollowLabel } from "./WalkFollowLabel";
+import type { WalkFollow } from "./pathTarget";
 import {
     besideArc,
     besideArcReason,
@@ -259,6 +261,7 @@ function OwnPathsBar({
     const size = useBarSize(ref);
     const view = useFieldViewStore();
     const shapeBar = useShapeEditorRect((s) => s.rect);
+    const walk = sharedWalkOf(lines);
     const outline = useMemo(
         () =>
             lines.flatMap((line) => {
@@ -300,6 +303,12 @@ function OwnPathsBar({
                     count: lines.length,
                 })}
             </span>
+            {walk && (
+                <>
+                    <Divider />
+                    <WalkFollowLabel walk={walk} />
+                </>
+            )}
             <Divider />
             <IconButton
                 label={tolgee.t(
@@ -315,6 +324,22 @@ function OwnPathsBar({
             </IconButton>
         </div>
     );
+}
+
+/**
+ * The walk round a shape every one of `lines` is (#1208): the same shape, from the same count, so
+ * the bar names it once and Unlink from shape takes them all; null when they aren't all one walk
+ */
+function sharedWalkOf(lines: readonly OwnLine[]): WalkFollow | null {
+    const first = lines[0]?.target.walk;
+    if (!first) return null;
+    return lines.every(
+        (line) =>
+            line.target.walk?.shapeKey === first.shapeKey &&
+            line.target.walk.start === first.start,
+    )
+        ? first
+        : null;
 }
 
 const NO_MARCHERS: readonly XY[] = [];
@@ -925,6 +950,12 @@ function PathEditorBar({
                                     "Reverse leader",
                                 )}
                             </IconButton>
+                        </>
+                    )}
+                    {stored && session.target.walk && (
+                        <>
+                            <Divider />
+                            <WalkFollowLabel walk={session.target.walk} />
                         </>
                     )}
                     {stored && (

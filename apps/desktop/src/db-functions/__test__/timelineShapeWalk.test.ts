@@ -1,22 +1,21 @@
 import { expect } from "vitest";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { exactPieces, type ExactPath, type XY } from "@openmarch/core";
-import { DbConnection, describeDbTests, schema } from "@/test/base";
 import {
-    circleSpots,
-    outlineCircle,
-    radiusOf,
-} from "@/shapes/circle/circleGeometry";
+    exactEnd,
+    exactPieces,
+    followExactEnds,
+    type ExactPath,
+    type XY,
+} from "@openmarch/core";
+import { DbConnection, describeDbTests, schema } from "@/test/base";
+import { outlineCircle, radiusOf } from "@/shapes/circle/circleGeometry";
 import {
     performRedo,
     performUndo,
     resetTimelineChangeLog,
     transactionWithHistory,
 } from "../history";
-import {
-    deleteShapeRecipeInTransaction,
-    saveShapeRecipeInTransaction,
-} from "../shapeRecipes";
+import { deleteShapeRecipeInTransaction } from "../shapeRecipes";
 import {
     moveMarchersInTarget,
     type TimelineEditTarget,
@@ -34,6 +33,7 @@ import {
 } from "../timelineShapeWalk";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
+import { updateTimelineSlotDestinationInTransaction } from "../timelineTransitionsInTransaction";
 import {
     CENTER,
     circle,
@@ -46,9 +46,11 @@ import {
     placeCircleAtHome,
     playback,
     resolverOf,
+    routeOf,
     spots,
     tables,
     walk,
+    editCircle,
 } from "./shapeWalkShow";
 
 /**
@@ -111,6 +113,8 @@ describeDbTests("Walk round a shape: the data", (it) => {
                 shapeKey,
                 role: SHAPE_WALK_ROLE,
                 spots: 3,
+                // Counted on a loop of N spots, so a re-deal keeps the fraction (P6)
+                n: N,
             });
         }
         expect(await walksAreTrue(db)).toEqual([]);
@@ -182,34 +186,9 @@ describeDbTests("Walk round a shape: the data", (it) => {
         const { shapeKey, members } = await placeCircle(db);
         const done = await walk(db, shapeKey, 3);
         const walked = await tables(db);
-        const mark = (await db
-            .select()
-            .from(schema.timeline_shape_recipes)
-            .where(eq(schema.timeline_shape_recipes.id, shapeKey))
-            .get())!;
-        // The circle on the walk's first count twice as wide, only as a shape (nobody moves)
+        // The circle on the walk's first count twice as wide, its members moved onto it
         const bigger = outlineCircle(CENTER, 48, 0);
-        const at = circleSpots(bigger, N);
-        await transactionWithHistory(db, "editShape", (tx) =>
-            saveShapeRecipeInTransaction({
-                tx,
-                beat: mark.beat,
-                recipe: {
-                    kind: "circle",
-                    kindVersion: 2,
-                    params: { ...bigger, spots: N },
-                    orderMode: "keep",
-                    reverse: false,
-                },
-                members: members.map((marcherId, i) => ({
-                    marcherId,
-                    slot: i,
-                    x: at[i]!.x,
-                    y: at[i]!.y,
-                })),
-                replaces: shapeKey,
-            }),
-        );
+        await editCircle(db, shapeKey, members, bigger);
         expect(await walksAreTrue(db)).toEqual([]);
         const path = (await pathOf(db, done.walking[0]!.routeId))!;
         // Its arc runs round the bigger circle now
@@ -541,7 +520,7 @@ describeDbTests("Walk round a shape: the data", (it) => {
         expect(await walksAreTrue(db, { playback: true })).toEqual([]);
     });
 
-    it("walksAreTrue's playback check finds a walk whose path doesn't start where its walker stands", async ({
+    it("walksAreTrue finds a walk whose walker no longer stands where its path starts, with or without the playback check", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -569,11 +548,44 @@ describeDbTests("Walk round a shape: the data", (it) => {
                     eq(D.slot_index, row.slot),
                 ),
             );
-        // The link still says the same walk, so only the playback check sees it
+        // A member walks from the spot it stands on (P6): off it, its walk can't be worked out,
+        // which the playback check (on by default) reports as the link's own check does
+        for (const playback of [true, false]) {
+            const untrue = await walksAreTrue(db, { playback });
+            expect(untrue.map((u) => [u.marcherId, u.problem])).toEqual([
+                [members[0], "offSpot"],
+            ]);
+        }
+    });
+
+    it("walksAreTrue finds a walk whose path doesn't end on its end spot, once, with or without the playback check", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
         expect(await walksAreTrue(db)).toEqual([]);
-        const untrue = await walksAreTrue(db, { playback: true });
-        expect(untrue.map((u) => [u.marcherId, u.problem])).toEqual([
-            [members[0], "offStart"],
+        // The walk's stored path ending off its end spot, with the upkeep left out
+        const route = (await links(db))[0]!.route_id;
+        const path = JSON.parse(
+            (await routeOf(db, route)).exact_path!,
+        ) as ExactPath;
+        const R = schema.timeline_routes;
+        await db
+            .update(R)
+            .set({
+                exact_path: JSON.stringify(
+                    followExactEnds(path, {
+                        to: [exactEnd(path)[0] + 2, exactEnd(path)[1]],
+                    }),
+                ),
+            })
+            .where(eq(R.id, route));
+        expect(
+            (await walksAreTrue(db, { playback: false })).map((u) => u.problem),
+        ).toEqual(["stale"]);
+        expect((await walksAreTrue(db)).map((u) => u.problem)).toEqual([
+            "stale",
         ]);
     });
 
@@ -678,16 +690,35 @@ describeDbTests("Walk round a shape: the data", (it) => {
             });
             return transition!.id;
         });
-        const done = await transactionWithHistory(db, "walk", (tx) =>
-            writeShapeWalksInTransaction({
+        const done = await transactionWithHistory(db, "walk", async (tx) => {
+            const written = await writeShapeWalksInTransaction({
                 tx,
                 shapeKey,
                 startBeat: b.start_beat,
                 endBeat: b.end_beat,
                 spots: 3,
                 marcherIds: members,
-            }),
-        );
+            });
+            // Each walker's end spot where its walk lands, as Walk round shape writes them (P6:
+            // an end spot off where the walk ends makes its member leave)
+            for (const lane of await tx
+                .select()
+                .from(schema.timeline_lanes)
+                .all()) {
+                const route = (await tx
+                    .select()
+                    .from(schema.timeline_routes)
+                    .where(eq(schema.timeline_routes.id, lane.route_id))
+                    .get())!;
+                await updateTimelineSlotDestinationInTransaction({
+                    tx,
+                    transitionId: lane.transition_id,
+                    slotIndex: lane.slot_index,
+                    point: exactEnd(JSON.parse(route.exact_path!) as ExactPath),
+                });
+            }
+            return written;
+        });
         // The row the walk picked is taken over at its start: that member walks straight, and
         // its path isn't written on the other row, unlinked
         expect(done.straight).toEqual([{ marcherId: m, reason: "refused" }]);
@@ -834,26 +865,7 @@ describeDbTests("Walk round a shape: the data", (it) => {
 
         // The shape twice as wide on its own page: every part is worked out again from it, and
         // the parts still meet where the cuts are
-        await transactionWithHistory(db, "editShape", (tx) =>
-            saveShapeRecipeInTransaction({
-                tx,
-                beat: span.start,
-                recipe: {
-                    kind: "circle",
-                    kindVersion: 2,
-                    params: { ...outlineCircle(CENTER, 48, 0), spots: N },
-                    orderMode: "keep",
-                    reverse: false,
-                },
-                members: members.map((marcherId, i) => ({
-                    marcherId,
-                    slot: i,
-                    x: spots[i]!.x,
-                    y: spots[i]!.y,
-                })),
-                replaces: shapeKey,
-            }),
-        );
+        await editCircle(db, shapeKey, members, outlineCircle(CENTER, 48, 0));
         expect(await walksAreTrue(db)).toEqual([]);
         const byMember = await partsByMember(db);
         for (const chain of byMember.values()) {
