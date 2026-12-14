@@ -8,6 +8,12 @@
 export const AGENT_NAME_MAX = 40;
 
 /**
+ * The longest name shown on a request card and its pill, in characters (fork #1654): the card sits
+ * above a trusted Approve button, so the agent gets little room to write there.
+ */
+export const AGENT_CARD_NAME_MAX = 24;
+
+/**
  * Control characters, bidi controls and zero-width characters: they could hide text or reorder
  * what the person reads next to the name.
  */
@@ -28,6 +34,17 @@ export function cleanAgentName(raw: unknown): string | null {
     return chars.length <= AGENT_NAME_MAX
         ? cleaned
         : chars.slice(0, AGENT_NAME_MAX).join("").trimEnd();
+}
+
+/** `name` cut to `AGENT_CARD_NAME_MAX` characters, ending in "…" when cut */
+export function shortAgentName(name: string): string {
+    const chars = [...name];
+    return chars.length <= AGENT_CARD_NAME_MAX
+        ? name
+        : `${chars
+              .slice(0, AGENT_CARD_NAME_MAX - 1)
+              .join("")
+              .trimEnd()}…`;
 }
 
 /**

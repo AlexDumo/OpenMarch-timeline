@@ -140,6 +140,7 @@ describe("context tokens", () => {
         marcherIds: [3, 1],
         time: { kind: "range", start: 9, end: 17 },
         isolatedMoveId: null,
+        windowMoveId: null,
     };
 
     it("a token means what it froze while the person's context is the same", () => {
@@ -160,6 +161,10 @@ describe("context tokens", () => {
         });
         expect(
             resolveContextToken(token, { ...snapshot, marcherIds: [3] }),
+        ).toMatchObject({ code: "context_changed" });
+        // Another move over the same range (a clip the person clicked) is a change too
+        expect(
+            resolveContextToken(token, { ...snapshot, windowMoveId: 7 }),
         ).toMatchObject({ code: "context_changed" });
     });
 

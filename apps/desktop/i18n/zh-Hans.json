@@ -374,7 +374,6 @@
         "custom": "自定义",
         "disableOffset": "关闭偏移",
         "enableOffset": "启用偏移",
-        "groupNotice": "暂不支持编组",
         "nearestSteps": "{axis}轴取整步长",
         "none": "无",
         "offset": "偏移",
@@ -3054,7 +3053,6 @@
             "pickSeatTooltip": "选择座位：点击看台上的座位即可坐到那里",
             "venue": "场馆",
             "freeCamera": "自由视角",
-            "director": "导演",
             "followPerformer": "跟随队员",
             "followPerformerTooltip": "跟随队员：点击一名队员即可跟随",
             "following": "正在跟随 {name}",
@@ -3349,12 +3347,6 @@
             "skip": "跳过",
             "slide": "幻灯片",
             "slides": {
-                "pathways": {
-                    "label": "路径",
-                    "media": "占位图片：路径笔的演示片段尚未录制。",
-                    "text": "用路径笔为队员绘制带拐点的路径，队员就会沿它行走，而不是走直线。",
-                    "title": "路径"
-                },
                 "props": {
                     "label": "道具",
                     "media": "在3D视图中，一个琥珀色的平台沿场地后方滑动并转向，避开行进乐队。",

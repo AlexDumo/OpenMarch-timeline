@@ -263,12 +263,15 @@ export function planEquipmentSet({
 
 /**
  * What moving a cue changes: the beat it's on, how long it lasts (null: lasting), and how many
- * counts its change takes (a Facing turn's; null: instant).
+ * counts its change takes (a Facing turn's; null: instant). An agent's edit can also change what
+ * it sets (`value` and `settings`: another item, angle or on/off), keeping its id.
  */
 export interface CueChange {
     readonly beatId?: number;
     readonly length?: number | null;
     readonly transition?: number | null;
+    readonly value?: string;
+    readonly settings?: Record<string, unknown>;
 }
 
 /** Two cues that set the same thing: the same value, settings and turn */
@@ -303,10 +306,16 @@ export function planCueChange({
     const length = change.length === undefined ? cue.length : change.length;
     const transition =
         change.transition === undefined ? cue.transition : change.transition;
+    const value = change.value ?? cue.value;
+    const settings = change.settings ?? cue.settings;
+    const sameSettings =
+        JSON.stringify(settings) === JSON.stringify(cue.settings);
     if (
         beatId === cue.beatId &&
         length === cue.length &&
-        transition === cue.transition
+        transition === cue.transition &&
+        value === cue.value &&
+        sameSettings
     )
         return plan;
     const fields: ModifiedCueArgs = {
@@ -314,6 +323,8 @@ export function planCueChange({
         ...(beatId !== cue.beatId && { beatId }),
         ...(length !== cue.length && { length }),
         ...(transition !== cue.transition && { transition }),
+        ...(value !== cue.value && { value }),
+        ...(!sameSettings && { settings }),
     };
     if (
         cue.type !== "equipment" &&
@@ -324,17 +335,17 @@ export function planCueChange({
         return plan;
     }
     // A Facing cue joins one that sets the same angle and turn (#993)
-    const moved = { ...cue, transition };
+    const moved = { ...cue, transition, value, settings };
     const target = landOn({
         cues,
         type: cue.type,
         beatId,
         length,
-        value: cue.value,
+        value,
         matches:
             cue.type === "facing"
                 ? (c) => sameSetting(c, moved)
-                : (c) => c.value === cue.value,
+                : (c) => c.value === value,
         marcherIds: cue.marcherIds,
         except: cue.id,
         relabelFor,
@@ -422,6 +433,10 @@ export function withEquipmentSet(
                 ...(change.length !== undefined && { length: change.length }),
                 ...(change.transition !== undefined && {
                     transition: change.transition,
+                }),
+                ...(change.value !== undefined && { value: change.value }),
+                ...(change.settings !== undefined && {
+                    settings: change.settings,
                 }),
                 ...(change.marcherIds !== undefined && {
                     marcherIds: [...change.marcherIds],

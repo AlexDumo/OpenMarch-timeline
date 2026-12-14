@@ -382,7 +382,6 @@
         "custom": "Custom",
         "disableOffset": "I-off ang offset",
         "enableOffset": "I-on ang offset",
-        "groupNotice": "Hindi pa gumagana sa mga grupo",
         "nearestSteps": "Pinakamalapit na hakbang sa {axis}",
         "none": "Wala",
         "offset": "Offset",
@@ -3220,7 +3219,6 @@
             "pickSeatTooltip": "Pumili ng upuan: i-click ang isang upuan sa stands para doon maupo",
             "venue": "Venue",
             "freeCamera": "Malayang view",
-            "director": "Director",
             "followPerformer": "Sundan ang isang miyembro",
             "followPerformerTooltip": "Sundan ang isang miyembro: i-click ang isang miyembro para sundan siya",
             "following": "Sinusundan si {name}",
@@ -3515,12 +3513,6 @@
             "skip": "Laktawan",
             "slide": "Slide",
             "slides": {
-                "pathways": {
-                    "label": "Mga daanan",
-                    "media": "Pansamantalang larawan: hindi pa nare-record ang clip ng Path pen.",
-                    "text": "Gumuhit ng daanang may mga kanto para sa isang miyembro gamit ang Path pen, at iyon ang lalakaran niya sa halip na tuwid na linya.",
-                    "title": "Mga daanan"
-                },
                 "props": {
                     "label": "Mga prop",
                     "media": "Sa 3D View, dumudulas sa likod ng field ang isang amber na riser at umiikot, malayo sa marching band.",

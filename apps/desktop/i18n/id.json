@@ -382,7 +382,6 @@
         "custom": "Kustom",
         "disableOffset": "Nonaktifkan offset",
         "enableOffset": "Aktifkan offset",
-        "groupNotice": "Belum berfungsi untuk kelompok",
         "nearestSteps": "Langkah {axis} terdekat",
         "none": "Tidak ada",
         "offset": "Offset",
@@ -3220,7 +3219,6 @@
             "pickSeatTooltip": "Pilih kursi: klik kursi di tribun untuk duduk di sana",
             "venue": "Tempat",
             "freeCamera": "Tampilan bebas",
-            "director": "Sutradara",
             "followPerformer": "Ikuti pemain",
             "followPerformerTooltip": "Ikuti pemain: klik pemain untuk mengikutinya",
             "following": "Mengikuti {name}",
@@ -3515,12 +3513,6 @@
             "skip": "Lewati",
             "slide": "Slide",
             "slides": {
-                "pathways": {
-                    "label": "Jalur",
-                    "media": "Gambar sementara: klip Pena jalur belum direkam.",
-                    "text": "Gambar jalur bersudut untuk pemain dengan Pena jalur, dan pemain akan menempuhnya alih-alih garis lurus.",
-                    "title": "Jalur"
-                },
                 "props": {
                     "label": "Properti",
                     "media": "Di Tampilan 3D, sebuah riser berwarna kuning tua bergeser di sepanjang bagian belakang lapangan lalu berputar, tanpa mengenai marching band.",

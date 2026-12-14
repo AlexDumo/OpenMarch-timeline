@@ -339,7 +339,7 @@ describe("parseShortcutsFile", () => {
         expect(result.renamed).toBe(1);
     });
 
-    it("counts a command the file adds to a key the defaults already share", () => {
+    it("doesn't count a key the defaults already share, or one the file takes off them, but counts one the file gives two commands", () => {
         const actions: Record<string, ActionDefinition> = {
             a: {
                 labelKey: "x",
@@ -366,8 +366,15 @@ describe("parseShortcutsFile", () => {
             actions,
         );
         expect(shared.ok && shared.imported.conflicts).toEqual([]);
+        // A key the file chooses moves off the commands that only have it by default
         const added = parseShortcutsFile(file({ c: ["K"] }), "mac", actions);
-        expect(added.ok && added.imported.conflicts).toEqual(["K"]);
+        expect(added.ok && added.imported.conflicts).toEqual([]);
+        const twice = parseShortcutsFile(
+            file({ a: ["L"], b: ["L"] }),
+            "mac",
+            actions,
+        );
+        expect(twice.ok && twice.imported.conflicts).toEqual(["L"]);
     });
 });
 

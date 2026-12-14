@@ -10,6 +10,7 @@ import {
 import {
     app,
     autoUpdater as nativeAutoUpdater,
+    type BaseWindow,
     BrowserWindow,
     shell,
     ipcMain,
@@ -18,7 +19,9 @@ import {
 } from "electron";
 import Store from "electron-store";
 import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
+import { closeActionFor } from "./close-window";
 import { createLaunchFile } from "./launchFile";
+import { startupShowToOpen } from "./startupShow";
 import * as fs from "fs";
 import { release } from "node:os";
 import {
@@ -84,8 +87,19 @@ import {
     discordPresenceEnabled,
     discordShowNameEnabled,
 } from "../../src/discord/discordPresenceSettings";
+import { relaunchApp } from "./relaunch";
 import { textContextMenuTemplate } from "./textContextMenu";
-import { openSettingsWindow } from "./settings-window";
+import {
+    isSettingsWindowContents,
+    openSettingsWindow,
+} from "./settings-window";
+import { createSettingsGate } from "./settingsGate";
+import {
+    AGENTS_TURN_OFF_CHANNEL,
+    ANALYTICS_SET_CONSENT_CHANNEL,
+    SETTINGS_SET_FROM_AGENT_CHANNEL,
+    WORKING_COPY_SET_SAVES_CHANNEL,
+} from "../../src/settings/settingsChannels";
 import { registerReports, rememberDrillFile } from "./reports";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import { handleWindowOpen } from "./window-open-policy";
@@ -98,6 +112,7 @@ import {
     clearRecentFiles,
     updateRecentFileSvgPreview,
     clearMissingRecentFiles,
+    onRecentFilesChange,
 } from "./services/recent-files-service";
 import type AudioFile from "../../src/global/classes/AudioFile";
 import {
@@ -118,6 +133,7 @@ import {
     createUpdateController,
     getAutoUpdater,
     type InstallAttempt,
+    installsOnQuit,
     type UpdateController,
     updateUnsupportedReason,
 } from "./update";
@@ -188,7 +204,6 @@ import {
 import type { WindowDefaults } from "./window-placement";
 import {
     LIST_DISPLAYS_CHANNEL,
-    WINDOW_OPEN_ON_SETTINGS,
     type DisplaysResponse,
 } from "../../src/settings/windowPlacementSettings";
 import { withAppCsp } from "./workerCsp";
@@ -204,7 +219,6 @@ import {
     moveRendererStorage,
 } from "./rendererStorageMove";
 import { startAgentsHost, type AgentsHost } from "./agents/agentsHost";
-import { touchesAgentsSettings } from "./agents/agentsSettings";
 import {
     initAuthBeforeReady,
     initAuthAfterReady,
@@ -297,51 +311,58 @@ const discordPresence = createDiscordPresence({
 });
 onMainLanguageChange(() => discordPresence.refresh());
 
-ipcMain.on("settings:set", (event, settings) => {
-    for (const [key, value] of Object.entries(settings)) {
-        store.set(key, value);
-    }
-    broadcastSettingsChanged(event.sender, settings);
-
-    // A display just chosen in Settings: an open window moves there now
-    if (WINDOW_OPEN_ON_SETTINGS.editor in settings)
-        moveToChosenDisplay(store, "editor", win, EDITOR_WINDOW_DEFAULTS);
-    if (WINDOW_OPEN_ON_SETTINGS.view3d in settings)
+const settingsGate = createSettingsGate<Electron.WebContents>({
+    store,
+    isSettingsWindow: (sender) => isSettingsWindowContents(sender),
+    isEditorWindow: (sender) =>
+        win !== null && !win.isDestroyed() && win.webContents === sender,
+    broadcastToOthers: (sender, change) =>
+        broadcastSettingsChanged(sender, change),
+    broadcastToAll: (change) => broadcastSettingsChangedToAll(change),
+    onEditorDisplayChanged: () =>
+        moveToChosenDisplay(store, "editor", win, EDITOR_WINDOW_DEFAULTS),
+    onView3dDisplayChanged: () =>
         moveToChosenDisplay(
             store,
             "view3d",
             getView3dWindow(),
             VIEW3D_WINDOW_DEFAULTS,
-        );
-
-    if (Object.prototype.hasOwnProperty.call(settings, "language")) {
-        setMainLanguage(settings.language);
-    }
-
+        ),
+    onLanguageChanged: (language) => setMainLanguage(language),
     // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
     // working copy, not this setting (see onSessionChange).
-    if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
-        showApplicationMenu();
-
+    onEditorModeChanged: () => showApplicationMenu(),
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
     // until it closes; the next open edits in place. Unpublished changes from earlier sessions
     // are still offered (ADR 0018).
-    if (settings[WORKING_COPY_SETTING] === false)
-        void workingCopies.current?.flush("setting-off");
-
-    if (Object.prototype.hasOwnProperty.call(settings, "automaticUpdates"))
-        updates?.setAutomaticDownload(
-            automaticUpdatesAreEnabled(settings.automaticUpdates),
-        );
-
-    if (
-        DISCORD_PRESENCE_SETTING in settings ||
-        DISCORD_SHOW_NAME_SETTING in settings
-    )
-        discordPresence.refresh();
-
+    onWorkingCopyDisabled: () =>
+        void workingCopies.current?.flush("setting-off"),
+    onAutomaticUpdatesChanged: (enabled) =>
+        updates?.setAutomaticDownload(enabled),
+    onDiscordSettingsChanged: () => discordPresence.refresh(),
     // The Agents switches (ADR 0022): off closes every agent connection at once
-    if (touchesAgentsSettings(settings)) void agents?.applySettings();
+    onAgentsSettingsChanged: () => agents?.applySettings(),
+    onRefused: (message) => console.warn(message),
+});
+
+ipcMain.on("settings:set", (event, settings) => {
+    settingsGate.setFromRenderer(event.sender, settings);
+});
+
+ipcMain.handle(SETTINGS_SET_FROM_AGENT_CHANNEL, (event, settings) => {
+    return settingsGate.setFromAgent(event.sender, settings);
+});
+
+ipcMain.on(AGENTS_TURN_OFF_CHANNEL, (event) => {
+    settingsGate.turnOffAgents(event.sender);
+});
+
+ipcMain.on(ANALYTICS_SET_CONSENT_CHANNEL, (event, optOut) => {
+    settingsGate.setAnalyticsConsent(event.sender, optOut);
+});
+
+ipcMain.handle(WORKING_COPY_SET_SAVES_CHANNEL, (event, enabled) => {
+    return settingsGate.setWorkingCopySaves(event.sender, enabled);
 });
 
 ipcMain.handle("settings:get", (_, key) => {
@@ -610,11 +631,15 @@ async function createWindow(title?: string) {
 }
 
 function resolveStartupDatabasePath(): string {
-    let pathToOpen = store.get("databasePath") as string;
-    const pathFromArgs =
-        launchFile.takeAtStartup() ??
-        process.argv.find((arg) => arg.endsWith(".dots"));
-    if (pathFromArgs) pathToOpen = pathFromArgs;
+    const { path: pathToOpen, forgetRemembered } = startupShowToOpen({
+        remembered: store.get("databasePath") as string | undefined,
+        fromLaunch:
+            launchFile.takeAtStartup() ??
+            process.argv.find((arg) => arg.endsWith(".dots")),
+        isPageEraFile,
+    });
+    // Just updated from 0.1: the launch page shows it in recent files instead
+    if (forgetRemembered) store.delete("databasePath");
     console.log(
         "Show to open at startup:",
         pathToOpen ? `one in ${whereIs(pathToOpen)}` : "none",
@@ -1059,6 +1084,18 @@ app.on("will-quit", () => {
 /** Linux: where the update put the new AppImage, if it named it differently */
 let installedAppImage: string | undefined;
 
+/** Linux: "deb" when installed from our .deb (electron-builder writes `resources/package-type`) */
+function linuxPackageType(): string | null {
+    if (process.platform !== "linux" || !app.isPackaged) return null;
+    try {
+        return fs
+            .readFileSync(join(process.resourcesPath, "package-type"), "utf8")
+            .trim();
+    } catch {
+        return null;
+    }
+}
+
 function startUpdates(): UpdateController {
     getAutoUpdater().on("appimage-filename-updated", (path: string) => {
         installedAppImage = path;
@@ -1067,6 +1104,7 @@ function startUpdates(): UpdateController {
         for (const window of BrowserWindow.getAllWindows())
             window.webContents.send(UPDATE_IPC_CHANNELS.state, state);
     };
+    const packageType = linuxPackageType();
     const controller = createUpdateController({
         updater: getAutoUpdater(),
         currentVersion: app.getVersion(),
@@ -1077,6 +1115,12 @@ function startUpdates(): UpdateController {
             hasFeed:
                 app.isPackaged &&
                 fs.existsSync(join(process.resourcesPath, "app-update.yml")),
+            packageType,
+        }),
+        installOnQuit: installsOnQuit({
+            platform: process.platform,
+            env: process.env,
+            packageType,
         }),
         needsMoveToApplications: () => isMacOS && !app.isInApplicationsFolder(),
         automaticDownload: automaticUpdatesAreEnabled(
@@ -1094,19 +1138,27 @@ function startUpdates(): UpdateController {
             store.set(INSTALL_ATTEMPT_KEY, attempt),
         prepareToQuit: closeShowForRestart,
         nativeStaging: isMacOS ? nativeAutoUpdater : undefined,
+        // Linux opens the installed app itself, never through electron-updater's
+        // `app.relaunch` (`relaunchApp`): an AppImage its new file, a .deb the same path
         relaunchAfterInstall:
             process.platform === "linux"
                 ? () =>
-                      app.relaunch({
-                          execPath: installedAppImage ?? process.env.APPIMAGE,
-                          args: [],
-                      })
+                      relaunchApp(
+                          process.env.APPIMAGE
+                              ? {
+                                    execPath:
+                                        installedAppImage ??
+                                        process.env.APPIMAGE,
+                                    args: [],
+                                }
+                              : {},
+                      )
                 : undefined,
         relaunch: () => {
             // Quitting already, just slowly (a conversion worker stopping): the installer
             // reopens the app, so don't open a second one
             if (appIsQuitting) return;
-            app.relaunch();
+            relaunchApp();
             app.exit(0);
         },
     });
@@ -1206,10 +1258,13 @@ function initGetters() {
     });
 
     // Video export (streamed file writing)
-    ipcMain.handle("export:videoStart", async (_, fileExtension: string) => {
-        await publishBeforeExport();
-        return await VideoExportService.start(fileExtension);
-    });
+    ipcMain.handle(
+        "export:videoStart",
+        async (event, fileExtension: string) => {
+            await publishBeforeExport();
+            return await VideoExportService.start(fileExtension, event.sender);
+        },
+    );
     ipcMain.handle(
         "export:videoChunk",
         async (_, sessionId: string, data: Uint8Array, position: number) => {
@@ -1316,7 +1371,8 @@ ipcMain.on("window:close", (event) => {
     sender?.close();
 });
 
-ipcMain.handle("settings:open", () => {
+/** Opens the Settings window, or brings it to the front: from the editor or Settings… in the menu */
+export function openSettings() {
     openSettingsWindow({
         store,
         parent: win,
@@ -1327,7 +1383,34 @@ ipcMain.handle("settings:open", () => {
                 ? void settings.loadURL(`${url}#settings`)
                 : void settings.loadURL(`${APP_INDEX_URL}#settings`),
     });
-});
+}
+
+ipcMain.handle("settings:open", () => openSettings());
+
+/**
+ * File ▸ Close (Cmd+W, Ctrl+W elsewhere): closes the window in front, or in the editor the show,
+ * since closing the editor quits the app (`closeActionFor`).
+ */
+export function closeFromMenu(focused: BaseWindow | undefined) {
+    const action = closeActionIn(focused);
+    if (action === "closeShow") void closeCurrentFile();
+    else if (action === "closeWindow") focused?.close();
+}
+
+/** What File ▸ Close would do in `window`: "nothing" greys it out */
+function closeActionIn(window: BaseWindow | null | undefined) {
+    if (!window || window.isDestroyed()) return "nothing";
+    return closeActionFor({
+        isEditor: window === win,
+        showOpen: DatabaseServices.databaseIsReady(),
+        newShowDraft: !!currentNewShowDraftPath,
+    });
+}
+
+/** File ▸ Open Recent: opens the show as the launch page's recent shows do */
+export function openRecentFromMenu(filePath: string) {
+    return openRecentFile(filePath);
+}
 
 registerReports({ getMainWindow: () => win });
 
@@ -1344,12 +1427,25 @@ function broadcastSettingsChanged(
     }
 }
 
+/** Tells every open window, including the sender (used for agent setting writes). */
+function broadcastSettingsChangedToAll(change: Record<string, unknown>) {
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed())
+            window.webContents.send("settings:changed", change);
+    }
+}
+
 /** The application menu, in the current app language. */
 let applicationMenu: Menu | null = null;
 /** Which of the menu's ticked items are on, as the editor last said (`MENU_CHECKED_CHANNEL`) */
 let menuChecked: Record<string, boolean> = {};
 /** What Undo and Redo would do, as the editor last said (`MENU_HISTORY_CHANNEL`) */
 let menuHistory: MenuHistoryLabels = { undo: null, redo: null };
+/**
+ * File ▸ Open Recent's shows, read again only when the list changes: the menu is built after every
+ * edit (Undo's name), and reading the list checks each file on disk.
+ */
+let menuRecentFiles: ReturnType<typeof getRecentFiles> | null = null;
 
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
@@ -1357,9 +1453,18 @@ function showApplicationMenu() {
         saveNow: showsSaveNow(workingCopies),
         checked: menuChecked,
         history: menuHistory,
+        recentFiles: (menuRecentFiles ??= getRecentFiles()),
+        closeEnabled: () =>
+            closeActionIn(BrowserWindow.getFocusedWindow()) !== "nothing",
     });
     Menu.setApplicationMenu(applicationMenu);
 }
+
+// File ▸ Open Recent follows the recent shows
+onRecentFilesChange(() => {
+    menuRecentFiles = null;
+    if (app.isReady()) showApplicationMenu();
+});
 
 // The editor names the step Undo and Redo would take back (ADR 0022 §2); the menu is built again
 ipcMain.on(MENU_HISTORY_CHANNEL, (event, payload: unknown) => {

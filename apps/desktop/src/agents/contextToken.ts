@@ -1,3 +1,4 @@
+import { encodeIds } from "./agentIds";
 import { getSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import {
     useTimelineSelectionStore,
@@ -23,6 +24,11 @@ export interface ContextSnapshot {
     readonly time: TimelineEditSelection;
     /** The isolated move's id, when a move is isolated */
     readonly isolatedMoveId: number | null;
+    /**
+     * The move the time selection stands for when several share its range (UI-25: a clip the
+     * person clicked); null for the page's own
+     */
+    readonly windowMoveId: number | null;
 }
 
 /** How many tokens are kept; older ones are forgotten (`unknown_context`) */
@@ -45,6 +51,7 @@ export function currentContextSnapshot(): ContextSnapshot {
         marcherIds: getSelectedMarchers().map((marcher) => marcher.id),
         time: timeline.selection,
         isolatedMoveId: timeline.isolation?.timelineId ?? null,
+        windowMoveId: timeline.windowTimelineId,
     };
 }
 
@@ -71,12 +78,13 @@ const sameIds = (a: readonly number[], b: readonly number[]) => {
     return b.every((id) => set.has(id));
 };
 
-/** Whether two snapshots name the same selection, time selection and isolated move */
+/** Whether two snapshots name the same selection, time selection, isolated move and selected move */
 export function sameContext(a: ContextSnapshot, b: ContextSnapshot): boolean {
     return (
         sameIds(a.marcherIds, b.marcherIds) &&
         sameTime(a.time, b.time) &&
-        a.isolatedMoveId === b.isolatedMoveId
+        a.isolatedMoveId === b.isolatedMoveId &&
+        a.windowMoveId === b.windowMoveId
     );
 }
 
@@ -108,4 +116,24 @@ export function resolveContextToken(
 /** Forgets every token. Called when a show opens or closes. */
 export function resetContextTokens(): void {
     tokens.clear();
+}
+
+/**
+ * A context as an agent reads it in a `context_changed` refusal's `current`: ids already prefixed
+ * (`current` is free-form JSON, so the result encoder can't)
+ */
+export function contextForAgents(
+    context: ContextSnapshot,
+): Record<string, unknown> {
+    const { time } = context;
+    return {
+        selection: encodeIds("m", context.marcherIds),
+        time: {
+            kind: time.kind,
+            ...(time.kind === "range"
+                ? { start_beat: time.start, end_beat: time.end }
+                : {}),
+        },
+        isolated_move: context.isolatedMoveId !== null,
+    };
 }
