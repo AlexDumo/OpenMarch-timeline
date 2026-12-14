@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import {
     createResolver,
@@ -10,8 +11,11 @@ import { readTimelineTables } from "@/timeline/timelineRows";
 import {
     circleSpots,
     outlineCircle,
+    radiusOf,
     type CircleParams,
 } from "@/shapes/circle/circleGeometry";
+import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
+import { onShapeWalkReport, type WalkUpkeep } from "../shapeWalkUpkeep";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import {
     moveMarchersInTarget,
@@ -236,4 +240,115 @@ export async function placeCircleAtHome(db: DbConnection) {
         },
     });
     return { shapeKey, members };
+}
+
+export const near = (a: XY, b: { x: number; y: number }, tol = 1e-6) =>
+    Math.hypot(a[0] - b.x, a[1] - b.y) <= tol;
+
+/** What the walk upkeep reported over `edit`, as its listeners hear it once the edit commits */
+export async function reported(
+    edit: () => Promise<unknown>,
+): Promise<WalkUpkeep> {
+    const out = {
+        rewritten: [] as number[],
+        endsMoved: [] as number[],
+        joined: [] as WalkUpkeep["joined"][number][],
+        ended: [] as WalkUpkeep["ended"][number][],
+    };
+    const stop = onShapeWalkReport((did) => {
+        out.rewritten.push(...did.rewritten);
+        out.endsMoved.push(...did.endsMoved);
+        out.joined.push(...did.joined);
+        out.ended.push(...did.ended);
+    });
+    try {
+        await edit();
+        return out;
+    } finally {
+        stop();
+    }
+}
+
+/** Each member lands `count` spots on round `params`, along it all the way */
+export async function expectWalkRound(
+    db: DbConnection,
+    members: readonly number[],
+    params: CircleParams,
+    count: number,
+) {
+    const { b } = await moves(db);
+    const r = await resolverOf(db);
+    const at = circleSpots(params, members.length);
+    const radius = radiusOf(params, members.length);
+    members.forEach((m, i) => {
+        expect(near(r.positionAt(m, b.start_beat), at[i]!)).toBe(true);
+        expect(
+            near(
+                r.positionAt(m, b.end_beat),
+                at[(i + count) % members.length]!,
+            ),
+        ).toBe(true);
+        for (let k = 1; k < 16; k++) {
+            const p = r.positionAt(
+                m,
+                b.start_beat + ((b.end_beat - b.start_beat) * k) / 16,
+            );
+            expect(
+                Math.abs(
+                    Math.hypot(p[0] - params.center.x, p[1] - params.center.y) -
+                        radius,
+                ),
+            ).toBeLessThan(1e-6);
+        }
+    });
+}
+
+/** `marcherId` walks the move straight, from where it starts to where it ends */
+export async function expectStraight(db: DbConnection, marcherId: number) {
+    const { b } = await moves(db);
+    const r = await resolverOf(db);
+    const A = r.positionAt(marcherId, b.start_beat);
+    const B = r.positionAt(marcherId, b.end_beat);
+    for (let k = 1; k < 8; k++) {
+        const f = k / 8;
+        const p = r.positionAt(
+            marcherId,
+            b.start_beat + (b.end_beat - b.start_beat) * f,
+        );
+        expect(
+            near(p, {
+                x: A[0] + (B[0] - A[0]) * f,
+                y: A[1] + (B[1] - A[1]) * f,
+            }),
+        ).toBe(true);
+    }
+}
+
+/**
+ * A drag of `moves` at count `beat` as the canvas writes it: the moves through `target` with the
+ * placed shapes kept true (`boxMembershipEdit`, which saves a mark of a shape a member leaves).
+ * The members who left a shape.
+ */
+export async function dragAsCanvas(
+    db: DbConnection,
+    target: TimelineEditTarget,
+    beat: number,
+    moves: { marcherId: number; x: number; y: number }[],
+) {
+    const r = await resolverOf(db);
+    const membership = boxMembershipEdit({
+        moves,
+        beat,
+        positionOf: (id, at) => {
+            const [x, y] = r.positionAt(id, at ?? beat);
+            return { x, y };
+        },
+    });
+    await moveMarchersInTarget({
+        db,
+        target,
+        moves,
+        afterWrite: membership.afterWrite,
+    });
+    return membership.leaves.flatMap((l) => l.left);
 }

@@ -7,7 +7,7 @@ import {
     type ExactShape,
 } from "@openmarch/core";
 import { circleLoop, polygonLoop, type KindLoop } from "../loop";
-import { loopSpot, loopWalkPath } from "../loopWalk";
+import { loopSpot, loopWalkPath, scaledSpots } from "../loopWalk";
 
 /**
  * A walk round a loop as an exact path (bean council D3, P5; #1208): spots it passes on the way
@@ -149,5 +149,30 @@ describe("loopWalkPath", () => {
         const path = loopWalkPath(loop, 0, 4, TICKS)!;
         expect(kinds(path)).toEqual(["arc", "arc", "points"]);
         expect(exactPieces(path)).toHaveLength(4);
+    });
+});
+
+describe("scaledSpots", () => {
+    it("keeps the walk's slide as a fraction of the loop when its spot count changes", () => {
+        // One lap stays one lap
+        expect(scaledSpots(12, 12, 13)).toBe(13);
+        expect(scaledSpots(-12, 12, 11)).toBe(-11);
+        // A part of a lap is rounded to the nearest spot
+        expect(scaledSpots(3, 12, 13)).toBe(3);
+        expect(scaledSpots(6, 12, 24)).toBe(12);
+        // Eight laps stay eight laps
+        expect(scaledSpots(96, 12, 11)).toBe(88);
+    });
+
+    it("never stops the walk, and never walks it past eight laps", () => {
+        expect(scaledSpots(1, 12, 4)).toBe(1);
+        expect(scaledSpots(-1, 12, 4)).toBe(-1);
+        expect(scaledSpots(96, 12, 13)).toBe(8 * 13);
+    });
+
+    it("leaves the count as it is where the loop's count is the same or unknown", () => {
+        expect(scaledSpots(5, 12, 12)).toBe(5);
+        expect(scaledSpots(5, 0, 12)).toBe(5);
+        expect(scaledSpots(5, 12, 0)).toBe(5);
     });
 });

@@ -1,21 +1,14 @@
 import { expect } from "vitest";
-import type { XY } from "@openmarch/core";
-import { DbConnection, describeDbTests } from "@/test/base";
+import { describeDbTests } from "@/test/base";
 import {
     circleSpots,
     outlineCircle,
     radiusOf,
-    type CircleParams,
 } from "@/shapes/circle/circleGeometry";
 import { insertCounts } from "@/tempo/tempoWrites";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { deleteShapeRecipeInTransaction } from "../shapeRecipes";
-import {
-    LEAVES,
-    onShapeWalkReport,
-    walksAreTrue,
-    type WalkUpkeep,
-} from "../shapeWalkUpkeep";
+import { LEAVES, walksAreTrue } from "../shapeWalkUpkeep";
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { resizeTimeline } from "../timelineResize";
@@ -27,7 +20,11 @@ import {
     circle,
     CENTER,
     editCircle,
+    expectStraight,
+    expectWalkRound,
     links,
+    near,
+    reported,
     moves,
     N,
     placeCircle,
@@ -45,86 +42,6 @@ import {
  * the shape deleted, or Unlink, ends the links and keeps playback as it was. The upkeep's report
  * (`ended`, `joined`, through `onShapeWalkReport`) is read here; nothing is shown.
  */
-
-const near = (a: XY, b: { x: number; y: number }, tol = 1e-6) =>
-    Math.hypot(a[0] - b.x, a[1] - b.y) <= tol;
-
-/** What the walk upkeep reported over `edit`, as its listeners hear it once the edit commits */
-async function reported(edit: () => Promise<unknown>): Promise<WalkUpkeep> {
-    const out = {
-        rewritten: [] as number[],
-        endsMoved: [] as number[],
-        joined: [] as WalkUpkeep["joined"][number][],
-        ended: [] as WalkUpkeep["ended"][number][],
-    };
-    const stop = onShapeWalkReport((did) => {
-        out.rewritten.push(...did.rewritten);
-        out.endsMoved.push(...did.endsMoved);
-        out.joined.push(...did.joined);
-        out.ended.push(...did.ended);
-    });
-    try {
-        await edit();
-        return out;
-    } finally {
-        stop();
-    }
-}
-
-/** Each member lands `count` spots on round `params`, along it all the way */
-async function expectWalkRound(
-    db: DbConnection,
-    members: readonly number[],
-    params: CircleParams,
-    count: number,
-) {
-    const { b } = await moves(db);
-    const r = await resolverOf(db);
-    const at = circleSpots(params, members.length);
-    const radius = radiusOf(params, members.length);
-    members.forEach((m, i) => {
-        expect(near(r.positionAt(m, b.start_beat), at[i]!)).toBe(true);
-        expect(
-            near(
-                r.positionAt(m, b.end_beat),
-                at[(i + count) % members.length]!,
-            ),
-        ).toBe(true);
-        for (let k = 1; k < 16; k++) {
-            const p = r.positionAt(
-                m,
-                b.start_beat + ((b.end_beat - b.start_beat) * k) / 16,
-            );
-            expect(
-                Math.abs(
-                    Math.hypot(p[0] - params.center.x, p[1] - params.center.y) -
-                        radius,
-                ),
-            ).toBeLessThan(1e-6);
-        }
-    });
-}
-
-/** `marcherId` walks the move straight, from where it starts to where it ends */
-async function expectStraight(db: DbConnection, marcherId: number) {
-    const { b } = await moves(db);
-    const r = await resolverOf(db);
-    const A = r.positionAt(marcherId, b.start_beat);
-    const B = r.positionAt(marcherId, b.end_beat);
-    for (let k = 1; k < 8; k++) {
-        const f = k / 8;
-        const p = r.positionAt(
-            marcherId,
-            b.start_beat + (b.end_beat - b.start_beat) * f,
-        );
-        expect(
-            near(p, {
-                x: A[0] + (B[0] - A[0]) * f,
-                y: A[1] + (B[1] - A[1]) * f,
-            }),
-        ).toBe(true);
-    }
-}
 
 /** The owner's circle on page 14 made bigger, turned and moved (#1208, 2026-12-07) */
 const EDITED = outlineCircle({ x: 430, y: 280 }, 36, Math.PI / 6);

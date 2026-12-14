@@ -110,6 +110,8 @@ describeDbTests("Walk round a shape: the data", (it) => {
                 shapeKey,
                 role: SHAPE_WALK_ROLE,
                 spots: 3,
+                // Counted on a loop of N spots, so a re-deal keeps the fraction (P6)
+                n: N,
             });
         }
         expect(await walksAreTrue(db)).toEqual([]);

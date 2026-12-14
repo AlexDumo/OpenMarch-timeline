@@ -24,6 +24,7 @@ import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
 import {
     CENTER,
+    dragAsCanvas,
     editCircle,
     links,
     moves,
@@ -75,6 +76,14 @@ type Step =
           kind: "carriedDrag";
           member: number;
           next: boolean;
+          dx: number;
+          dy: number;
+          basic: boolean;
+      }
+    | {
+          kind: "canvasDrag";
+          member: number;
+          where: "mark" | "home" | "end" | "next";
           dx: number;
           dy: number;
           basic: boolean;
@@ -145,6 +154,22 @@ const step: fc.Arbitrary<Step> = fc.oneof(
             kind: fc.constant("members" as const),
             more: fc.boolean(),
             interval: fc.constantFrom(16, 24, 40),
+        }),
+    },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("canvasDrag" as const),
+            member,
+            where: fc.constantFrom(
+                "mark" as const,
+                "home" as const,
+                "end" as const,
+                "next" as const,
+            ),
+            dx: fc.constantFrom(0, 0.5, 3),
+            dy: fc.constantFrom(0, -2),
+            basic: fc.boolean(),
         }),
     },
     {
@@ -350,6 +375,26 @@ async function run(
                               ]
                             : [{ marcherId: m, x: mx + 2, y: my }],
                 });
+                return said;
+            }
+            case "canvasDrag": {
+                // As the field drags: the drag's own shape bookkeeping (a member dragged off
+                // leaves; at a count the shape is only carried to, a mark of it is saved there)
+                const move = s.where === "next" ? next : walkMove;
+                const [target, beat]: [TimelineEditTarget, number] =
+                    s.where === "mark"
+                        ? [markTarget, markBeat]
+                        : s.where === "home"
+                          ? [{ kind: "home" }, 0]
+                          : [
+                                s.basic ? pointAtEnd(move) : range(move),
+                                move.end_beat,
+                            ];
+                const m = members[s.member]!;
+                const [x, y] = (await resolverOf(db)).positionAt(m, beat);
+                await dragAsCanvas(db, target, beat, [
+                    { marcherId: m, x: x + s.dx, y: y + s.dy },
+                ]);
                 return said;
             }
             case "carriedDrag": {

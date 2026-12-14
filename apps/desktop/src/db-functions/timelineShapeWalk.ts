@@ -41,8 +41,12 @@ import {
     type TimelineEditTarget,
     type TimelineMoveResult,
 } from "./timelineMoves";
-import { refuse } from "./timelineErrors";
-import { trimHeldMarksUnderRowsInTransaction } from "./timelineHeldMarks";
+import { NothingToDo, refuse } from "./timelineErrors";
+import {
+    restoreHoldsNotWalkedInTransaction,
+    trimHeldMarksUnderRowsInTransaction,
+    walkOutOfHoldsInTransaction,
+} from "./timelineHeldMarks";
 import { transactionWithHistory } from "./history";
 import { text } from "@/timeline/timelineText";
 
@@ -138,12 +142,16 @@ export async function writeShapeWalksInTransaction({
         });
     }
     const derived = await deriveSites(tx, sites);
-    const toWrite: { site: (typeof sites)[number]; path: ExactPath }[] = [];
+    const toWrite: {
+        site: (typeof sites)[number];
+        path: ExactPath;
+        n: number;
+    }[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
         if ("ended" in d)
             straight.push({ marcherId: site.marcherId!, reason: d.ended });
-        else toWrite.push({ site, path: d.path });
+        else toWrite.push({ site, path: d.path, n: d.n });
     });
     const written = await setExactPathsInTransaction({
         tx,
@@ -159,7 +167,7 @@ export async function writeShapeWalksInTransaction({
     const walking: { marcherId: number; routeId: number }[] = [];
     const S = schema.timeline_route_sources;
     for (let i = 0; i < toWrite.length; i++) {
-        const { site } = toWrite[i]!;
+        const { site, n } = toWrite[i]!;
         const w = written[i]!;
         if (!w.written || w.transitionId !== site.lane!.transitionId) {
             straight.push({ marcherId: site.marcherId!, reason: "refused" });
@@ -169,7 +177,8 @@ export async function writeShapeWalksInTransaction({
             route_id: w.routeId,
             kind: "recipe",
             source_route_id: null,
-            data: linkData(shapeKey, spots),
+            // Counted on the loop as it is, so a re-deal keeps the walk's fraction of it
+            data: linkData({ shapeKey, spots, n }),
         });
         walking.push({ marcherId: site.marcherId!, routeId: w.routeId });
     }
@@ -291,44 +300,59 @@ export async function walkShapeRound({
 }
 
 /**
- * A member added to the shape where a walk starts **joins** the walk (D6; the walk upkeep,
- * `keepLinkedWalksTrueInTransaction`, finds who): its end spot at the walk's end is the spot
- * `spots` on round the loop from its own, `at`, written as a canvas edit over the walk's move
- * `range` (`moveMarchersInRangeInTransaction`, which adds it to the move); a hold of its there
- * ends where the move starts, as an edit over a hold walks it (#1460); then its path and link
- * (`writeShapeWalksInTransaction`). Returns its route, or null when its walk couldn't be written
- * (the caller rolls the join back).
+ * Members added to the shape where a walk starts **join** the walk (D6; the walk upkeep,
+ * `keepLinkedWalksTrueInTransaction`, finds who), all of one walk's at once: each one's end spot at
+ * the walk's end is the spot `spots` on round the loop from its own, `at`, written as a canvas edit
+ * over the walk's move `range` (`moveMarchersInRangeInTransaction`, which adds them to the move).
+ * A hold of theirs over the move is cut around the walk, as an edit over a hold walks it (#1460):
+ * the part before the move stays, and the part after goes on from the end spot. Then their paths
+ * and links (`writeShapeWalksInTransaction`). Returns the routes of those whose walks were written
+ * (the caller rolls the joins back when some weren't).
  */
 export async function joinWalkInTransaction({
     tx,
     shapeKey,
     range,
     spots,
-    marcherId,
-    at,
+    joiners,
 }: {
     tx: DbTransaction;
     shapeKey: number;
     range: { start: number; end: number };
     spots: number;
-    marcherId: number;
-    at: readonly [number, number];
-}): Promise<number | null> {
+    joiners: readonly {
+        marcherId: number;
+        at: readonly [number, number];
+    }[];
+}): Promise<{ marcherId: number; routeId: number }[]> {
+    if (joiners.length === 0) return [];
+    const ids = joiners.map((j) => j.marcherId);
+    const holds = await walkOutOfHoldsInTransaction(
+        tx,
+        range.end,
+        range.start,
+        ids,
+    );
     await moveMarchersInRangeInTransaction({
         tx,
         range,
-        moves: [{ marcherId, x: at[0], y: at[1] }],
+        moves: joiners.map(({ marcherId, at }) => ({
+            marcherId,
+            x: at[0],
+            y: at[1],
+        })),
         keepUnchanged: true,
     });
-    await trimHeldMarksUnderRowsInTransaction(tx, [marcherId]);
+    await trimHeldMarksUnderRowsInTransaction(tx, ids);
+    await restoreHoldsNotWalkedInTransaction(tx, holds);
     const written = await writeShapeWalksInTransaction({
         tx,
         shapeKey,
         endBeat: range.end,
         spots,
-        marcherIds: [marcherId],
+        marcherIds: ids,
     });
-    return written.walking[0]?.routeId ?? null;
+    return [...written.walking];
 }
 
 /**
@@ -344,7 +368,19 @@ export async function unlinkShapeWalks({
     routeIds: readonly number[];
 }): Promise<EndedWalkLink[]> {
     if (routeIds.length === 0) return [];
-    return await transactionWithHistory(db, "unlinkShapeWalks", (tx) =>
-        unlinkShapeWalksInTransaction(tx, routeIds),
-    );
+    try {
+        return await transactionWithHistory(
+            db,
+            "unlinkShapeWalks",
+            async (tx) => {
+                const ended = await unlinkShapeWalksInTransaction(tx, routeIds);
+                // Already unlinked: no undo step
+                if (ended.length === 0) throw new NothingToDo(ended);
+                return ended;
+            },
+        );
+    } catch (error) {
+        if (error instanceof NothingToDo) return [];
+        throw error;
+    }
 }
