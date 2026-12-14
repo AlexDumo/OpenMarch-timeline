@@ -64,6 +64,11 @@ import {
     ripplesIn,
     type FollowDrag,
 } from "./followDrag";
+import { saveSlide, type FollowSlide } from "./followSlide";
+import {
+    removeShapeWalk,
+    type ShownWalk,
+} from "@/db-functions/timelineShapeWalk";
 import {
     besideArc,
     besideArcReason,
@@ -141,6 +146,11 @@ export interface PathSession {
      * selected line, its spots written where the line stops. Absent for every other drawing.
      */
     readonly follow?: FollowDrag | null;
+    /**
+     * The Follow tool's slide round a placed loop shape (bean council D7, P7): the whole shape
+     * slides along its outline, snapped to spots. Absent for every other drawing.
+     */
+    readonly slide?: FollowSlide | null;
 }
 
 /**
@@ -193,6 +203,12 @@ interface PathPenState {
      * the selection showed nothing). None otherwise.
      */
     ownLines: readonly OwnLine[];
+    /**
+     * The walk round a shape the own lines are (bean council D7, P7): every one of them linked to
+     * one shape's walk, so the bar offers its trail's actions (Remove trail; Reverse greyed out,
+     * saying why). Null otherwise.
+     */
+    walk: ShownWalk | null;
 }
 
 /** A selected marcher's own path drawn beside the others' (`PathPenState.ownLines`) */
@@ -443,8 +459,14 @@ export function groupLineIds(
  * Sets the selected marchers' own lines (`PathPenState.ownLines`); lines read again the same keep
  * the list, so nothing is drawn again for nothing
  */
-export function setOwnLines(lines: readonly OwnLine[]): void {
-    const now = usePathPenStore.getState().ownLines;
+export function setOwnLines(
+    lines: readonly OwnLine[],
+    walk: ShownWalk | null = null,
+): void {
+    const state = usePathPenStore.getState();
+    const now = state.ownLines;
+    if (JSON.stringify(state.walk) !== JSON.stringify(walk))
+        usePathPenStore.setState({ walk });
     if (now.length === 0 && lines.length === 0) return;
     if (JSON.stringify(now) === JSON.stringify(lines)) return;
     usePathPenStore.setState({ ownLines: lines });
@@ -468,6 +490,7 @@ export const usePathPenStore = create<PathPenState>(() => ({
     hidden: false,
     objects: [],
     ownLines: [],
+    walk: null,
     openNext: null,
     openRoute: null,
     ownable: [],
@@ -1648,6 +1671,11 @@ export async function finishDrawing(
 ): Promise<void> {
     const { session } = usePathPenStore.getState();
     if (!session || session.phase !== "drawing") return;
+    // The slide (P7): the slide shown is written, or with nothing slid the tool closes
+    if (session.slide) {
+        await saveSlide(session.slide.spots);
+        return;
+    }
     // Into end spots (Keep end spots, Ripple in) the trail may run straight in (RP-6)
     const straightIn =
         !!session.follow &&
@@ -2011,6 +2039,40 @@ export async function acknowledgeOpenPath(): Promise<void> {
             });
         else await acknowledgeRehomed({ db, routeId });
     });
+}
+
+/**
+ * Remove trail on the walk round a shape the selection shows (bean council D7, P7): its paths go,
+ * so each member walks straight to the same end spot, one undo step, with the trail's toast
+ */
+export async function removeShownWalk(): Promise<void> {
+    const { walk, saving, session } = usePathPenStore.getState();
+    if (!walk || saving || session?.phase === "drawing") return;
+    usePathPenStore.setState({ saving: true });
+    try {
+        const gone = await removeShapeWalk({ db, routeIds: walk.routeIds });
+        // One walker's path shown: it's gone with the walk
+        if (usePathPenStore.getState().session) clearPath();
+        usePathPenStore.setState((state) => ({
+            walk: null,
+            ownLines: [],
+            saved: state.saved + 1,
+        }));
+        toastWithUndo(
+            tolgee.t(
+                "pathways.toasts.removedTrail",
+                "Removed the trail: {count, plural, one {# marcher walks} other {# marchers walk}} straight to the same end spots",
+                { count: gone.marcherIds.length },
+            ),
+        );
+    } catch (error) {
+        toastTimelineError(
+            error,
+            tolgee.t("pathways.errors.remove", "Couldn't remove the path"),
+        );
+    } finally {
+        usePathPenStore.setState({ saving: false });
+    }
 }
 
 /**

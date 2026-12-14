@@ -89,6 +89,15 @@ import {
 } from "./followDrag";
 import { rippleArrivalCount } from "@/db-functions/timelineTrailRipplePlan";
 import {
+    saveSlide,
+    showSlide,
+    slideFootprint,
+    walkReverseReason,
+    type FollowSlide,
+} from "./followSlide";
+import { maxSlide, signedSpots, typedSlide } from "@/shapes/geometry/loopSlide";
+import { ScrubNumber } from "@/shapes/editor/ScrubNumber";
+import {
     detachAllIdsOf,
     detachAllLabel,
     detachAllNote,
@@ -252,6 +261,8 @@ function OwnPathsBar({
     marchers: readonly XY[];
     propsAt: readonly (readonly XY[])[];
 }) {
+    // The selected own paths are one walk round a shape (P7): its trail actions
+    const walkShown = usePathPenStore((s) => s.walk !== null);
     const ref = useRef<HTMLDivElement>(null);
     // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
     useEffect(() => {
@@ -322,7 +333,42 @@ function OwnPathsBar({
                 <PenNibIcon size={14} />
                 {tolgee.t("pathways.editor.drawPath", "Draw path")}
             </IconButton>
+            {walkShown && <WalkTrailControls />}
         </div>
+    );
+}
+
+/**
+ * A walk round a shape's trail actions on the bar (bean council D7, P7): Reverse leader greyed
+ * out, saying why (nobody leads a walk round a shape), and Remove trail, which takes the walk away
+ * so everyone walks straight to the same end spots
+ */
+function WalkTrailControls() {
+    const why = walkReverseReason();
+    return (
+        <>
+            <Divider />
+            <IconButton
+                label={why}
+                disabled
+                action="reverseTrail"
+                onClick={() => undefined}
+                onDisabledClick={() => toast.info(why, { id: "walk-reverse" })}
+                testId="path-reverse"
+            >
+                <ArrowsLeftRightIcon size={14} />
+                {tolgee.t("actions.path.reverse", "Reverse leader")}
+            </IconButton>
+            <IconButton
+                label={tolgee.t("actions.path.removeTrail", "Remove trail")}
+                action="removePath"
+                onClick={() => runAction("removePath")}
+                testId="path-remove"
+            >
+                <TrashIcon size={14} />
+                {tolgee.t("actions.path.removeTrail", "Remove trail")}
+            </IconButton>
+        </>
     );
 }
 
@@ -587,7 +633,13 @@ function PathPenBanner({ session }: { session: PathSession }) {
             data-field-layer="task"
         >
             {/* With the key unbound, only the right-click is said */}
-            {session.follow && session.follow.grabbed === null ? (
+            {session.slide ? (
+                <T
+                    keyName="pathways.banner.slide"
+                    defaultValue="Follow round {shape}: drag any marcher along it, or type how far in spots · <esc></esc> to leave"
+                    params={{ shape: session.slide.name, esc }}
+                />
+            ) : session.follow && session.follow.grabbed === null ? (
                 <T
                     keyName="pathways.banner.followGrab"
                     defaultValue="Follow: drag a trail out of either end of the line · <esc></esc> to leave"
@@ -693,7 +745,11 @@ function PathEditorBar({
     const shapeBar = useShapeEditorRect((s) => s.rect);
     // The Follow tool's line, its end spots and the pointer stay clear too, with room under each
     // for the field's note (the hover note, the step readout), so the bar never covers the work
-    const footprint = useMemo(() => followFootprint(session), [session]);
+    const footprint = useMemo(
+        () =>
+            session.slide ? slideFootprint(session) : followFootprint(session),
+        [session],
+    );
     // Pointing at Follow shows who will lead
     const orderHover = useOrderHoverProps("follow");
     const drawing = session.phase === "drawing";
@@ -740,6 +796,8 @@ function PathEditorBar({
         ? { turns: 0, corners: 0 }
         : offCountTally(trailCornersOf(session));
     const stored = session.target.routeId !== null;
+    // One walker of a shape selected (P7): its bar has the walk's actions, not its own path's
+    const walk = usePathPenStore((s) => s.walk !== null);
     // The open path's selected point: Corner | Smooth for it, as its menu has (step 2)
     const shape = shapeOf(session);
     const picked = drawing ? -1 : pointOf(shape, session.selected);
@@ -839,19 +897,29 @@ function PathEditorBar({
                         <FollowControls session={session} />
                     )}
                     {session.follow && <FollowEndsControls session={session} />}
+                    {session.slide && (
+                        <>
+                            <SlideControls slide={session.slide} />
+                            <Divider />
+                        </>
+                    )}
                     <span className="flex items-center gap-2">
-                        <IconButton
-                            label={tolgee.t(
-                                "pathways.editor.removeLastPoint",
-                                "Remove last point",
-                            )}
-                            action="shapeRemoveLastPoint"
-                            disabled={session.points.length === 0}
-                            onClick={() => runAction("shapeRemoveLastPoint")}
-                            testId="path-remove-last"
-                        >
-                            <BackspaceIcon size={14} />
-                        </IconButton>
+                        {!session.slide && (
+                            <IconButton
+                                label={tolgee.t(
+                                    "pathways.editor.removeLastPoint",
+                                    "Remove last point",
+                                )}
+                                action="shapeRemoveLastPoint"
+                                disabled={session.points.length === 0}
+                                onClick={() =>
+                                    runAction("shapeRemoveLastPoint")
+                                }
+                                testId="path-remove-last"
+                            >
+                                <BackspaceIcon size={14} />
+                            </IconButton>
+                        )}
                         <IconButton
                             label={tolgee.t("pathways.editor.cancel", "Cancel")}
                             action="cancelAlignmentUpdates"
@@ -861,13 +929,18 @@ function PathEditorBar({
                             <XIcon size={14} />
                         </IconButton>
                     </span>
-                    <Divider />
-                    <EditorButton
-                        onClick={() => runAction("applyShape")}
-                        testId="path-finish"
-                    >
-                        {tolgee.t("pathways.editor.finish", "Finish")}
-                    </EditorButton>
+                    {/* A slide is written as it's let go: nothing to finish (review, P7) */}
+                    {!session.slide && (
+                        <>
+                            <Divider />
+                            <EditorButton
+                                onClick={() => runAction("applyShape")}
+                                testId="path-finish"
+                            >
+                                {tolgee.t("pathways.editor.finish", "Finish")}
+                            </EditorButton>
+                        </>
+                    )}
                 </>
             ) : (
                 <>
@@ -934,7 +1007,8 @@ function PathEditorBar({
                             </Tip>
                         </>
                     )}
-                    {stored && trail && (
+                    {stored && walk && <WalkTrailControls />}
+                    {stored && !walk && trail && (
                         <>
                             <Divider />
                             <IconButton
@@ -958,7 +1032,7 @@ function PathEditorBar({
                             <WalkFollowLabel walk={session.target.walk} />
                         </>
                     )}
-                    {stored && (
+                    {stored && !walk && (
                         <>
                             <Divider />
                             <PathMoreMenu session={session} />
@@ -1421,6 +1495,69 @@ function FollowEndsControls({ session }: { session: PathSession }) {
             </span>
             <Divider />
         </>
+    );
+}
+
+/** Pixels of drag on the slide's number per spot, as a spacing's half step is */
+const SLIDE_SCRUB_PX = 8;
+
+/**
+ * The slide's number on the path bar (bean council D7, P7): how far round the shape everyone
+ * slides, in spots, signed (against the shape's order below 0), laps included. Typed, it's written
+ * at once, as a drag let go is; dragged as any floating editor number, it's written when let go.
+ */
+function SlideControls({ slide }: { slide: FollowSlide }) {
+    const from = useRef(slide.spots);
+    const n = slide.track.n;
+    const limit = maxSlide(n);
+    const now = () => usePathPenStore.getState().session?.slide?.spots ?? 0;
+    return (
+        <span
+            className="flex items-center gap-4 px-4"
+            data-testid="slide-spots"
+        >
+            <ScrubNumber
+                display={signedSpots(slide.spots)}
+                axis="x"
+                label={tolgee.t(
+                    "pathways.editor.slideSpotsTip",
+                    "How far round the shape everyone slides, in spots: type it or drag it. Below 0 goes the other way; {lap} is once round",
+                    { lap: n },
+                )}
+                testId="slide-spots-number"
+                onScrubStart={() => {
+                    from.current = now();
+                }}
+                onScrub={({ dx }) =>
+                    showSlide(
+                        Math.max(
+                            -limit,
+                            Math.min(
+                                limit,
+                                from.current + Math.round(dx / SLIDE_SCRUB_PX),
+                            ),
+                        ),
+                    )
+                }
+                onScrubEnd={(keep) => {
+                    if (keep) void saveSlide(now());
+                    else showSlide(from.current);
+                }}
+                onType={(text) => {
+                    const spots = typedSlide(text, n);
+                    if (spots === null) return false;
+                    void saveSlide(spots);
+                    return true;
+                }}
+            />
+            <span>
+                {tolgee.t(
+                    "pathways.editor.slideSpots",
+                    "{count, plural, one {spot} other {spots}}",
+                    { count: slide.spots },
+                )}
+            </span>
+        </span>
     );
 }
 
