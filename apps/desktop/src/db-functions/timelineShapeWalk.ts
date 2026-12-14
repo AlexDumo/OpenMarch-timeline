@@ -34,6 +34,7 @@ import {
     startSlot,
     type PositionAt,
     type ShapeWalkLink,
+    type MarksByShape,
     type WalkEndReason,
     type EndedWalkLink,
     type WalkSite,
@@ -88,6 +89,7 @@ export async function writeShapeWalksInTransaction({
     endBeat,
     spots,
     marcherIds,
+    before = null,
 }: {
     tx: DbTransaction;
     shapeKey: number;
@@ -95,6 +97,12 @@ export async function writeShapeWalksInTransaction({
     endBeat: number;
     spots: number;
     marcherIds: readonly number[];
+    /**
+     * The shapes' marks before the edit this write is part of (the walk upkeep's, for joiners):
+     * the walk's own mark where it ends hasn't followed the edit yet, so it's read against them
+     * (`ownsEndSpots`), as the walks the edit kept are
+     */
+    before?: MarksByShape | null;
 }): Promise<ShapeWalkWritten> {
     const A = schema.timeline_assignments;
     const T = schema.timeline_transitions;
@@ -158,7 +166,7 @@ export async function writeShapeWalksInTransaction({
             },
         });
     }
-    const derived = await deriveSites(tx, sites);
+    const derived = await deriveSites(tx, sites, sites, before);
     const toWrite: {
         site: (typeof sites)[number];
         path: ExactPath;
@@ -352,6 +360,7 @@ export async function joinWalkInTransaction({
     range,
     spots,
     joiners,
+    before = null,
 }: {
     tx: DbTransaction;
     shapeKey: number;
@@ -361,6 +370,8 @@ export async function joinWalkInTransaction({
         marcherId: number;
         at: readonly [number, number];
     }[];
+    /** The shapes' marks before the edit the walk upkeep keeps up with */
+    before?: MarksByShape | null;
 }): Promise<{ marcherId: number; routeId: number }[]> {
     if (joiners.length === 0) return [];
     const ids = joiners.map((j) => j.marcherId);
@@ -389,6 +400,7 @@ export async function joinWalkInTransaction({
         endBeat: range.end,
         spots,
         marcherIds: ids,
+        before,
     });
     return [...written.walking];
 }

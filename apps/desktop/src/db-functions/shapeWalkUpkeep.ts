@@ -1864,14 +1864,14 @@ async function joinWalksInTransaction(
             .map((m) => m.marcherId)
             .filter((id) => !had.has(id) && !walking.has(id));
         if (joiners.length === 0) continue;
-        const derived = await deriveSites(
-            tx,
-            joiners.map((marcherId) => ({
-                link: { ...link, part: undefined },
-                lane: { ...lane!, slot: -1 },
-                marcherId,
-            })),
-        );
+        const joining = joiners.map((marcherId) => ({
+            link: { ...link, part: undefined },
+            lane: { ...lane!, slot: -1 },
+            marcherId,
+        }));
+        // Read against the marks before the edit, as the walks it kept were: the walk's own mark
+        // where it ends hasn't followed the edit yet, and isn't the designer's (P8)
+        const derived = await deriveSites(tx, joining, joining, before.marks);
         const ready = joiners.flatMap((marcherId, i) => {
             const d = derived[i]!;
             return "ended" in d ? [] : [{ marcherId, d }];
@@ -1885,6 +1885,7 @@ async function joinWalksInTransaction(
             range,
             spots,
             ready,
+            before.marks,
         )) {
             const { d } = ready.find((j) => j.marcherId === routes.marcherId)!;
             kept.joined.push(routes);
@@ -1915,6 +1916,7 @@ async function joinAll(
         marcherId: number;
         d: Extract<Derived, { path: ExactPath }>;
     }[],
+    before: MarksByShape | null,
 ): Promise<{ marcherId: number; routeId: number }[]> {
     // The writer is loaded when needed: it writes moves, which write through the history this
     // upkeep is part of
@@ -1927,6 +1929,7 @@ async function joinAll(
                     shapeKey,
                     range,
                     spots,
+                    before,
                     joiners: ready
                         .filter((j) => ids.includes(j.marcherId))
                         .map(({ marcherId, d }) => ({

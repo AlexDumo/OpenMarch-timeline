@@ -33,6 +33,8 @@ import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import {
     CENTER,
     circle,
+    dragAsCanvas,
+    editCircle,
     expectStraight,
     expectWalkRound,
     links,
@@ -352,6 +354,38 @@ describeDbTests("The bean: a walk round a shape that turns", (it) => {
                 (m) => Math.abs(m.beat - b.end_beat) < 1e-9,
             ),
         ).toBe(true);
+        for (const g of await walkGeometries(db))
+            expect("frame" in g).toBe(false);
+        expect(await walksAreTrue(db)).toEqual([]);
+    });
+
+    it("parity: a member joining after another left where the walk ends rides no frame: the walk's own mark there isn't the designer's", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        const { b } = await moves(db);
+        // Dragged off its end spot as the canvas drags: it leaves, and the walk's own mark is
+        // saved where the walk ends, without it
+        const [x, y] = (await resolverOf(db)).positionAt(
+            members[6]!,
+            b.end_beat,
+        );
+        await dragAsCanvas(db, await walkTarget(db), b.end_beat, [
+            { marcherId: members[6]!, x, y: y - 2 },
+        ]);
+        // A member added where the walk starts, the circle made smaller: it joins
+        const extra = (await resolverOf(db)).marcherIds()[N]!;
+        const did = await reported(() =>
+            editCircle(
+                db,
+                shapeKey,
+                [...members, extra],
+                outlineCircle(CENTER, 16, 0),
+            ),
+        );
+        expect(did.joined.map((j) => j.marcherId)).toContain(extra);
         for (const g of await walkGeometries(db))
             expect("frame" in g).toBe(false);
         expect(await walksAreTrue(db)).toEqual([]);
