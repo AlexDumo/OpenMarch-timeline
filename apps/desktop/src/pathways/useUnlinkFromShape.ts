@@ -85,9 +85,14 @@ const blockNow = (isPlaying: boolean) =>
         routesNow(),
     );
 
-/** Whether `target` is an own path, whose walk link an edit, undo or redo may add or take away */
+/**
+ * Whether `target` is an own path, or a trail its members end along (one rippled onto a shape may
+ * be, P10), whose link to a shape an edit, undo or redo may add or take away
+ */
 const ownPath = (target: PathTarget) =>
-    target.routeId !== null && target.group === null && !target.trail;
+    target.routeId !== null &&
+    target.group === null &&
+    (!target.trail || target.trail.along === true);
 
 /**
  * Registers `unlinkFromShape`, and reads the shown own paths again after every edit, undo and

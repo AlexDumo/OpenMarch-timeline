@@ -89,6 +89,7 @@ import {
 } from "./followDrag";
 import { rippleArrivalCount } from "@/db-functions/timelineTrailRipplePlan";
 import {
+    reverseOntoReason,
     saveSlide,
     showSlide,
     slideFootprint,
@@ -138,11 +139,15 @@ const FIELD_NOTE_ROOM_PX = 40;
  * Reverse leader's tooltip, or why it's off: a dragged-out line ends along its trail, so the
  * other end can't lead (owner, 2026-11-10)
  */
-function reverseLabel(along: boolean | undefined): string {
+function reverseLabel(
+    along: boolean | undefined,
+    onto: boolean = false,
+): string {
+    if (along && onto) return reverseOntoReason();
     return along
         ? tolgee.t(
               "timeline.refusals.trail.reverseAlong",
-              "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
+              "Reverse leader is off for a line that ends along its trail, as one dragged out of a line or rippled onto a shape does. Start the trail from the other end instead.",
           )
         : tolgee.t(
               "pathways.trail.reverseTip",
@@ -532,7 +537,7 @@ function TrailLeaderMark({ session }: { session: PathSession }) {
             </span>
             {stored && (
                 <IconButton
-                    label={reverseLabel(trail.along)}
+                    label={reverseLabel(trail.along, !!session.target.walk)}
                     disabled={trail.along}
                     action="reverseTrail"
                     onClick={() => runAction("reverseTrail")}
@@ -1012,7 +1017,10 @@ function PathEditorBar({
                         <>
                             <Divider />
                             <IconButton
-                                label={reverseLabel(trail.along)}
+                                label={reverseLabel(
+                                    trail.along,
+                                    !!session.target.walk,
+                                )}
                                 disabled={trail.along}
                                 action="reverseTrail"
                                 onClick={() => runAction("reverseTrail")}

@@ -29,6 +29,7 @@ import {
 import { isTrailLineAt, openFollowTool } from "./followTool";
 import {
     openFollowSlide,
+    reverseOntoReason,
     slideShapeFor,
     walkReverseReason,
 } from "./followSlide";
@@ -382,9 +383,13 @@ export function usePathPenActions(): void {
                 startDrawing(target, `${ids.length}`);
         })();
     });
-    // Off for a dragged-out line (owner, 2026-11-10): it ends along its trail
+    // Off for a dragged-out line (owner, 2026-11-10): it ends along its trail; so does a line
+    // rippled onto a shape (P10)
     const trailAlong = usePathPenStore(
         (s) => s.session?.target.trail?.along === true,
+    );
+    const trailOnto = usePathPenStore(
+        (s) => !!s.session?.target.trail && !!s.session.target.walk,
     );
     // ▶ Preview (step 4c, DL-17): while a trail is dragged out From trail, with something drawn,
     // and the system allows motion
@@ -434,12 +439,14 @@ export function usePathPenActions(): void {
         enabled: trailShown && phase !== "drawing" && !trailAlong,
         disabledReason: walkShown
             ? walkReverseReason()
-            : trailAlong
-              ? tolgee.t(
-                    "timeline.refusals.trail.reverseAlong",
-                    "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
-                )
-              : undefined,
+            : trailAlong && trailOnto
+              ? reverseOntoReason()
+              : trailAlong
+                ? tolgee.t(
+                      "timeline.refusals.trail.reverseAlong",
+                      "Reverse leader is off for a line that ends along its trail, as one dragged out of a line or rippled onto a shape does. Start the trail from the other end instead.",
+                  )
+                : undefined,
     });
 
     // The selected marchers' paths always show, whatever start flag positions' paths level says:

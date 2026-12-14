@@ -16,6 +16,7 @@ covers:
   - apps/desktop/src/pathways/MarcherOrderOverlay.tsx
   - apps/desktop/src/db-functions/timelineTrailDrag.ts
   - apps/desktop/src/db-functions/timelineTrailRipple.ts
+  - apps/desktop/src/db-functions/shapeOntoUpkeep.ts
   - apps/desktop/src/db-functions/rememberedOrder.ts
   - action:followTrail
   - action:followPreview
@@ -107,11 +108,11 @@ When the steps are too big to march, the bar warns about big steps; point at the
 
 ## Ripple into the next form
 
-Ripple in walks the line into a form its end spots already make, a line, curve or arc: the leader goes straight to the near end of the form and along it to the far end, and each marcher behind it follows the same way and stops on its own spot.
+Ripple in walks the line into a form its end spots already make, a line, curve or arc, or a shape placed there: the leader goes straight to where the line goes in, the near end of the form or any spot of a shape that closes, then along it, and each marcher behind it follows the same way and stops on its own spot.
 
 <Steps>
 
-1. Place the marchers' end spots on the page first, in a line, curve or arc. See [Draw a line or curve](/guides/shapes/draw-a-line/) and [Place marchers into a shape](/guides/shapes/place-marchers/).
+1. Place the marchers' end spots on the page first: in a line, curve or arc, or as a shape placed with a shape tool, such as a circle, a box outline or a line. See [Draw a line or curve](/guides/shapes/draw-a-line/) and [Place marchers into a shape](/guides/shapes/place-marchers/).
 
 2. With the same marchers selected, select <Ui k="actions.path.follow" /> (<Kbd action="followTrail" />).
 
@@ -119,7 +120,7 @@ Ripple in walks the line into a form its end spots already make, a line, curve o
 
 4. Select the end of the line that leads.
 
-5. Click the end of the form where the line goes in. To go round something first, click corners on the way, then click the form's end.
+5. Click where the line goes in: an end of the form, or any spot of a placed shape that closes, such as a circle. To go round something first, click corners on the way, then click where it goes in.
 
 </Steps>
 
@@ -128,14 +129,16 @@ Ripple in walks the line into a form its end spots already make, a line, curve o
   alt="Flags F1 to F8 already placed in a straight line higher up the field at Page 3's set. Shift+L is pressed, Ripple in is selected on the bar, and F8's end is pressed where the line stood at Page 2's set. The pointer moves to the near end of the placed line, and a click there finishes: the trail runs straight from F8's end to the form, and F8 ends at its far end."
 />
 
-While you draw, the bar says when the leader reaches the form, such as <Ui k="pathways.editor.rippleArrival" values={{ count: "5" }} plain />. <Ui k="pathways.editor.endsRipple" plain /> is greyed out when the end spots don't stand in a line, curve or arc, or the form closes on itself; point at it (or press it on a tablet) to see why.
+While you draw, the bar says when the leader reaches the form, such as <Ui k="pathways.editor.rippleArrival" values={{ count: "5" }} plain />. <Ui k="pathways.editor.endsRipple" plain /> is greyed out when the end spots don't stand in a line, curve or arc, or close on themselves without being a placed shape; point at it (or press it on a tablet) to see why.
+
+When the end spots are a shape placed with a shape tool, such as a circle, a box outline, or a line, arc or curve, and the line is exactly that shape's marchers, the line walks the shape's own outline into it, round its curve and corners, not straight from spot to spot. A shape that closes, like a circle, can be entered at any of its spots: click the one to go in at, and the line goes round the way it arrives. The bar then says which shape the trail follows, such as “Follows Circle (page 3)”. Resize, turn or move that shape on that page and the trail follows it; give it more or fewer spots, make it another kind, or change who stands where so the line no longer goes round it in order, and the marchers walk straight to their spots instead. To stop the trail following, select <Ui k="actions.path.unlinkFromShape" plain /> in that label's menu.
 
 ## Change or remove a trail
 
 With the line selected, its trail shows on the field. The label at the leader's end reads <Ui k="pathways.trail.leader" values={{ marcher: "F8" }} plain />, and the bar under it has:
 
 - <Ui k="actions.path.edit" />: shows the trail's points to drag. Clicking the trail does it too.
-- <Ui k="actions.path.reverse" /> (<Kbd action="reverseTrail" />): the other end of the line leads, and everyone keeps their end spot. It's off for a trail dragged out of the line with <Ui k="pathways.editor.endsFromTrail" plain />; drag a new trail out of the other end instead.
+- <Ui k="actions.path.reverse" /> (<Kbd action="reverseTrail" />): the other end of the line leads, and everyone keeps their end spot. It's off for a trail dragged out of the line with <Ui k="pathways.editor.endsFromTrail" plain />; drag a new trail out of the other end instead. It's off too for a line rippled onto a placed shape; remove the trail and ripple in from the other end.
 - <Ui k="actions.path.removeTrail" />, in the ··· menu: the marchers walk straight to the same end spots.
 
 To draw the trail again, select the whole line, and nobody else, and select <Ui k="actions.path.follow" plain /> (<Kbd action="followTrail" />).

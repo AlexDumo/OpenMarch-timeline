@@ -30,6 +30,7 @@ import { lineCoordinate } from "@/shapes/field/lineCoordinate";
 import { toolEnvFor } from "@/shapes/tool/toolEnv";
 import type { ToolEnv } from "@/shapes/tool/toolKind";
 import type { XY } from "@/shapes/types";
+import { rippleOntoLine } from "@/db-functions/timelineTrailRipplePlan";
 import { drawnAsGroup, type PathTarget } from "./pathTarget";
 import {
     followEnds,
@@ -1545,6 +1546,9 @@ function followDrawing(session: PathSession): FieldModeDrawing {
     const spots =
         (ripple ?? plan)?.spots.map(([x, y]) => ({ x, y })) ??
         (keep ? session.target.trail!.members.map((m) => m.to) : []);
+    // Onto a placed shape (P10): the line through the spots is the shape's own, not chords
+    const ontoLine =
+        ripple && rippleOntoLine(ripple)?.map(([x, y]) => ({ x, y }));
     // The next leg to the pointer: From trail ends there; Keep end spots runs on to the tail's spot
     const drawn = session.pointer
         ? { ...shape, points: [...session.points, { at: session.pointer }] }
@@ -1574,7 +1578,9 @@ function followDrawing(session: PathSession): FieldModeDrawing {
         addHandles: [],
         selectedHandles: [],
         rings: [],
-        lanes: [starts, ...(trail ? [spots] : [])].filter((l) => l.length > 1),
+        lanes: [starts, ...(trail ? [ontoLine || spots] : [])].filter(
+            (l) => l.length > 1,
+        ),
         memberRings: line.map((id, q) => {
             const end = ends.includes(id);
             return {

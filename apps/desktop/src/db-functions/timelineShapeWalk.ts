@@ -69,6 +69,7 @@ import { firstLanedRow } from "./timelineLanes";
 import { refuseLockedOnPageInTransaction } from "./timelinePointMoves";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import { removeRouteInTransaction } from "./timelineRoutes";
+import { unlinkOntoTrailsInTransaction } from "./shapeOntoUpkeep";
 import type { KindLoop } from "@/shapes/geometry/loop";
 import type { XY } from "@/shapes/types";
 import { text } from "@/timeline/timelineText";
@@ -798,8 +799,9 @@ export async function joinWalkInTransaction({
 
 /**
  * **Unlink from shape** (D6): the walks round a shape that `routeIds` hold stop following it, as
- * one undo step, every part of a walk cut in two with them. Only the link rows go, so everyone
- * plays as before; the paths are the marchers' own from now on. Returns the links that ended.
+ * one undo step, every part of a walk cut in two with them, and so do the trails among them rippled
+ * onto a shape (P10). Only the link rows go, so everyone plays as before; the paths are the
+ * marchers' own from now on. Returns the links that ended.
  */
 export async function unlinkShapeWalks({
     db,
@@ -814,7 +816,11 @@ export async function unlinkShapeWalks({
             db,
             "unlinkShapeWalks",
             async (tx) => {
-                const ended = await unlinkShapeWalksInTransaction(tx, routeIds);
+                const ended = [
+                    ...(await unlinkShapeWalksInTransaction(tx, routeIds)),
+                    // A line rippled onto a shape (P10): its trail plays on as it is
+                    ...(await unlinkOntoTrailsInTransaction(tx, routeIds)),
+                ];
                 // Already unlinked: no undo step
                 if (ended.length === 0) throw new NothingToDo(ended);
                 return ended;

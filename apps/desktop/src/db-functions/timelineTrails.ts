@@ -64,6 +64,7 @@ import { pointsToStore } from "./timelineGroupRoutes";
 import { memberRows, type MemberRow } from "./timelineMemberRows";
 import { removeAssignmentRowsInTransaction } from "./timelineMembership";
 import { dropOrderMarksInTransaction } from "./shapeRecipes";
+import { ontoShapesOf } from "./shapeOntoUpkeep";
 
 type TransitionDbRow = typeof schema.timeline_transitions.$inferSelect;
 
@@ -96,6 +97,8 @@ export const trailRefusal = {
     noTrail: () => text.t("timeline.refusals.trail.noTrail"),
     /** Owner, 2026-11-10: Reverse is off for a dragged-out line (R-13″) */
     reverseAlong: () => text.t("timeline.refusals.trail.reverseAlong"),
+    /** Bean council P10: and for a line rippled onto a shape, which ends along its trail too */
+    reverseOnto: () => text.t("timeline.refusals.trail.reverseOnto"),
 };
 
 // ---------------------------------------------------------------------------
@@ -178,6 +181,11 @@ export interface MoveTrail {
     geometry: RouteGeometry;
     /** The marchers in the line, by slot: the tail first, or the leader first when reversed */
     marcherIds: number[];
+    /**
+     * The shape the line rippled onto walks along (bean council P10, `shapeOntoUpkeep.ts`): its
+     * marks' `shape_key`. Absent for a trail with no link to a shape.
+     */
+    onto?: number;
 }
 
 const isReversed = (transition: TransitionDbRow): boolean =>
@@ -246,6 +254,13 @@ export async function readTrails(
         line.push(m.marcherId);
         lines.set(m.transitionId, line);
     }
+    // Only a trail its members end along can be onto a shape
+    const onto = await ontoShapesOf(
+        db,
+        rows
+            .filter((r) => isAlong(r.transition))
+            .map((r) => r.transition.route_id!),
+    );
     return rows.map(({ transition, geometry }) => ({
         timelineId: transition.timeline_id,
         transitionId: transition.id,
@@ -256,6 +271,9 @@ export async function readTrails(
         along: isAlong(transition),
         geometry: JSON.parse(geometry) as RouteGeometry,
         marcherIds: [...new Set(lines.get(transition.id) ?? [])],
+        ...(onto.has(transition.route_id!)
+            ? { onto: onto.get(transition.route_id!)! }
+            : {}),
     }));
 }
 
@@ -851,7 +869,12 @@ export async function reverseTrailInTransaction({
     const transition = await trailTransition(tx, routeId);
     // Owner, 2026-11-10: a dragged-out line ends along its trail, which starts at the old leader's
     // end; reversed, everyone would walk back through the line. Drag out of the other end instead
-    if (isAlong(transition)) refuse(trailRefusal.reverseAlong());
+    if (isAlong(transition))
+        refuse(
+            (await ontoShapesOf(tx, [routeId])).size > 0
+                ? trailRefusal.reverseOnto()
+                : trailRefusal.reverseAlong(),
+        );
     const reverse = !isReversed(transition);
     const T = schema.timeline_transitions;
     return await mapDbErrors(async () => {

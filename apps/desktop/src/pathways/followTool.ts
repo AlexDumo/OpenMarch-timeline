@@ -172,6 +172,8 @@ async function followFormOf(
                   line.starts.get(m)!.y,
               ])
             : [],
+        // A placed shape is walked along its own line, whatever its spots look like (P10)
+        { placed: !!form.shape },
     );
     return problem
         ? { form: null, formWhy: translateTimelineText(problem) }

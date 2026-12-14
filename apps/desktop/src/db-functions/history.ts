@@ -31,6 +31,10 @@ import {
     type WalkUpkeep,
 } from "./shapeWalkUpkeep";
 import {
+    keepOntoTrailsTrueInTransaction,
+    ontoUpkeepWrote,
+} from "./shapeOntoUpkeep";
+import {
     keepShapeTurnsTrueAfterWalksInTransaction,
     keepShapeTurnsTrueInTransaction,
     readTurnLinksBefore,
@@ -377,10 +381,20 @@ export const transactionWithHistory = async <T>(
                 // spot, or ends; members added where a walk starts join it (bean council D3, D6,
                 // #1208)
                 walks = await keepLinkedWalksTrueInTransaction(tx, walksBefore);
+                // Lines rippled onto a shape walk its own line: an edit to the shape writes their
+                // trails' shape part again; onto another form, or re-dealt out of trail order,
+                // they walk straight (P10, K22). Their ended links join the walk report
+                const onto = await keepOntoTrailsTrueInTransaction(tx);
+                if (onto.ended.length > 0)
+                    walks = {
+                        ...walks,
+                        ended: [...walks.ended, ...onto.ended],
+                    };
                 // What the walks wrote (end spots moved with them, their own end marks saved
-                // again) is what turns ride from: the turns are laid again from it, once (the
-                // turns write nothing a walk reads)
-                if (walkUpkeepWrote(walks))
+                // again), and the trails onto a shape taken away, are what turns ride from: the
+                // turns are laid again from it, once (the turns write nothing a walk or a line
+                // onto a shape reads)
+                if (walkUpkeepWrote(walks) || ontoUpkeepWrote(onto))
                     turns = await keepShapeTurnsTrueAfterWalksInTransaction(
                         tx,
                         turns,

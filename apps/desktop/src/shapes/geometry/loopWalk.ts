@@ -61,7 +61,7 @@ export function loopSpot(loop: KindLoop, slot: number): XY | null {
 }
 
 /** One leg of a walk, as walked: from, to, and its bend that way */
-interface WalkedLeg {
+export interface WalkedLeg {
     readonly from: XY;
     readonly to: XY;
     readonly bulge: number;
@@ -114,7 +114,7 @@ const SAME_LINE = 1e-12;
  * turn, `ExactArc`'s most), straight legs on along one line. Corners, and arcs of other circles
  * (an ellipse's or a curve's fitted arcs), stay apart. The walk is the same, in fewer pieces.
  */
-function joinLegs(legs: readonly WalkedLeg[]): WalkedLeg[] {
+export function joinLegs(legs: readonly WalkedLeg[]): WalkedLeg[] {
     const out: WalkedLeg[] = [];
     for (const leg of legs) {
         const last = out.at(-1);

@@ -48,6 +48,7 @@ import {
     isFilled,
     lineClosed,
     lineLoop,
+    lineOpenLine,
     lineRegion,
     withFillInterval,
 } from "./lineFill";
@@ -1483,6 +1484,7 @@ export const lineToolBase: ToolKind<LineParams> = {
     outline: (params) => lineOutline(params),
     outlineOpen: (params) => params.closed !== true,
     loop: lineLoop,
+    openLine: lineOpenLine,
     snapPoints: (params) => {
         const { center } = lineFrame(params);
         return [...params.points.map(({ x, y }) => ({ x, y })), center];

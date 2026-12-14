@@ -3,7 +3,11 @@ import type { MoveRoute } from "@/db-functions/timelineRoutes";
 import { walkFollowOf } from "../pathTarget";
 import { outlineCircle } from "@/shapes/circle/circleGeometry";
 import type { PlacedRecipe } from "@/shapes/placed/placedBox";
-import { walkFollowText, walkShapeName } from "../WalkFollowLabel";
+import {
+    walkFollowText,
+    walkFollowTip,
+    walkShapeName,
+} from "../WalkFollowLabel";
 import { unlinkBlock, walkRoutesOf } from "../useUnlinkFromShape";
 import type { PathTarget } from "../pathTarget";
 
@@ -65,6 +69,17 @@ describe("The walk a path is", () => {
     it("a route with no walk link is none", () => {
         const { walkLink: _, ...plain } = route(1, 16, 24);
         expect(walkFollowOf(plain as MoveRoute, [])).toBeNull();
+    });
+});
+
+describe("The label's tip", () => {
+    it("says what a walk round the shape is, or a line's trail onto it", () => {
+        expect(walkFollowTip({ shapeKey: 7, start: 16 })).toMatch(
+            /walks round the shape/,
+        );
+        const onto = walkFollowTip({ shapeKey: 7, start: 16, onto: true });
+        expect(onto).toMatch(/trail/);
+        expect(onto).not.toMatch(/walks round/);
     });
 });
 

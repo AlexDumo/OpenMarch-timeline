@@ -21,7 +21,9 @@ import type { WalkFollow } from "./pathTarget";
 /**
  * **The link's label** (bean council D6, #1208): on the path bar of a marcher walking round a shape,
  * which shape the walk follows and where it starts: "Follows Circle (page 14)", or "(count 37)" in
- * Expert. Editing that shape there works the walk out again. Its menu holds Unlink from shape,
+ * Expert. Editing that shape there works the walk out again. A line rippled onto a shape (P10)
+ * shows the same label for the shape its trail leads onto, with a tip of its own. Its menu holds
+ * Unlink from shape,
  * which keeps the path as it plays and stops it following. The same in Basic and Expert but for
  * where it names.
  */
@@ -68,6 +70,19 @@ export function walkFollowText(
           );
 }
 
+/** The label's tip: what a walk round the shape is, or a line's trail onto it (P10) */
+export function walkFollowTip(walk: WalkFollow): string {
+    return walk.onto
+        ? tolgee.t(
+              "pathways.walk.ontoTip",
+              "This trail leads the line onto the shape and along its outline. Change the shape there and the trail follows it",
+          )
+        : tolgee.t(
+              "pathways.walk.followsTip",
+              "This path walks round the shape. Change the shape there and the walk follows it",
+          );
+}
+
 /** The label and its menu, for the walk `walk` (one marcher's, or every selected one's) */
 export function WalkFollowLabel({ walk }: { walk: WalkFollow }) {
     const [open, setOpen] = useState(false);
@@ -82,10 +97,7 @@ export function WalkFollowLabel({ walk }: { walk: WalkFollow }) {
         walkShapeName(recipes, walk.shapeKey, walk.start),
         basic && page !== null ? { page } : { count: walk.start },
     );
-    const tip = tolgee.t(
-        "pathways.walk.followsTip",
-        "This path walks round the shape. Change the shape there and the walk follows it",
-    );
+    const tip = walkFollowTip(walk);
     return (
         <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
             <Tip label={tip}>

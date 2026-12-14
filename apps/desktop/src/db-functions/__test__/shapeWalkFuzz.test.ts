@@ -33,6 +33,9 @@ import {
     type WalkUpkeep,
 } from "../shapeWalkUpkeep";
 import { shapeTurnState, shapeTurnsOutOfTrue } from "../shapeTurnUpkeep";
+import { ontoTrailsAreTrue } from "../shapeOntoUpkeep";
+import { rippleTrail } from "../timelineTrailRipple";
+import { followOrderAt } from "../timelineTrailDrag";
 import { isUngrouped } from "@/shapes/placed/placedBox";
 import { withDrawnTurn } from "@/shapes/frame/drawnTurn";
 import { isRiderRouteSql, isTurnOnlyRouteSql } from "../timelineLanes";
@@ -101,7 +104,9 @@ import {
  * from the next page's carried shape, in Expert or Basic, over the move, over its whole page (a
  * move cut in two, a walk to a count inside it), to a count inside the page, over two pages, over
  * a window four counts on from the page's (Expert), or over exactly the first part of the walk's
- * move cut in two or three (Expert). After each walk, its paths play as written
+ * move cut in two or three (Expert); and the circle's members rippled onto it over the move that
+ * places it (Ripple in onto a shape, P10), whose trail must hold the circle's own line after every
+ * step too (`ontoTrailsAreTrue`). After each walk, its paths play as written
  * (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
@@ -174,6 +179,13 @@ type Step =
           span: "move" | "page" | "inside" | "two" | "offset";
           /** The count inside the page, from its start, for `inside` */
           at: number;
+      }
+    | {
+          kind: "rippleOnto";
+          /** Which end of the line leads: the end its order runs to, or the one it starts from */
+          leaderLast: boolean;
+          /** Entered at the circle's spot nearest the leader, or at this member's spot */
+          enter: number | null;
       }
     | { kind: "undo" }
     | { kind: "redo" };
@@ -361,6 +373,14 @@ const step: fc.Arbitrary<Step> = fc.oneof(
                 "offset" as const,
             ),
             at: fc.constantFrom(2, 3, 5),
+        }),
+    },
+    {
+        weight: 4,
+        arbitrary: fc.record({
+            kind: fc.constant("rippleOnto" as const),
+            leaderLast: fc.boolean(),
+            enter: fc.option(member, { nil: null }),
         }),
     },
     {
@@ -1143,6 +1163,38 @@ async function run(
                 };
                 return `${said} (${done.walking.length} walking)`;
             }
+            case "rippleOnto": {
+                // Ripple in onto the circle (P10): its members, in a line where the move that
+                // places it starts, walk its own line onto it over that move, linked to its mark
+                if (show === "home") return `${said} (no move ends on it)`;
+                const { a } = await moves(db);
+                const ids = [...members].sort((x, y) => x - y);
+                const r = await resolverOf(db);
+                const starts = ids.map((m): [number, number] => {
+                    const [x, y] = r.positionAt(m, a.start_beat);
+                    return [x, y];
+                });
+                const along = await followOrderAt(
+                    db,
+                    ids,
+                    a.start_beat,
+                    starts,
+                    a.end_beat,
+                );
+                if (!along) return `${said} (not in a line)`;
+                const leader =
+                    ids[s.leaderLast ? along.order.at(-1)! : along.order[0]!]!;
+                await rippleTrail({
+                    db,
+                    window: { start: a.start_beat, end: a.end_beat },
+                    marcherIds: ids,
+                    leaderId: leader,
+                    points: [],
+                    keepMove: a.id,
+                    enter: s.enter === null ? null : members[s.enter]!,
+                });
+                return said;
+            }
             case "undo":
                 // never past the show the run started from
                 if ((await undoGroups(db)) <= floor) return `${said} (none)`;
@@ -1653,6 +1705,11 @@ async function checkSteps(
             expect(await walksAreTrue(db), `after ${done.join(", ")}`).toEqual(
                 [],
             );
+            // A line rippled onto the circle holds its own line (P10)
+            expect(
+                await ontoTrailsAreTrue(db),
+                `after ${done.join(", ")}`,
+            ).toEqual([]);
             await expectWalkPlays(db, `after ${done.join(", ")}`);
             expect(
                 await framedNotPlaying(db),
@@ -1675,6 +1732,10 @@ async function checkSteps(
         expect(await tables(db), `redo all of ${done.join(", ")}`).toEqual(end);
         expect(
             await walksAreTrue(db),
+            `redo all of ${done.join(", ")}`,
+        ).toEqual([]);
+        expect(
+            await ontoTrailsAreTrue(db),
             `redo all of ${done.join(", ")}`,
         ).toEqual([]);
     } finally {

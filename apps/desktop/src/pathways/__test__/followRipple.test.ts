@@ -303,6 +303,46 @@ describe("Ripple in (pathways step 9)", () => {
         });
     });
 
+    it("a placed loop is entered at any of its spots; an unplaced line only at its ends", () => {
+        // Five spots round a circle four steps across, M5's first
+        const center: XY = [X0 + 20 * STEP, Y0 - 10 * STEP];
+        const spots: XY[] = [0, 1, 2, 3, 4].map((k) => [
+            center[0] + 4 * STEP * Math.cos((2 * Math.PI * k) / 5),
+            center[1] + 4 * STEP * Math.sin((2 * Math.PI * k) / 5),
+        ]);
+        const xy = (p: XY) => ({ x: p[0], y: p[1] });
+        const loop: RippleForm = {
+            ids: [5, 4, 3, 2, 1],
+            spots,
+            shape: {
+                shapeKey: 3,
+                kind: "circle",
+                n: 5,
+                closed: true,
+                line: {
+                    start: xy(spots[0]!),
+                    legs: [1, 2, 3, 4, 0].map((k) => ({
+                        at: xy(spots[k]!),
+                        bulge: 0.1,
+                    })),
+                },
+                slots: [0, 1, 2, 3, 4],
+            },
+        };
+        open(loop);
+        setFollowEnds("ripple");
+        expect(session().follow!.ends).toBe("ripple");
+        // The middle spot of the loop (M3's) is an entrance, and so is either end's
+        expect(rippleEndAt(session().follow!, xy(spots[2]!))).toBe(3);
+        expect(rippleEndAt(session().follow!, xy(spots[0]!))).toBe(5);
+        clearPath();
+        open();
+        setFollowEnds("ripple");
+        // The line's middle spot isn't
+        const middle = FORM_SPOTS[2]!;
+        expect(rippleEndAt(session().follow!, xy(middle))).toBeNull();
+    });
+
     it("Keep end spots may finish with nothing drawn; From trail can't (RP-6)", async () => {
         open();
         const right = starts.get(5)!;
