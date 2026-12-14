@@ -181,6 +181,16 @@ async function dragFps(page: Page) {
     };
 }
 
+/** The selected shape slid `spots` spots round with Follow (Shift+L), the number typed (P7) */
+async function slideRound(page: Page, spots: number) {
+    await page.keyboard.press("Shift+L");
+    await expect(page.getByTestId("slide-spots")).toBeVisible();
+    await page.getByTestId("slide-spots-number").click();
+    const input = page.getByTestId("slide-spots-number-input");
+    await input.fill(`${spots}`);
+    await input.press("Enter");
+}
+
 test("200 riders: dragging a handle of the mark they turn into", async ({
     show,
 }) => {
@@ -211,9 +221,7 @@ test("200 walkers: dragging a handle of the mark their walk round the shape star
     await place(show, "o", { x: 640, y: 330 }, { x: 900, y: 330 });
     await goTo(page, "m7");
     await waitForIdle(page);
-    await page.keyboard.press("ControlOrMeta+k");
-    await page.getByPlaceholder("Search commands…").fill("Walk round shape");
-    await page.getByRole("option", { name: "Walk round shape" }).click();
+    await slideRound(page, 200);
     await expect
         .poll(() =>
             show.query<{ n: number }>(

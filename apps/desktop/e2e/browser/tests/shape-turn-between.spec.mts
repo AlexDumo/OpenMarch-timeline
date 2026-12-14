@@ -100,6 +100,16 @@ const centroid = (corners: readonly Point[]): Point => ({
     y: corners.reduce((t, p) => t + p.y, 0) / corners.length,
 });
 
+/** The selected shape slid `spots` spots round with Follow (Shift+L), the number typed (P7) */
+async function slideRound(page: Page, spots: number) {
+    await page.keyboard.press("Shift+L");
+    await expect(page.getByTestId("slide-spots")).toBeVisible();
+    await page.getByTestId("slide-spots-number").click();
+    const input = page.getByTestId("slide-spots-number-input");
+    await input.fill(`${spots}`);
+    await input.press("Enter");
+}
+
 test("a turning box selected mid-move is outlined where it stands, without handles; on its mark it has them (#355)", async ({
     show,
 }) => {
@@ -201,16 +211,14 @@ test("a circle walked round, selected mid-walk, is outlined as it stands where t
     await waitForIdle(page);
     const [mark] = await recipes(show);
 
-    // Page 3's flag: walked once round over page 3, from the palette
+    // Page 3's flag: slid once round over page 3, the number typed
     await goTo(page, "m7");
     await waitForIdle(page);
     await expect
         .poll(async () => (await overlay(page))?.handles ?? [])
         .not.toEqual([]);
     const outline = (await overlay(page))!.outline!;
-    await page.keyboard.press("ControlOrMeta+k");
-    await page.getByPlaceholder("Search commands…").fill("Walk round shape");
-    await page.getByRole("option", { name: "Walk round shape" }).click();
+    await slideRound(page, 8);
     await expect
         .poll(() =>
             show.query<{ n: number }>(
