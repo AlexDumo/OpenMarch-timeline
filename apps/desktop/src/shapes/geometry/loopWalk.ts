@@ -26,9 +26,34 @@ const NO_LENGTH = 1e-9;
 
 const tuple = (p: XY): [number, number] => [p.x, p.y];
 
+/**
+ * Each loop's spots, read once per loop (a loop is never changed once laid out): how many its legs
+ * arrive on, and where the first leg arriving on each slot arrives. A walk upkeep asks a loop of
+ * hundreds of spots which spot each member stands on, so a read per leg each time adds up.
+ */
+const spotsRead = new WeakMap<
+    KindLoop,
+    { readonly count: number; readonly bySlot: ReadonlyMap<number, XY> }
+>();
+
+function spotsOf(loop: KindLoop) {
+    let read = spotsRead.get(loop);
+    if (!read) {
+        let count = 0;
+        const bySlot = new Map<number, XY>();
+        for (const l of loop.legs) {
+            if (l.slot === undefined) continue;
+            count++;
+            if (!bySlot.has(l.slot)) bySlot.set(l.slot, l.at);
+        }
+        read = { count, bySlot };
+        spotsRead.set(loop, read);
+    }
+    return read;
+}
+
 /** How many spots the loop passes through: its legs that arrive on one */
-export const loopSpots = (loop: KindLoop): number =>
-    loop.legs.filter((l) => l.slot !== undefined).length;
+export const loopSpots = (loop: KindLoop): number => spotsOf(loop).count;
 
 /** The slot `spots` spots on from `slot` round a loop of `n` spots, either way round */
 export const walkEndSlot = (n: number, slot: number, spots: number): number =>
@@ -57,7 +82,7 @@ export function scaledSpots(spots: number, from: number, to: number): number {
 /** Where slot `slot` stands on the loop, or null when the loop has no such spot */
 export function loopSpot(loop: KindLoop, slot: number): XY | null {
     if (slot === 0) return loop.start;
-    return loop.legs.find((l) => l.slot === slot)?.at ?? null;
+    return spotsOf(loop).bySlot.get(slot) ?? null;
 }
 
 /** One leg of a walk, as walked: from, to, and its bend that way */

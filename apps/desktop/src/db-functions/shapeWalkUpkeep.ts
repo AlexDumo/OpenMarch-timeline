@@ -626,7 +626,8 @@ export function startSlot(
 
 /** The spot of `loop` that `at` stands on, or null when it's on none */
 function spotUnder(loop: KindLoop, at: readonly [number, number]) {
-    for (let slot = 0; slot < loopSpots(loop); slot++)
+    const n = loopSpots(loop);
+    for (let slot = 0; slot < n; slot++)
         if (onSpot(at, loopSpot(loop, slot))) return slot;
     return null;
 }
