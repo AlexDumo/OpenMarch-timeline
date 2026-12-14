@@ -643,6 +643,79 @@ describeDbTests("seeing a turning shape", (it) => {
         }
     });
 
+    it("walked round a bean: the walks drawn ride the frame to the designer's mark where they end, as played and as the save will play them", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shape, page3 } = await walkedCircle(db);
+        // The designer turns the circle where the walk ends: the walk rides a frame there (P8)
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 90,
+        });
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+        const field = await registerField(db, 17);
+        const ctx = exactContext(field.pixelsPerStep);
+        const resolver = useTimelineResolverStore.getState().resolver!;
+        const [box] = await readPlacedShapesAt(db, 17, resolver);
+        const ends = new Map(IDS.map((id) => [id, positionAt(id, 25)]));
+        const near = (a: XY, b: XY, tol: number) =>
+            expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(tol);
+        const stored = turnWalks({
+            box: box!,
+            params: box!.params,
+            spots: box!.recipe.members,
+            count: 17,
+            recipes: await readAllShapeRecipes(db),
+        });
+        expect(stored.out.map((w) => w.marcherId).sort()).toEqual(IDS);
+        for (const walk of stored.out) {
+            for (const beat of INSIDE)
+                near(
+                    walk.at((beat - 17) / 8),
+                    positionAt(walk.marcherId, beat),
+                    EXACT,
+                );
+            near(walk.to, ends.get(walk.marcherId)!, EXACT);
+        }
+
+        // Made half as big again, not let go: the walks go from the bigger circle and still land
+        // on the designer's spots, as the save then plays them
+        const frame = box!.kind.frameOf(box!.params, box!.spots);
+        const bigger = box!.kind.withFrame(box!.params, box!.spots, {
+            ...frame,
+            halfWidth: frame.halfWidth * 1.5,
+            halfDepth: frame.halfDepth * 1.5,
+        });
+        const targets = liveTargets(box!, bigger, ctx).members;
+        const live = turnWalks({
+            box: box!,
+            params: bigger,
+            spots: targets,
+            count: 17,
+            recipes: await readAllShapeRecipes(db),
+        });
+        expect(live.out.map((w) => w.marcherId).sort()).toEqual(IDS);
+        for (const walk of live.out) {
+            const from = targets.find((t) => t.marcherId === walk.marcherId)!;
+            near(walk.from, from, 1e-9);
+            near(walk.to, ends.get(walk.marcherId)!, 1e-6);
+        }
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        await commitBox(box!, bigger, new QueryClient());
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+        for (const walk of live.out)
+            for (const beat of INSIDE)
+                near(
+                    walk.at((beat - 17) / 8),
+                    positionAt(walk.marcherId, beat),
+                    1e-6,
+                );
+    });
+
     it("walked round and cut at a count: either half is inside the walk, drawn whole from the first", async ({
         db,
         marchersAndPages: _,

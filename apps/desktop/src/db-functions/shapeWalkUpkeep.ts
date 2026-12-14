@@ -438,8 +438,14 @@ export const markInForce = (
 ): StoredShapeRecipe | undefined =>
     [...marks].reverse().find((m) => m.beat <= beat + 1e-9);
 
+/** A mark as its loop is read: its kind, numbers and members (a stored mark, or one being edited) */
+type LoopMark = Pick<
+    StoredShapeRecipe,
+    "id" | "kind" | "kindVersion" | "params"
+> & { readonly members: readonly unknown[] };
+
 /** The kind's loop for `mark`, or null when it has none (or isn't a kind this app reads) */
-export function loopOf(mark: StoredShapeRecipe): KindLoop | null {
+export function loopOf(mark: LoopMark): KindLoop | null {
     const box = placedOf(mark);
     return box?.kind.loop?.(box.params, box.spots) ?? null;
 }
@@ -448,7 +454,7 @@ export function loopOf(mark: StoredShapeRecipe): KindLoop | null {
  * The loop `mark`'s own numbers lay out: the spots it stores, however many members it lists (a
  * mark can list two on one spot), or as many as it lists where it stores none
  */
-function laidOutLoopOf(mark: StoredShapeRecipe): KindLoop | null {
+function laidOutLoopOf(mark: LoopMark): KindLoop | null {
     const own = placedOf({ ...mark, members: [] });
     if (!own || own.spots === 0) return loopOf(mark);
     return own.kind.loop?.(own.params, own.spots) ?? null;
@@ -458,7 +464,7 @@ function laidOutLoopOf(mark: StoredShapeRecipe): KindLoop | null {
  * Whether marks `a` and `b` are one loop: the same kind, every spot their numbers lay out in the
  * same place (`laidOutLoopOf`), however many members each lists
  */
-export function sameLoop(a: StoredShapeRecipe, b: StoredShapeRecipe): boolean {
+export function sameLoop(a: LoopMark, b: LoopMark): boolean {
     if (a.kind !== b.kind) return false;
     const la = laidOutLoopOf(a);
     const lb = laidOutLoopOf(b);
@@ -486,8 +492,8 @@ export const ownMarkAt = (
  * mark follows the walk (`followEndMarksInTransaction`).
  */
 export function ownsEndSpots(
-    end: StoredShapeRecipe,
-    starts: readonly (StoredShapeRecipe | undefined)[],
+    end: LoopMark,
+    starts: readonly (LoopMark | undefined)[],
 ): boolean {
     if (drawnTurnOf(end.params) !== undefined) return true;
     return !starts.some((s) => s && !isUngrouped(s) && sameLoop(end, s));

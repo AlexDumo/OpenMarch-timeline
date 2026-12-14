@@ -3,13 +3,17 @@ import {
     frameMotion,
     TICKS_PER_BEAT,
     type ExactPlayer,
+    type FrameMotion,
     type Resolver,
     type RouteFrame,
     type SpanInfo,
     type TimelineSnapshot,
 } from "@openmarch/core";
 import { ORDER_MARK_KINDS } from "@/db-functions/shapeRecipes";
-import type { ShapeWalkLink } from "@/db-functions/shapeWalkUpkeep";
+import {
+    ownsEndSpots,
+    type ShapeWalkLink,
+} from "@/db-functions/shapeWalkUpkeep";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
 import { moveStart } from "../field/previewContext";
 import {
@@ -32,9 +36,10 @@ import {
     scaledSpots,
     walkEndSlot,
 } from "../geometry/loopWalk";
-import type { PlacedBox, PlacedRecipe } from "./placedBox";
+import { isUngrouped, type PlacedBox, type PlacedRecipe } from "./placedBox";
 import { shapeEditPlan } from "./shapeEditPlan";
 import { usePlacedBoxStore } from "./placedBoxStore";
+import { walkFrameBetween } from "./walkFrame";
 import { recipeCount, sameCount } from "./recipeCount";
 import {
     moveRun,
@@ -398,15 +403,6 @@ export function turnWalks({
         .filter((m) => recipeCount(m) < count - 1e-9)
         .at(-1);
     const afterRecipe = marks.find((m) => recipeCount(m) > count + 1e-9);
-    const round = walksRound({
-        box,
-        params,
-        spots,
-        count,
-        until: afterRecipe && recipeCount(afterRecipe),
-        reads,
-    });
-    if (!beforeRecipe && !afterRecipe) return { into: [], out: round };
     // As the save would store it: its turn as drawn counted from the mark before (`commitBox`,
     // `markedRecipe`)
     const swept = turnSwept(box.params, params);
@@ -423,6 +419,17 @@ export function turnWalks({
         },
         members: spots.map(({ marcherId, slot }) => ({ marcherId, slot })),
     };
+    const round = walksRound({
+        box,
+        edited,
+        params,
+        spots,
+        count,
+        until: afterRecipe && recipeCount(afterRecipe),
+        marks,
+        reads,
+    });
+    if (!beforeRecipe && !afterRecipe) return { into: [], out: round };
     const at = new Map(spots.map((s) => [s.marcherId, { x: s.x, y: s.y }]));
     const before = beforeRecipe && turnMarkOf(beforeRecipe);
     const after =
@@ -475,32 +482,62 @@ function nextMark(
  * The walks round the shape (#1208) that start from the mark being edited, on its count or on one
  * it's carried onto before the shape's next mark (`until`): each member's walk round the loop as
  * dragged, from the spot it starts on, its link's `spots` on (`loopWalkPath`), as the upkeep will
- * write it once the edit is saved (`deriveWalk`). A walk cut in two is drawn whole, from its first
- * part.
+ * write it once the edit is saved (`deriveWalk`). Where the designer's mark of the shape stands
+ * where the walk ends (the bean, P8), the walk rides the frame from the mark as dragged to that
+ * one (`walkFrameBetween`), as the resolver plays it; one the frame can't carry (another form)
+ * unlinks, so it isn't drawn. A walk cut in two is drawn whole, from its first part.
  */
 function walksRound({
     box,
+    edited,
     params,
     spots,
     count,
     until,
+    marks,
     reads,
 }: {
     box: PlacedBox;
+    /** The mark as dragged, as the save would store it */
+    edited: TurnMark;
     params: unknown;
     spots: readonly EditedSpot[];
     count: number;
     until: number | undefined;
+    /** The shape's marks, in count order */
+    marks: readonly PlacedRecipe[];
     reads: TurnReads;
 }): TurnWalk[] {
-    // TODO(P8, the bean): walk routes get frames; walk each round the loop in its route's frame
-    // here too, as the outline mid-walk already reads them (`walkThrough`)
     const loop = box.kind.loop?.(params, box.spots);
     if (!loop) return [];
     const was = box.kind.loop?.(box.params, box.spots) ?? null;
     const n = loopSpots(loop);
     // Drawn from the loop's legs, sampled once for every walker
     const lines = loopLegLines(loop);
+    // The frame each walk rides to the shape's mark where it ends, once for each end count
+    const frames = new Map<number, FrameMotion | null | "anotherForm">();
+    // The mark the walk starts from before the edit too: the walk's own mark where it ends is of
+    // that loop (`ownsEndSpots`, as the upkeep reads it)
+    const starts = [edited, turnMarkOf(box.recipe)];
+    const frameTo = (end: number) => {
+        if (!frames.has(end)) {
+            const there = marks.find(
+                (m) => !isUngrouped(m) && sameCount(recipeCount(m), end),
+            );
+            const mark = there && turnMarkOf(there);
+            const frame =
+                mark && ownsEndSpots(mark, starts)
+                    ? walkFrameBetween(edited, mark)
+                    : { frame: null };
+            frames.set(
+                end,
+                "anotherForm" in frame
+                    ? "anotherForm"
+                    : frame.frame && frameMotion(frame.frame),
+            );
+        }
+        return frames.get(end)!;
+    };
     const walks: TurnWalk[] = [];
     for (const spot of spots) {
         for (const span of reads.spans(spot.marcherId)) {
@@ -526,27 +563,59 @@ function walksRound({
             const ticks =
                 link.part?.of ??
                 Math.round((span.end - span.start) * TICKS_PER_BEAT);
-            const from = loopSpot(loop, slot);
-            const end = loopSpot(loop, walkEndSlot(n, slot, turns));
-            const via = loopWalkVia(loop, lines, slot, turns);
-            if (!from || !end || !via) continue;
-            // Where it stands part way: the exact path the upkeep writes, worked out only when asked
-            let player: ExactPlayer | null | undefined;
-            const at = (p: number): XY => {
-                if (p <= 0) return from;
-                if (p >= 1) return end;
-                if (player === undefined) {
-                    const path = loopWalkPath(loop, slot, turns, ticks);
-                    player = path && exactPlayer(path);
-                }
-                if (!player) return from;
-                const [x, y] = player.pointAt(p * ticks);
-                return { x, y };
-            };
-            walks.push({ marcherId: spot.marcherId, from, to: end, via, at });
+            const motion = frameTo(span.start + ticks / TICKS_PER_BEAT);
+            if (motion === "anotherForm") continue;
+            const walk = walkRound(loop, lines, slot, turns, ticks, motion);
+            if (walk) walks.push({ marcherId: spot.marcherId, ...walk });
         }
     }
     return walks;
+}
+
+/** How many points a walk riding a frame is drawn by, for each spot it goes round */
+const FRAMED_POINTS_PER_SPOT = 8;
+
+/**
+ * A walk `turns` spots round `loop` from `slot` over `ticks`, as drawn and played: on the loop's
+ * own lines when it rides no frame, else followed point by point as `motion` carries it
+ */
+function walkRound(
+    loop: KindLoop,
+    lines: readonly (readonly XY[])[],
+    slot: number,
+    turns: number,
+    ticks: number,
+    motion: FrameMotion | null,
+): Omit<TurnWalk, "marcherId"> | null {
+    const start = loopSpot(loop, slot);
+    const stop = loopSpot(loop, walkEndSlot(loopSpots(loop), slot, turns));
+    if (!start || !stop) return null;
+    // Where it stands part way: the exact path the upkeep writes, worked out only when asked
+    let player: ExactPlayer | null | undefined;
+    const still = (p: number): XY => {
+        if (p <= 0) return start;
+        if (p >= 1) return stop;
+        if (player === undefined) {
+            const path = loopWalkPath(loop, slot, turns, ticks);
+            player = path && exactPlayer(path);
+        }
+        if (!player) return start;
+        const [x, y] = player.pointAt(p * ticks);
+        return { x, y };
+    };
+    if (!motion) {
+        const via = loopWalkVia(loop, lines, slot, turns);
+        return via && { from: start, to: stop, via, at: still };
+    }
+    const at = (p: number): XY => {
+        const q = Math.min(1, Math.max(0, p));
+        const [x, y] = motion.push(q, [still(q).x, still(q).y]);
+        return { x, y };
+    };
+    const points = Math.max(2, Math.abs(turns) * FRAMED_POINTS_PER_SPOT);
+    const via: XY[] = [];
+    for (let k = 1; k < points; k++) via.push(at(k / points));
+    return { from: at(0), to: at(1), via, at };
 }
 
 /** The spot of `loop` standing at `at`, as a carried shape reads its members (`ON_SPOT`) */
