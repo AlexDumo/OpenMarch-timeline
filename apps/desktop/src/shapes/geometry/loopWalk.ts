@@ -40,6 +40,20 @@ export const isWalkCount = (n: number, spots: number): boolean =>
     spots !== 0 &&
     Math.abs(spots) <= MAX_WALK_LAPS * n;
 
+/**
+ * A walk of `spots` spots round a loop of `from` spots, kept as the same fraction of the loop on
+ * one of `to` (the shape where it starts got more or fewer spots): rounded, never none, and at
+ * most `MAX_WALK_LAPS` laps. One lap stays one lap; 3 of 12 is 3 of 13; 8 laps of 12 is 88 of 11.
+ */
+export function scaledSpots(spots: number, from: number, to: number): number {
+    if (from === to || !(from > 0) || !(to > 0)) return spots;
+    const scaled = Math.min(
+        Math.round((Math.abs(spots) * to) / from),
+        MAX_WALK_LAPS * to,
+    );
+    return Math.sign(spots) * Math.max(1, scaled);
+}
+
 /** Where slot `slot` stands on the loop, or null when the loop has no such spot */
 export function loopSpot(loop: KindLoop, slot: number): XY | null {
     if (slot === 0) return loop.start;

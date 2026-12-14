@@ -17,7 +17,10 @@ covers:
   - action:shapeSplit
   - action:shapeRemoveFromShape
   - action:shapeMatchPreviousPage
-  - action:shapeWalkRound
+  - action:unlinkFromShape
+  - apps/desktop/src/pathways/WalkFollowLabel.tsx
+  - apps/desktop/src/pathways/useUnlinkFromShape.ts
+  - i18n:pathways.walk
   - i18n:timeline.shapeMarks
   - i18n:shapes.placed
   - i18n:shapes.edit
@@ -211,11 +214,23 @@ To keep the shape the same over several pages, hold it there with <Ui k="timelin
 
 ### Walk round a shape
 
-To have a shape's marchers travel round it, go to a later page, select the shape there and choose <Ui k="actions.shape.walkRound" /> in the command palette. Over that page, every marcher in the shape goes once round the shape's outline, following its curve or corners spot by spot, and ends on their own spot again. It's one step you can undo. It works for shapes whose outline closes: a circle, a box outline, and a line, arc or curve drawn closed. On the shape's own page and on page 1 it's greyed out and says why. A marcher in a follow-the-leader line with other marchers during that page keeps its place in the line and goes straight to its spot.
+To have a shape's marchers travel round it, go to a later page, select the shape there and select <Ui k="actions.path.follow" /> (<Kbd action="followTrail" />), then drag any marcher round its outline. See [Slide a shape round](/guides/paths/follow-the-leader/#slide-a-shape-round).
 
-When you change the shape on the page the walk starts from, the walk follows the new shape. Splitting the move keeps the walk: each part goes on following the shape. Drawing a path for one of its marchers or deleting the shape keeps how they walk now, and from then on their path no longer follows the shape.
+Select one of the walking marchers and the bar beside their path says which shape the walk follows and the page it starts on, such as “Follows Circle (page 14)”. In Expert it names the count instead, such as “Follows Circle (count 37)”. Select several marchers on the same walk and the bar says it once for all of them.
 
-In Basic, moving one of the walking marchers on that page takes it out of the walk: it goes straight to where you put it, and the others go on round. Choosing <Ui k="actions.shape.walkRound" /> there again replaces the walk. As with any edit in Basic, when one of the marchers uses Expert moves on that page, the walk is refused until you switch to Expert.
+When you change the shape on the page the walk starts from, the walk follows the new shape in the same step you can undo. Make it bigger, turn it, move it or change it to another kind that closes, and every marcher goes round the new shape and ends the same number of spots on. Their end spots move with them, so a hold after the walk holds on the new spots, and a walk on the next page carries on from there. Changing a later page never changes the walk. Change it to a kind that doesn't close, such as a filled box or an open line, and the walk keeps the path it had and stops following the shape.
+
+The walk keeps up with who's in the shape:
+
+- **A marcher you add** to the shape on the page the walk starts from joins the walk. The spots are shared out again, so everyone's end spot moves to stay evenly spaced, and the walk goes the same share of the way round: once round stays once round. A marcher who was holding there holds again after the walk.
+- **A marcher you take out** of the shape there, or drag off their spot where the walk starts or where it ends, leaves the walk. They walk straight to where they end, and the others keep going round the same share of the way.
+- **A marcher who isn't on the shape** where a walk starts isn't walked round. A slide leaves them where they were.
+
+To keep a walk as it is and stop it following the shape, open the menu on that bar's “Follows” label and choose <Ui k="actions.path.unlinkFromShape" />, or choose it in the command palette with the marchers selected. Nobody moves and the label goes. Undo brings it back.
+
+Splitting the move keeps the walk: each part goes on following the shape, and unlinking one part unlinks the whole walk. Drawing a path for one of its marchers or deleting the shape keeps how they walk now, and from then on their path no longer follows the shape.
+
+In Basic, moving one of the walking marchers on that page takes it out of the walk: it goes straight to where you put it, and the others go on round. Sliding again replaces the walk.
 
 ## When a move changes
 

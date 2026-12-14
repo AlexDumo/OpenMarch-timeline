@@ -70,6 +70,19 @@ async function unlinkedExactRoutes(db: DbConnection) {
     );
 }
 
+/**
+ * `members` held on their spots from the circle's count to 13, so a walk can start there (one
+ * starting where nobody stands on a spot is refused)
+ */
+async function heldTo13(db: DbConnection, members: readonly number[]) {
+    const held = await holdOverWindow({
+        db,
+        window: { start: 9, end: 13 },
+        marcherIds: members,
+    });
+    expect(held.held).toHaveLength(N);
+}
+
 /** The move over exactly `[start, end]` */
 async function moveOver(db: DbConnection, start: number, end: number) {
     const T = schema.timelines;
@@ -142,7 +155,7 @@ describeDbTests("Walking again over a window", (it) => {
         expect(again.straight).toEqual([]);
         expect(again.walking).toHaveLength(N);
         expectRoundTheCircle(await resolverOf(db), members, range(9, 17), 5);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     it("a walker in a follow-the-leader line with others keeps its place in it and walks straight to its spot; the leader plays as before", async ({
@@ -210,7 +223,7 @@ describeDbTests("Walking again over a window", (it) => {
         }
         // The walker gets its spot
         expect(near((await at(db, [m], 17))[0]!, spot(1 + 3), 1e-6)).toBe(true);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     it("an Expert walk over part of an earlier, longer walk replaces that part: the new walk plays, the rest walks straight", async ({
@@ -248,10 +261,10 @@ describeDbTests("Walking again over a window", (it) => {
             ).toBe(true);
         });
         expect(await unlinkedExactRoutes(db)).toEqual([]);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
         await performUndo(db);
         expect(await links(db)).toHaveLength(N);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     it("an Expert walk over the first part of an earlier walk: the earlier walk's rest walks straight, never bent", async ({
@@ -287,7 +300,7 @@ describeDbTests("Walking again over a window", (it) => {
             ).toBe(true);
         });
         expect(await unlinkedExactRoutes(db)).toEqual([]);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     it("the rest of an earlier walk past the window's end walks straight, keeping no stale arc", async ({
@@ -295,12 +308,14 @@ describeDbTests("Walking again over a window", (it) => {
         marchersAndPages: _,
     }) => {
         const { shapeKey, members } = await placeCircle(db);
-        await walkShapeRound({
+        await heldTo13(db, members);
+        const first = await walkShapeRound({
             db,
             target: range(13, 21),
             shapeKey,
             spots: 3,
         });
+        expect(first.walking).toHaveLength(N);
         const end21 = await at(db, members, 21);
         await walkShapeRound({
             db,
@@ -318,7 +333,7 @@ describeDbTests("Walking again over a window", (it) => {
             ).toBe(true);
         });
         expect(await unlinkedExactRoutes(db)).toEqual([]);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     it("in Basic as in Expert, a hold from the page's start that ends inside it goes, so its members walk", async ({
@@ -346,7 +361,7 @@ describeDbTests("Walking again over a window", (it) => {
                 (h) => h.start < 17 && h.end > 9,
             ),
         ).toEqual([]);
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
     });
 
     it("an Expert walk over a window across a page flag leaves everyone else's rows as they were", async ({
@@ -354,6 +369,7 @@ describeDbTests("Walking again over a window", (it) => {
         marchersAndPages: _,
     }) => {
         const { shapeKey, members } = await placeCircle(db);
+        await heldTo13(db, members);
         const others = (await resolverOf(db))
             .marcherIds()
             .filter((id) => !members.includes(id));
@@ -384,7 +400,7 @@ describeDbTests("Walking again over a window", (it) => {
         expect(await where()).toEqual(played);
     });
 
-    it("walksAreTrue's playback check finds a walk another row plays over", async ({
+    it("walksAreTrue's playing check finds a walk another row plays over", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -395,7 +411,7 @@ describeDbTests("Walking again over a window", (it) => {
             shapeKey,
             spots: 3,
         });
-        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
         // An Expert move inside the walk, on top of it: the walk's row isn't the one playing
         const m = members[4]!;
         await moveMarchersInTarget({
@@ -403,11 +419,11 @@ describeDbTests("Walking again over a window", (it) => {
             target: range(11, 15),
             moves: [{ marcherId: m, x: CENTER.x, y: CENTER.y }],
         });
-        const untrue = await walksAreTrue(db, { playback: true });
+        const untrue = await walksAreTrue(db, { playing: true });
         expect(untrue.map((u) => [u.marcherId, u.problem])).toEqual([
             [m, "notPlaying"],
         ]);
-        // Without the playback check it isn't seen
+        // Only on request: the upkeep doesn't end a link another row plays over
         expect(
             (await walksAreTrue(db)).filter((u) => u.marcherId === m),
         ).toEqual([]);

@@ -28,6 +28,12 @@ import {
 } from "./followDrag";
 import { isTrailLineAt, openFollowTool } from "./followTool";
 import {
+    openFollowSlide,
+    slideShapeFor,
+    walkReverseReason,
+} from "./followSlide";
+import { shownWalkOf } from "@/db-functions/timelineShapeWalk";
+import {
     closeShapeTool,
     useShapeToolStore,
 } from "@/shapes/tool/shapeToolStore";
@@ -78,6 +84,7 @@ import {
     rejoinFor,
     removeLastPoint,
     removePath,
+    removeShownWalk,
     reverseShownTrail,
     switchDrawing,
     selectPoint,
@@ -135,6 +142,11 @@ export function usePathPenActions(): void {
     const trailShown = usePathPenStore(
         (s) => !!s.session?.target.trail && s.session.target.routeId !== null,
     );
+    // A walk round a shape shown for the selection, one walker or more (bean council D7, P7):
+    // Remove trail takes the shape's walk away; Reverse leader is greyed out, there being no leader
+    const walkShown = usePathPenStore(
+        (s) => s.walk !== null && s.session?.phase !== "drawing",
+    );
     const selectedIds = performers.map((m) => m.id).sort((a, b) => a - b);
     const selectionKey = selectedIds.join(",");
 
@@ -175,8 +187,10 @@ export function usePathPenActions(): void {
             toast.error(refusal, { id: "path-pen" });
             return;
         }
-        // Already drawing this kind of path: P changes nothing
-        if (now?.phase === "drawing" && !now.target.trail) return;
+        // Already drawing this kind of path: P changes nothing. A slide open (P7) is left for the
+        // pen: P draws the selection's path, as with no tool open
+        if (now?.phase === "drawing" && !now.target.trail && !now.slide) return;
+        if (now?.slide && !isPlaying) closePath();
         if (isPlaying) {
             toast.error(
                 tolgee.t(
@@ -247,7 +261,7 @@ export function usePathPenActions(): void {
     // marchers, the drawing becomes a trail and keeps its points
     useActionHandler("followTrail", () => {
         const now = usePathPenStore.getState().session;
-        if (now?.phase === "drawing" && now.target.trail) return;
+        if (now?.phase === "drawing" && (now.target.trail || now.slide)) return;
         // The line's trail shown: drawn again, whoever of the line is selected
         if (
             now?.target.trail &&
@@ -260,20 +274,20 @@ export function usePathPenActions(): void {
             startDrawing(now.target, now.drill, now.object, true);
             return;
         }
-        const refusal =
-            performers.length < 2
-                ? tolgee.t(
-                      "pathways.refusals.followTwo",
-                      "Select the marchers of a line (two or more) to follow a trail",
-                  )
-                : isPlaying
-                  ? tolgee.t(
-                        "pathways.refusals.playing",
-                        "Stop playback to draw a path",
-                    )
-                  : null;
-        if (refusal) {
-            toast.error(refusal, { id: "path-pen" });
+        const followTwo = tolgee.t(
+            "pathways.refusals.followTwo",
+            "Select the marchers of a line (two or more) to follow a trail",
+        );
+        if (isPlaying || performers.length === 0) {
+            toast.error(
+                isPlaying
+                    ? tolgee.t(
+                          "pathways.refusals.playing",
+                          "Stop playback to draw a path",
+                      )
+                    : followTwo,
+                { id: "path-pen" },
+            );
             return;
         }
         const resolver = useTimelineResolverStore.getState().resolver;
@@ -289,13 +303,41 @@ export function usePathPenActions(): void {
             now2?.phase === "drawing" &&
             !!now2.target.group &&
             now2.target.routeId === null;
+        // A placed loop shape, all of it or one of its marchers selected (bean council D7): the
+        // slide round it, on a page that carries it
+        const slidden = groupDrawing ? null : slideShapeFor(ids, beat);
+        if (!slidden && performers.length < 2) {
+            toast.error(followTwo, { id: "path-pen" });
+            return;
+        }
         void (async () => {
+            // On the page the shape is placed or changes (K29), the line's Follow if they stand
+            // in one there, else K29's reason
+            let early: string | null = null;
+            if (slidden) {
+                const opened = await openFollowSlide(slidden, selectionKey);
+                if (opened.kind === "opened") {
+                    if (useShapeToolStore.getState().tool) closeShapeTool();
+                    return;
+                }
+                if (opened.kind === "refused") {
+                    if (opened.reason)
+                        toast.error(opened.reason, { id: "path-pen" });
+                    return;
+                }
+                if (opened.kind === "early") early = opened.reason;
+                if (performers.length < 2) {
+                    toast.error(early ?? followTwo, { id: "path-pen" });
+                    return;
+                }
+            }
             if (!groupDrawing && !(await isTrailLineAt(db, ids, beat))) {
                 const refused = await openFollowTool(
                     resolver,
                     ids,
                     drills,
                     beat,
+                    early,
                 );
                 if (refused) toast.error(refused, { id: "path-pen" });
                 else if (useShapeToolStore.getState().tool) closeShapeTool();
@@ -390,12 +432,14 @@ export function usePathPenActions(): void {
     );
     useActionHandler("reverseTrail", () => void reverseShownTrail(), {
         enabled: trailShown && phase !== "drawing" && !trailAlong,
-        disabledReason: trailAlong
-            ? tolgee.t(
-                  "timeline.refusals.trail.reverseAlong",
-                  "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
-              )
-            : undefined,
+        disabledReason: walkShown
+            ? walkReverseReason()
+            : trailAlong
+              ? tolgee.t(
+                    "timeline.refusals.trail.reverseAlong",
+                    "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
+                )
+              : undefined,
     });
 
     // The selected marchers' paths always show, whatever start flag positions' paths level says:
@@ -463,13 +507,18 @@ export function usePathPenActions(): void {
         quietShown && !shapeToolOpen && !isPlaying,
     );
     // Remove path (AP-R2), open or closed, not while a new one is drawn
-    useActionHandler("removePath", () => void removePath(), {
-        enabled: hasRoute && phase !== "drawing",
-        // On a trail it is named for what goes (pathways step 4, AP-T4)
-        label: trailShown
-            ? tolgee.t("actions.path.removeTrail", "Remove trail")
-            : undefined,
-    });
+    useActionHandler(
+        "removePath",
+        () => void (walkShown ? removeShownWalk() : removePath()),
+        {
+            enabled: walkShown || (hasRoute && phase !== "drawing"),
+            // On a trail it is named for what goes (pathways step 4, AP-T4)
+            label:
+                trailShown || walkShown
+                    ? tolgee.t("actions.path.removeTrail", "Remove trail")
+                    : undefined,
+        },
+    );
     // Re-fit (decision A), open or closed, only when the ends have moved
     const canRefit = usePathPenStore(
         (s) =>
@@ -583,16 +632,20 @@ export function usePathPenActions(): void {
             // again (AP-O8) has no marcher selected, and goes when one is
             const drawnFor = session.object
                 ? ""
-                : session.byRoute
-                  ? againFor.current
-                  : (session.target.trail
-                        ? session.target.trail.members
-                              .map((m) => m.marcherId)
-                              .sort((a, b) => a - b)
-                        : session.target.group
-                          ? session.target.group.members.map((m) => m.marcherId)
-                          : [session.target.marcherId]
-                    ).join(",");
+                : session.slide
+                  ? session.slide.openedFor
+                  : session.byRoute
+                    ? againFor.current
+                    : (session.target.trail
+                          ? session.target.trail.members
+                                .map((m) => m.marcherId)
+                                .sort((a, b) => a - b)
+                          : session.target.group
+                            ? session.target.group.members.map(
+                                  (m) => m.marcherId,
+                              )
+                            : [session.target.marcherId]
+                      ).join(",");
             if (drawnFor !== selectionKey) clearPath();
             return;
         }
@@ -697,10 +750,21 @@ export function usePathPenActions(): void {
                           reads,
                       )
                     : [];
+            // Their own paths a walk round a shape, or one walker's (P7): the bar has the walk's
+            // trail actions
+            const walk =
+                lines.length > 1
+                    ? await shownWalkOf(
+                          db,
+                          lines.map((l) => l.target.routeId!),
+                      )
+                    : one !== null && own && own.routeId !== null
+                      ? await shownWalkOf(db, [own.routeId])
+                      : null;
             if (ask !== asked.current) return;
             if (usePathPenStore.getState().session?.phase === "drawing") return;
             setGroupCommands([], rejoinTarget);
-            setOwnLines(lines);
+            setOwnLines(lines, walk);
             if (!own || own.routeId === null) clearPath();
             else showPath(own, one!.drill_number);
         })();

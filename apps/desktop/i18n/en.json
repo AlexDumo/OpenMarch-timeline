@@ -238,8 +238,6 @@
             "removeFromShapeKeywords": "remove take out drop open spot empty ring member shape",
             "matchPreviousPage": "Make shape match previous page",
             "matchPreviousPageKeywords": "match previous page same revert carry mark diamond shape change",
-            "walkRound": "Walk round shape",
-            "walkRoundKeywords": "walk round around circle lap slide rotate travel spots outline loop shape",
             "pickByHand": "Shape: Pick who goes where by hand",
             "previewMove": "Shape: Preview the move",
             "previewMoveKeywords": "preview play watch walk move stop"
@@ -444,6 +442,8 @@
             "followKeywords": "follow leader trail line snake file ftl reverse path",
             "reverse": "Reverse leader",
             "removeTrail": "Remove trail",
+            "unlinkFromShape": "Unlink from shape",
+            "unlinkFromShapeKeywords": "walk round shape link follow detach circle",
             "followPreview": "Preview the follow walk",
             "followEndsTrail": "Follow: ends from the trail",
             "followEndsKeep": "Follow: keep end spots",
@@ -2963,11 +2963,7 @@
                 "firstMark": "This is the shape's first page, so there's no previous page to match"
             },
             "walkRound": {
-                "error": "Couldn't walk the shape round",
-                "playing": "Pause to walk the shape round",
-                "toolOpen": "Place or discard the open shape first",
                 "isolated": "Leave the isolated move to walk the shape round",
-                "noShape": "Select a shape first",
                 "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
                 "changesHere": "The shape changes on this page. Go to a later page to walk it round",
                 "pageOne": "Page 1 has no move to walk round in. Go to a later page"
@@ -4089,7 +4085,8 @@
                 "notPlaced": "The shape isn't placed where the walk starts",
                 "changesInside": "The shape changes during this move. A walk goes round the shape as it stands",
                 "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
-                "spots": "A walk goes 1 to {most} spots round, either way"
+                "spots": "A walk goes 1 to {most} spots round, either way",
+                "noneOnSpot": "No marcher in the shape stands on their spot where the walk starts"
             }
         },
         "expertHolds": {
@@ -6285,7 +6282,9 @@
             "drawPath": "Draw path",
             "rejoinCount": "Rejoin {count}",
             "more": "More path commands",
-            "looseLabel": "{count} paths"
+            "looseLabel": "{count} paths",
+            "slideSpots": "{count, plural, one {spot} other {spots}}",
+            "slideSpotsTip": "How far round the shape everyone slides, in spots: type it or drag it. Below 0 goes the other way; {lap} is once round"
         },
         "menu": {
             "pointType": "Corner type",
@@ -6307,7 +6306,8 @@
             "remove": "Couldn't remove the path",
             "adjust": "Couldn't bend this line",
             "refit": "Couldn't re-fit the path",
-            "reverse": "Couldn't reverse the trail"
+            "reverse": "Couldn't reverse the trail",
+            "slide": "Couldn't slide the shape round"
         },
         "refusals": {
             "noMove": "{marcher} has no move at the playhead to draw a path on",
@@ -6315,7 +6315,9 @@
             "selectOne": "Select a marcher to draw a path for",
             "twoMoves": "These marchers are in different moves at the playhead: select marchers of one move to draw a group path",
             "followTwo": "Select the marchers of a line (two or more) to follow a trail",
-            "followTwoMoves": "These marchers are in different moves at the playhead: select marchers of one move to follow a trail"
+            "followTwoMoves": "These marchers are in different moves at the playhead: select marchers of one move to follow a trail",
+            "followShapeTooEarly": "They aren't in a shape until the end of this move. Go to the next page to follow from there",
+            "walkReverse": "A walk round a shape has no leader. Follow again and slide the other way."
         },
         "banner": {
             "drawingPoints": "{marcher}'s path: click for a corner, drag to draw · Right-click or <keys></keys> removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
@@ -6323,12 +6325,14 @@
             "groupDrawing": "Group path for {count} marchers: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "trailDrawing": "Trail for {count} marchers, {marcher} leading: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "rippleDrawing": "Ripple in, {marcher} leading: click an end of the form to go straight in, or click for corners first · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
-            "followGrab": "Follow: drag a trail out of either end of the line · <esc></esc> to leave"
+            "followGrab": "Follow: drag a trail out of either end of the line · <esc></esc> to leave",
+            "slide": "Follow round {shape}: drag any marcher along it, or type how far in spots · <esc></esc> to leave"
         },
         "toolbar": {
             "path": "Path",
             "record": "Record",
             "followTip": "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
+            "followSlideTip": "Follow: drag any marcher round the selected shape, and everyone slides round it with them",
             "order": "Order",
             "setOrderTip": "Set order: drag through the selected marchers from the leader to the tail, or click the leader and move over the rest",
             "reverseOrderTip": "Reverse order: the tail leads",
@@ -6358,7 +6362,8 @@
             "leader": "Leads the line",
             "follower": "Follows the leader",
             "dragEnd": "Drag a trail out of this end",
-            "grabEnd": "Drag from an end of the line"
+            "grabEnd": "Drag from an end of the line",
+            "slide": "Drag round the shape: everyone slides with it"
         },
         "lanes": {
             "hover": "{marcher}'s line",
@@ -6420,6 +6425,20 @@
             "alone": "This marcher is alone on its path: Edit path changes it",
             "severalSelected": "Click one of them again to pick just that marcher, then edit their line",
             "noneSelected": "Select a marcher on the group path to edit their line"
+        },
+        "slide": {
+            "count": "{count, plural, one {{spots} spot} other {{spots} spots}}",
+            "countLaps": "{count, plural, one {{spots} spot} other {{spots} spots}} · {laps, plural, one {# lap} other {# laps}}"
+        },
+        "walk": {
+            "followsPage": "Follows {shape} (page {page})",
+            "followsCount": "Follows {shape} (count {count})",
+            "shape": "Shape",
+            "followsTip": "This path walks round the shape. Change the shape there and the walk follows it",
+            "unlinkPlaying": "Pause to unlink from the shape",
+            "unlinkDrawing": "Finish or cancel the path first",
+            "unlinkNoWalk": "Select a marcher walking round a shape",
+            "unlinkError": "Couldn't unlink from the shape"
         }
     },
     "help": {

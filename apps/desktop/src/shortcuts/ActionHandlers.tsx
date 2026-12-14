@@ -25,7 +25,7 @@ import { PlacedBoxKeys, PlacedPickKeys } from "@/shapes/placed/PlacedBoxKeys";
 import { useBoxSelectionStore } from "@/shapes/placed/boxSelectionStore";
 import { useRemoveFromShapeAction } from "@/shapes/placed/useRemoveFromShape";
 import { useMatchPreviousPageAction } from "@/shapes/placed/useMatchPreviousPage";
-import { useWalkRoundShapeAction } from "@/shapes/placed/useWalkRoundShape";
+import { useUnlinkFromShapeAction } from "@/pathways/useUnlinkFromShape";
 import { useUnsetActionHandlers } from "./handlers/useUnsetActionHandlers";
 import { useHoldActionHandlers } from "./handlers/useHoldActionHandlers";
 import { useCueActionHandlers } from "./handlers/useCueActionHandlers";
@@ -66,7 +66,7 @@ export function EditorActionHandlers() {
     useClipboardActions();
     useRemoveFromShapeAction();
     useMatchPreviousPageAction();
-    useWalkRoundShapeAction();
+    useUnlinkFromShapeAction();
     useUnsetActionHandlers();
     useHoldActionHandlers();
     useCueActionHandlers();

@@ -1802,6 +1802,16 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
         ignoreRepeat: true,
     },
+    // Unlink from shape (bean council D6, #1208): the selected marchers' walks round a shape stop
+    // following it, their paths kept as they play. The path bar's label menu and the palette. No key
+    unlinkFromShape: {
+        labelKey: "actions.path.unlinkFromShape",
+        keywordsKey: "actions.path.unlinkFromShapeKeywords",
+        category: "path",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
+    },
     reverseTrail: {
         labelKey: "actions.path.reverse",
         keywordsKey: "actions.path.followKeywords",
@@ -1899,17 +1909,6 @@ const STATIC_ACTIONS = {
     shapeMatchPreviousPage: {
         labelKey: "actions.shape.matchPreviousPage",
         keywordsKey: "actions.shape.matchPreviousPageKeywords",
-        category: "shape",
-        scope: "canvas",
-        defaultBindings: [],
-        ignoreRepeat: true,
-    },
-
-    // A walk round the selected shape, once round, over the page or window at the playhead (bean
-    // council P5, #1208). The palette's test hook until the slide gesture (P7). No keys
-    shapeWalkRound: {
-        labelKey: "actions.shape.walkRound",
-        keywordsKey: "actions.shape.walkRoundKeywords",
         category: "shape",
         scope: "canvas",
         defaultBindings: [],
