@@ -14,7 +14,15 @@ import {
     deleteShapeRecipeInTransaction,
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
-import { loopOf, markInForce, marksOf, walksAreTrue } from "../shapeWalkUpkeep";
+import {
+    isWalkRouteSql,
+    loopOf,
+    markInForce,
+    marksOf,
+    walksAreTrue,
+} from "../shapeWalkUpkeep";
+import { isRiderRouteSql, isTurnOnlyRouteSql } from "../timelineLanes";
+import { readHeldMarks } from "../timelineHeldArrival";
 import { loopSpot, loopSpots } from "@/shapes/geometry/loopWalk";
 import {
     moveMarchersInTarget,
@@ -794,6 +802,7 @@ async function run(
                     members,
                     window.start_beat,
                 );
+                const before = await beforeWalk(db);
                 const done = await walkShapeRound({
                     db,
                     target,
@@ -803,6 +812,13 @@ async function run(
                 lastWalk = {
                     routes: new Set(done.walking.map((w) => w.routeId)),
                     onSpot,
+                    before,
+                    basic: target.kind === "point",
+                    window: { start: window.start_beat, end: window.end_beat },
+                    walkers: new Set([
+                        ...done.walking.map((w) => w.marcherId),
+                        ...done.straight.map((w) => w.marcherId),
+                    ]),
                 };
                 return `${said} (${done.walking.length} walking)`;
             }
@@ -845,11 +861,82 @@ async function moveOf(
     return row?.timelineId ?? null;
 }
 
-/** The walk the last step wrote, if it was one, for its playback check */
+/** The walk the last step wrote, if it was one, for its checks (`expectWalkPlays`) */
 let lastWalk: {
     readonly routes: ReadonlySet<number>;
     readonly onSpot: ReadonlySet<number>;
+    readonly before: BeforeWalk;
+    readonly basic: boolean;
+    readonly window: { readonly start: number; readonly end: number };
+    /** Who it edited: those walking and those it walks straight */
+    readonly walkers: ReadonlySet<number>;
 } | null = null;
+
+/** What a walk must leave as it was, read before it (`expectWalkPlays`) */
+interface BeforeWalk {
+    /** Each marcher's rows, slots left out (taking walkers out of a move closes up its slots) */
+    readonly rows: ReadonlyMap<number, string>;
+    /** Each follow-the-leader transition's rows, and who is in it */
+    readonly lines: ReadonlyMap<number, { rows: string; marchers: number[] }>;
+    /** The walk links another row plays over */
+    readonly notPlaying: ReadonlySet<number>;
+    /** The routes of drawn paths: lanes that aren't a walk's, a rider's or a turn's */
+    readonly drawn: ReadonlySet<number>;
+}
+
+async function beforeWalk(db: DbConnection): Promise<BeforeWalk> {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const L = schema.timeline_lanes;
+    const all = await db
+        .select({ row: A, style: T.path_style })
+        .from(A)
+        .innerJoin(T, eq(T.id, A.transition_id))
+        .orderBy(asc(A.id))
+        .all();
+    const rows = new Map<number, string>();
+    const byMarcher = new Map<number, unknown[]>();
+    const lineRows = new Map<number, (typeof all)[number]["row"][]>();
+    for (const { row, style } of all) {
+        const { slot_index: _, ...kept } = row;
+        byMarcher.set(row.marcher_id, [
+            ...(byMarcher.get(row.marcher_id) ?? []),
+            kept,
+        ]);
+        if (style === "follow_the_leader")
+            lineRows.set(row.transition_id, [
+                ...(lineRows.get(row.transition_id) ?? []),
+                row,
+            ]);
+    }
+    for (const [m, list] of byMarcher) rows.set(m, JSON.stringify(list));
+    const lines = new Map(
+        [...lineRows].map(([id, list]) => [
+            id,
+            {
+                rows: JSON.stringify(list),
+                marchers: list.map((r) => r.marcher_id),
+            },
+        ]),
+    );
+    const notPlaying = new Set(
+        (await walksAreTrue(db, { playing: true }))
+            .filter((u) => u.problem === "notPlaying")
+            .map((u) => u.routeId),
+    );
+    const drawn = new Set(
+        (
+            await db
+                .select({ routeId: L.route_id })
+                .from(L)
+                .where(
+                    sql`NOT ${isRiderRouteSql(L.route_id)} AND NOT ${isTurnOnlyRouteSql(L.route_id)} AND NOT ${isWalkRouteSql(sql`${L.route_id}`)}`,
+                )
+                .all()
+        ).map((r) => r.routeId),
+    );
+    return { rows, lines, notPlaying, drawn };
+}
 
 /** Which of `members` stand exactly on a spot of the shape's loop at `beat` */
 async function standingOnSpots(
@@ -880,13 +967,50 @@ async function standingOnSpots(
  * The walk the last step wrote plays as written: each path ends on its walker's end spot, starts
  * where its walker stood when it stood on one of the shape's spots (one off every spot walks from
  * its listed spot, and playback bends the start onto it: the link's next step, P6), and is what
- * plays over its move (no other row of its walker's plays over it)
+ * plays over its move (no other row of its walker's plays over it). And it took only what it
+ * replaces (the window clear, P5's fix-forward): nobody else's rows changed but for their slots;
+ * a follow-the-leader line with others in it is as it was; no walk that played before is left
+ * under another row; a Basic walk took no drawn path; and no walker is held inside the window.
  */
 async function expectWalkPlays(db: DbConnection, what: string) {
     const walked = lastWalk;
     lastWalk = null;
-    if (!walked || walked.routes.size === 0) return;
-    const off = (await walksAreTrue(db, { playback: true })).filter(
+    if (!walked) return;
+    const after = await beforeWalk(db);
+    const others = [...walked.before.rows.keys()].filter(
+        (m) => !walked.walkers.has(m),
+    );
+    expect(
+        others.filter((m) => after.rows.get(m) !== walked.before.rows.get(m)),
+        `${what}: the walk changed others' rows`,
+    ).toEqual([]);
+    expect(
+        [...walked.before.lines]
+            .filter(([, line]) =>
+                line.marchers.some((m) => !walked.walkers.has(m)),
+            )
+            .filter(([id, line]) => after.lines.get(id)?.rows !== line.rows)
+            .map(([id]) => id),
+        `${what}: the walk broke a follow-the-leader line with others in it`,
+    ).toEqual([]);
+    expect(
+        [...after.notPlaying].filter((id) => !walked.before.notPlaying.has(id)),
+        `${what}: a walk left under another row`,
+    ).toEqual([]);
+    if (walked.basic)
+        expect(
+            [...walked.before.drawn].filter((id) => !after.drawn.has(id)),
+            `${what}: a Basic walk took a drawn path`,
+        ).toEqual([]);
+    const { start, end } = walked.window;
+    expect(
+        (await readHeldMarks(db, [...walked.walkers])).filter(
+            (h) => h.start < end - 1e-9 && h.end > start + 1e-9,
+        ),
+        `${what}: a walker held inside the window`,
+    ).toEqual([]);
+    if (walked.routes.size === 0) return;
+    const off = (await walksAreTrue(db, { playing: true })).filter(
         (u) =>
             walked.routes.has(u.routeId) &&
             (u.problem === "offEnd" ||
