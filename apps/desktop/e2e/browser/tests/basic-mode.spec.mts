@@ -126,6 +126,15 @@ const moves = async (show: Show, marcherId: number) =>
         )
     ).map((r) => `${r.start_beat}-${r.end_beat}`);
 
+/** One marcher's Held marks, as "start-end" in show beats. */
+const heldMarks = async (show: Show, marcherId: number) =>
+    (
+        await show.query<{ start_beat: number; end_beat: number }>(
+            "SELECT start_beat, end_beat FROM timeline_held_marks WHERE marcher_id = ? ORDER BY start_beat",
+            marcherId,
+        )
+    ).map((r) => `${r.start_beat}-${r.end_beat}`);
+
 /** The page flags' start beats. */
 const pageStarts = async (show: Show) =>
     (
@@ -663,7 +672,9 @@ const T3_OWN_MOVES = [
 
 /**
  * T3 walks an Expert move across page 1's flag ([5, 13)) and is Held from there to page 3's
- * flag: Basic locks it on page 3 too, where it has no move (`heldArrivalLock`)
+ * flag. Basic locks it on page 2, where an edit inside the hold would edit that move
+ * (`heldArrivalLock`). Page 3 starts after the hold does, so an edit there walks out of the
+ * hold instead (#1460, ADR 0012 §8.4) and doesn't lock it.
  */
 const T3_HELD_FROM_EXPERT_MOVE = [
     ...T3_OWN_MOVES,
@@ -701,14 +712,14 @@ test.describe("Basic mode, a marcher Held from an Expert move", () => {
         ],
     });
 
-    test("is locked where it's held: a group drag there moves the others and leaves it, with the lock toast", async ({
+    test("is locked on the page its hold grows out of: a group drag there moves the others and leaves it, with the lock toast", async ({
         show,
     }) => {
         const { page } = show;
-        // Page 3's flag, inside T3's hold: T3 has no move on page 3
-        await openAt(show, "m7");
-        // Pages 1 and 2 for the move across the flag, page 3 for the hold
-        await expect(page.getByTestId("basic-expert-mark")).toHaveCount(3);
+        // Page 2's flag, inside T3's hold, which grows out of the move across page 1's flag
+        await openAt(show, "m5");
+        // Pages 1 and 2 for the move across the flag; page 3 walks out of the hold (#1460)
+        await expect(page.getByTestId("basic-expert-mark")).toHaveCount(2);
         const before = await allSpots(show);
         const t3Moves = await moves(show, 3);
         expect(t3Moves).toEqual(["5-13"]);
@@ -720,17 +731,49 @@ test.describe("Basic mode, a marcher Held from an Expert move", () => {
             .toEqual([1, 3]);
         await dragMarcher(page, "T1", { x: 40, y: -30 });
         await expect
-            .poll(async () => (await spots(show, 3)).T1)
-            .not.toBe(before["page 3"].T1);
+            .poll(async () => (await spots(show, 2)).T1)
+            .not.toBe(before["page 2"].T1);
         await expect(lockToast(page)).toContainText(
             "One marcher uses Expert moves on this page, so it wasn't moved.",
         );
         await waitForIdle(page);
         // T3 kept its move and hold; only T1 moved
         expect(await moves(show, 3)).toEqual(t3Moves);
+        expect(await heldMarks(show, 3)).toEqual(["13-25"]);
         const after = await allSpots(show);
+        expect(after["page 2"].T3).toBe(before["page 2"].T3);
         expect(after["page 3"].T3).toBe(before["page 3"].T3);
+        expect(after["page 1"]).toEqual(before["page 1"]);
+        await expectCanvasMatchesShow(show);
+    });
+
+    test("walks out of its hold on a later page: a group drag there moves it too, with no lock toast", async ({
+        show,
+    }) => {
+        const { page } = show;
+        // Page 3's flag: the page starts after the hold does (#1460, ADR 0012 §8.4)
+        await openAt(show, "m7");
+        const before = await allSpots(show);
+        expect(await moves(show, 3)).toEqual(["5-13"]);
+
+        await clickMarcher(page, "T1");
+        await clickMarcher(page, "T3", { add: true });
+        await expect
+            .poll(async () => (await readField(page)).selection)
+            .toEqual([1, 3]);
+        await dragMarcher(page, "T1", { x: 40, y: -30 });
+        await expect
+            .poll(async () => (await spots(show, 3)).T3)
+            .not.toBe(before["page 3"].T3);
+        await waitForIdle(page);
+        // T3 walks over page 3; the Expert move and the hold up to page 3 stay
+        expect(await moves(show, 3)).toEqual(["5-13", "17-25"]);
+        expect(await heldMarks(show, 3)).toEqual(["13-17"]);
+        const after = await allSpots(show);
+        expect(after["page 3"].T1).not.toBe(before["page 3"].T1);
         expect(after["page 2"]).toEqual(before["page 2"]);
+        expect(after["page 1"]).toEqual(before["page 1"]);
+        await expect(lockToast(page)).toHaveCount(0);
         await expectCanvasMatchesShow(show);
     });
 });
