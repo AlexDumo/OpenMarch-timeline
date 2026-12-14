@@ -13,7 +13,7 @@ import {
     radiusOf,
     type CircleParams,
 } from "@/shapes/circle/circleGeometry";
-import { transactionWithHistory } from "../history";
+import { performUndo, transactionWithHistory } from "../history";
 import {
     deleteShapeRecipeInTransaction,
     readShapeMarks,
@@ -24,14 +24,20 @@ import {
     walkLinkOf,
     walksAreTrue,
 } from "../shapeWalkUpkeep";
+import { shapeTurnsOutOfTrue } from "../shapeTurnUpkeep";
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import {
     moveMarchersInTarget,
     type TimelineEditTarget,
 } from "../timelineMoves";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
-import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
 import {
+    slideShapeRound,
+    unlinkShapeWalks,
+    walkShapeRound,
+} from "../timelineShapeWalk";
+import {
+    CENTER,
     circle,
     dragAsCanvas,
     editCircle,
@@ -85,6 +91,128 @@ const pointAtEnd = (move: {
 async function markAt(db: DbConnection, shapeKey: number, beat: number) {
     return (await readShapeMarks(db, [shapeKey])).find(
         (m) => Math.abs(m.beat - beat) < 1e-9,
+    );
+}
+
+/**
+ * A mark the designer places where the walk ends (P8): the circle turned as drawn there, each
+ * member listed where it lands, so it owns the walk's end spots
+ */
+async function turnAtEnd(
+    db: DbConnection,
+    shapeKey: number,
+    members: readonly number[],
+    count = 3,
+) {
+    const { b } = await moves(db);
+    const r = await resolverOf(db);
+    await transactionWithHistory(db, "turnAtEnd", (tx) =>
+        saveShapeRecipeInTransaction({
+            tx,
+            beat: b.end_beat,
+            shapeKey,
+            recipe: {
+                kind: "circle",
+                kindVersion: 2,
+                params: { ...circle, spots: N, drawnTurn: Math.PI / 6 },
+                orderMode: "keep",
+                reverse: false,
+            },
+            members: members.map((marcherId, i) => {
+                const [x, y] = r.positionAt(marcherId, b.end_beat);
+                return { marcherId, slot: (i + count) % N, x, y };
+            }),
+        }),
+    );
+}
+
+/**
+ * The shape's mark at count `beat` lists each member on a spot of its own, where it stands there
+ * (`ON_SPOT`)
+ */
+async function expectMarkOnSpots(
+    db: DbConnection,
+    shapeKey: number,
+    beat: number,
+) {
+    const mark = (await markAt(db, shapeKey, beat))!;
+    const slots = mark.members.map((m) => m.slot);
+    expect(new Set(slots).size).toBe(slots.length);
+    const r = await resolverOf(db);
+    for (const m of mark.members) {
+        const [x, y] = r.positionAt(m.marcherId, beat);
+        expect([
+            m.marcherId,
+            Math.abs(x - m.x) <= 0.01 && Math.abs(y - m.y) <= 0.01,
+        ]).toEqual([m.marcherId, true]);
+    }
+    return mark;
+}
+
+/**
+ * Another shape (Y, a small circle of its own) placed at the end of `move` with the marchers
+ * `ids` moved onto its spots, turned as drawn by `turn`; a mark of shape `shapeKey` when given.
+ * Its key.
+ */
+async function placeOther(
+    db: DbConnection,
+    ids: readonly number[],
+    move: { start_beat: number; end_beat: number },
+    turn = 0,
+    shapeKey?: number,
+) {
+    const params = outlineCircle({ x: 300, y: 200 }, 12, 0);
+    const at = circleSpots(params, ids.length);
+    let key = shapeKey ?? -1;
+    await moveMarchersInTarget({
+        db,
+        target: range(move),
+        moves: ids.map((marcherId, i) => ({
+            marcherId,
+            x: at[i]!.x,
+            y: at[i]!.y,
+        })),
+        keepUnchanged: true,
+        afterWrite: async (tx, beat) => {
+            key = await saveShapeRecipeInTransaction({
+                tx,
+                beat,
+                ...(shapeKey === undefined ? {} : { shapeKey }),
+                recipe: {
+                    kind: "circle",
+                    kindVersion: 2,
+                    params: {
+                        ...params,
+                        spots: ids.length,
+                        ...(turn ? { drawnTurn: turn } : {}),
+                    },
+                    orderMode: "keep",
+                    reverse: false,
+                },
+                members: ids.map((marcherId, i) => ({
+                    marcherId,
+                    slot: i,
+                    x: at[i]!.x,
+                    y: at[i]!.y,
+                })),
+            });
+        },
+    });
+    return key;
+}
+
+/** Where each of `ids` stands over `[from, to]`, sampled */
+async function sampled(
+    db: DbConnection,
+    ids: readonly number[],
+    from: number,
+    to: number,
+) {
+    const r = await resolverOf(db);
+    return ids.flatMap((m) =>
+        Array.from({ length: 33 }, (_, k) =>
+            r.positionAt(m, from + ((to - from) * k) / 32),
+        ),
     );
 }
 
@@ -142,7 +270,9 @@ async function expectPlaysAsStored(db: DbConnection) {
             ),
         )
         .all();
-    expect(rows.length).toBe((await links(db)).length);
+    expect(rows.length).toBe(
+        (await links(db)).filter((l) => walkLinkOf(l.data)).length,
+    );
     const r = await resolverOf(db);
     for (const row of rows) {
         const path = JSON.parse(row.path!) as ExactPath;
@@ -257,6 +387,165 @@ describeDbTests(
             await expectPlaysAsStored(db);
         });
 
+        for (const repro of ["unlinked", "draggedOffStart"] as const)
+            it(`the walk's own end mark follows it listing nobody off their spot, nor two on one spot: ${repro === "unlinked" ? "a walker unlinked, then a 13th added where the walk starts" : "a walker dragged off where the walk starts, then the shape dealt again to 11"}`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { shapeKey, members } = await placeCircle(db);
+                const walked = await walk(db, shapeKey, 3);
+                const { a, b } = await moves(db);
+                // The walk's own mark where it ends: a walker dragged off its end spot
+                await dragAsCanvas(db, range(b), b.end_beat, [
+                    { marcherId: members[0]!, x: 600, y: 300 },
+                ]);
+                const other = members[repro === "unlinked" ? 9 : 5]!;
+                if (repro === "unlinked") {
+                    await unlinkShapeWalks({
+                        db,
+                        routeIds: [
+                            walked.walking.find((w) => w.marcherId === other)!
+                                .routeId,
+                        ],
+                    });
+                    const extra = (await resolverOf(db)).marcherIds()[N]!;
+                    await editCircle(db, shapeKey, [...members, extra], circle);
+                } else {
+                    const [x, y] = (await resolverOf(db)).positionAt(
+                        other,
+                        a.end_beat,
+                    );
+                    await dragAsCanvas(db, range(a), a.end_beat, [
+                        { marcherId: other, x: x + 3, y },
+                    ]);
+                    await editCircle(
+                        db,
+                        shapeKey,
+                        members.filter((m) => m !== other),
+                        circle,
+                    );
+                }
+                const mark = await expectMarkOnSpots(db, shapeKey, b.end_beat);
+                expect(mark.members.map((m) => m.marcherId)).not.toContain(
+                    other,
+                );
+                expect(await walksAreTrue(db)).toEqual([]);
+                await expectPlaysAsStored(db);
+            });
+
+        it("a walker dragged off its end spot: the page is walked and slid again, not refused, and everyone goes round from their spots", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            await dragAsCanvas(db, range(b), b.end_beat, [
+                { marcherId: members[0]!, x: 600, y: 300 },
+            ]);
+            // The walk's own mark where it ends, saved as the walker left the circle there
+            expect(await markAt(db, shapeKey, b.end_beat)).toBeDefined();
+
+            await walk(db, shapeKey, 5);
+            await expectWalkRound(db, members, circle, 5);
+            expect(await links(db)).toHaveLength(N);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectPlaysAsStored(db);
+
+            // Dragged off again, then the slide on the page (Basic)
+            await dragAsCanvas(db, pointAtEnd(b), b.end_beat, [
+                { marcherId: members[1]!, x: 600, y: 300 },
+            ]);
+            await slideShapeRound({
+                db,
+                target: pointAtEnd(b),
+                shapeKey,
+                spots: -2,
+            });
+            await expectWalkRound(db, members, circle, -2 + N);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectPlaysAsStored(db);
+        });
+
+        it("a turn from the walk's own end mark: the start shape edited, the end mark follows the walk and its riders turn from where the walk now ends", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b, c } = await moves(db);
+            // The walk's own mark where it ends: a walker dragged off its end spot
+            await dragAsCanvas(db, range(b), b.end_beat, [
+                { marcherId: members[0]!, x: 600, y: 300 },
+            ]);
+            const own = (await markAt(db, shapeKey, b.end_beat))!;
+            expect(own.members).toHaveLength(N - 1);
+            // The circle turned on the next page: the others ride the turn from the walk's end
+            const turn = Math.PI / 6;
+            const params = outlineCircle(CENTER, 24, turn);
+            const at = circleSpots(params, N);
+            await moveMarchersInTarget({
+                db,
+                target: range(c),
+                moves: own.members.map((m) => ({
+                    marcherId: m.marcherId,
+                    x: at[m.slot]!.x,
+                    y: at[m.slot]!.y,
+                })),
+                keepUnchanged: true,
+                afterWrite: async (tx, beat) => {
+                    await saveShapeRecipeInTransaction({
+                        tx,
+                        beat,
+                        shapeKey,
+                        recipe: {
+                            kind: "circle",
+                            kindVersion: 2,
+                            params: { ...params, spots: N, drawnTurn: turn },
+                            orderMode: "keep",
+                            reverse: false,
+                        },
+                        members: own.members.map((m) => ({
+                            marcherId: m.marcherId,
+                            slot: m.slot,
+                            x: at[m.slot]!.x,
+                            y: at[m.slot]!.y,
+                        })),
+                    });
+                },
+            });
+            expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+            const riders = (await links(db)).filter(
+                (l) => JSON.parse(l.data!).role === "blend",
+            );
+            expect(riders).toHaveLength(N - 1);
+
+            // Moved: the turn after it is still a turn (one the size changes in is P8's)
+            await editCircle(
+                db,
+                shapeKey,
+                members,
+                outlineCircle({ x: 430, y: 280 }, 24, 0),
+            );
+            // The end mark followed the walk onto the edited circle, and the turn is laid from it
+            expect((await markAt(db, shapeKey, b.end_beat))!.params).toEqual(
+                (await markAt(db, shapeKey, (await moves(db)).a.end_beat))!
+                    .params,
+            );
+            expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectPlaysAsStored(db);
+            // Each rider leaves from where its walk ends, along its turn
+            const r = await resolverOf(db);
+            for (const { marcherId } of own.members) {
+                const end = r.positionAt(marcherId, b.end_beat);
+                const next = r.positionAt(marcherId, b.end_beat + 1e-3);
+                expect(
+                    Math.hypot(next[0] - end[0], next[1] - end[1]),
+                ).toBeLessThan(0.05);
+            }
+        });
+
         it("a mark the designer placed where the walk ends (turned there) keeps its end spots when the start shape is edited (P8's)", async ({
             db,
             marchersAndPages: _,
@@ -298,6 +587,138 @@ describeDbTests(
             // spot (P8's bean), so it plays as stored (the playback check)
             await expectPlaysAsStored(db);
             expect(await walksAreTrue(db)).toEqual([]);
+        });
+
+        for (const canvas of [false, true])
+            it(`a mark the designer placed where the walk ends: a member dragged off its end spot there${canvas ? " as the canvas drags it" : ""} leaves and walks straight (D6)`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { shapeKey, members } = await placeCircle(db);
+                await walk(db, shapeKey, 3);
+                const { b } = await moves(db);
+                await turnAtEnd(db, shapeKey, members);
+                const gone = members[0]!;
+                const drag = [{ marcherId: gone, x: 600, y: 300 }];
+                const did = await reported(() =>
+                    canvas
+                        ? dragAsCanvas(db, range(b), b.end_beat, drag)
+                        : moveMarchersInTarget({
+                              db,
+                              target: range(b),
+                              moves: drag,
+                              keepUnchanged: true,
+                          }),
+                );
+                expect(did.ended).toEqual([
+                    { shapeKey, marcherId: gone, reason: "offSpot" },
+                ]);
+                await expectStraight(db, gone);
+                expect(await links(db)).toHaveLength(N - 1);
+                expect(await walksAreTrue(db)).toEqual([]);
+                await expectPlaysAsStored(db);
+            });
+
+        for (const window of ["page", "two pages"] as const)
+            it(`another shape taking members inside the walk's window (${window}): they're left out, reported taken, and do as they did; that shape's marks and turn are untouched`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { shapeKey, members } = await placeCircle(db);
+                const { a, b, c } = await moves(db);
+                // Y takes six of the circle's members at the end of the next move, and turns
+                // over the one after
+                const six = members.slice(6);
+                const y = await placeOther(db, six, b);
+                await placeOther(db, six, c, Math.PI / 6, y);
+                const marksBefore = await readShapeMarks(db, [y]);
+                const end = window === "page" ? b.end_beat : c.end_beat;
+                const before = await sampled(db, six, a.end_beat, c.end_beat);
+                expect(await shapeTurnsOutOfTrue(db)).toEqual({
+                    lay: 0,
+                    end: 0,
+                });
+
+                const result = await walkShapeRound({
+                    db,
+                    target: { kind: "range", start: a.end_beat, end },
+                    shapeKey,
+                    spots: 3,
+                });
+                expect(result.walking.map((w) => w.marcherId)).toEqual(
+                    members.slice(0, 6),
+                );
+                expect(result.straight).toEqual(
+                    six.map((marcherId) => ({ marcherId, reason: "taken" })),
+                );
+                expect(await readShapeMarks(db, [y])).toEqual(marksBefore);
+                expect(await sampled(db, six, a.end_beat, c.end_beat)).toEqual(
+                    before,
+                );
+                expect(await shapeTurnsOutOfTrue(db)).toEqual({
+                    lay: 0,
+                    end: 0,
+                });
+                expect(await walksAreTrue(db)).toEqual([]);
+                await expectPlaysAsStored(db);
+            });
+
+        it("another shape placed inside a walk's move takes its members there: the invariant finds them, and the upkeep has them leave, walking straight", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const six = members.slice(6);
+            const r = await resolverOf(db);
+            const mark = (
+                tx: Parameters<typeof saveShapeRecipeInTransaction>[0]["tx"],
+            ) =>
+                saveShapeRecipeInTransaction({
+                    tx,
+                    beat: b.end_beat,
+                    recipe: {
+                        kind: "circle",
+                        kindVersion: 2,
+                        params: {
+                            ...outlineCircle({ x: 300, y: 200 }, 12, 0),
+                            spots: six.length,
+                        },
+                        orderMode: "keep",
+                        reverse: false,
+                    },
+                    // Listed where they stand: only who's in it changes
+                    members: six.map((marcherId, slot) => {
+                        const [x, y] = r.positionAt(marcherId, b.end_beat);
+                        return { marcherId, slot, x, y };
+                    }),
+                });
+            // Written with no upkeep, the invariant finds each of them
+            const y = await db.transaction(async (tx) => await mark(tx));
+            expect(
+                (await walksAreTrue(db)).map((w) => [w.marcherId, w.problem]),
+            ).toEqual(six.map((m) => [m, "taken"]));
+            await db
+                .delete(schema.timeline_shape_recipes)
+                .where(eq(schema.timeline_shape_recipes.shape_key, y));
+            expect(await walksAreTrue(db)).toEqual([]);
+
+            // Placed as an edit: they leave the walk and walk straight to the same spots
+            const did = await reported(() =>
+                transactionWithHistory(db, "placeOther", (tx) => mark(tx)),
+            );
+            expect(did.ended).toEqual(
+                six.map((marcherId) => ({
+                    shapeKey,
+                    marcherId,
+                    reason: "taken",
+                })),
+            );
+            for (const m of six) await expectStraight(db, m);
+            expect(await links(db)).toHaveLength(N - 6);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectPlaysAsStored(db);
         });
 
         it("one lap of 12 with a 13th joining stays one lap, of 13", async ({
@@ -373,6 +794,63 @@ describeDbTests(
             await expectStraight(db, out!);
             expect(await walksAreTrue(db)).toEqual([]);
             await expectPlaysAsStored(db);
+        });
+
+        it("6 of 12, one taken out and put back, is 6 of 12 again: a walk scales from how it was slid, so it never drifts", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            const [out, ...rest] = members;
+            await walk(db, shapeKey, 6);
+            await editCircle(db, shapeKey, rest, circle);
+            for (const link of await walkLinks(db))
+                expect([link.spots, link.n, link.spots0, link.n0]).toEqual([
+                    6,
+                    N - 1,
+                    6,
+                    N,
+                ]);
+
+            const back = await reported(() =>
+                editCircle(db, shapeKey, members, circle),
+            );
+            expect(back.joined.map((j) => j.marcherId)).toEqual([out]);
+            expect(await links(db)).toHaveLength(N);
+            for (const link of await walkLinks(db))
+                expect(link).toEqual({
+                    v: 1,
+                    shapeKey,
+                    role: "walk",
+                    spots: 6,
+                    n: N,
+                });
+            await expectWalkRound(db, members, circle, 6);
+
+            // Out and back again, and one more out: every link scales from 6 of 12, so the joiner
+            // walks with the others
+            await editCircle(db, shapeKey, rest, circle);
+            await editCircle(db, shapeKey, members, circle);
+            await editCircle(db, shapeKey, members.slice(0, N - 2), circle);
+            for (const link of await walkLinks(db))
+                expect([link.spots, link.n, link.spots0, link.n0]).toEqual([
+                    5,
+                    N - 2,
+                    6,
+                    N,
+                ]);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectPlaysAsStored(db);
+
+            // Slid again (typed or dragged): it's slid as that, of the loop as it is
+            await walk(db, shapeKey, 4);
+            for (const link of await walkLinks(db))
+                expect([link.spots, link.n, link.spots0]).toEqual([
+                    4,
+                    N - 2,
+                    undefined,
+                ]);
+            expect(await walksAreTrue(db)).toEqual([]);
         });
 
         it("a member leaving a walk cut in two walks straight over both halves, taken out where it starts or dragged off where it ends", async ({
@@ -684,6 +1162,94 @@ describeDbTests(
                 expect(await walksAreTrue(db)).toEqual([]);
                 await expectPlaysAsStored(db);
             });
+
+        it("two hair nudges where the walk ends add up: as far off as a nudge that leaves, the member leaves and walks straight", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const m = members[0]!;
+            const nudge = async () => {
+                const [x, y] = (await resolverOf(db)).positionAt(m, b.end_beat);
+                return await reported(() =>
+                    moveMarchersInTarget({
+                        db,
+                        target: range(b),
+                        moves: [{ marcherId: m, x: x + 0.008, y }],
+                        keepUnchanged: true,
+                    }),
+                );
+            };
+            expect((await nudge()).ended).toEqual([]);
+            expect(await walksAreTrue(db)).toEqual([]);
+
+            const again = await nudge();
+            expect(again.ended).toEqual([
+                { shapeKey, marcherId: m, reason: "offSpot" },
+            ]);
+            expect(again.endsMoved).toEqual([]);
+            await expectStraight(db, m);
+            const [x] = (await resolverOf(db)).positionAt(m, b.end_beat);
+            expect(x).toBeCloseTo(spots[3]!.x + 0.016, 9);
+            expect(await links(db)).toHaveLength(N - 1);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectPlaysAsStored(db);
+        });
+
+        it("an Expert move set inside a walk ends that walker's link (its own stop): it walks straight, the others go on round, and undo brings the walk back", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const m = members[0]!;
+            const inner = { start: b.start_beat + 2, end: b.start_beat + 6 };
+            const stop = { x: CENTER.x + 3, y: CENTER.y + 7 };
+            const did = await reported(() =>
+                moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...inner },
+                    moves: [{ marcherId: m, ...stop }],
+                }),
+            );
+            expect(did.ended).toEqual([
+                { shapeKey, marcherId: m, reason: "ownMove" },
+            ]);
+            expect(await links(db)).toHaveLength(N - 1);
+            expect(await walksAreTrue(db)).toEqual([]);
+            // Straight from its spot to its end spot, its own stop played over the middle
+            const r = await resolverOf(db);
+            expect(near(r.positionAt(m, b.start_beat), spots[0]!)).toBe(true);
+            expect(near(r.positionAt(m, b.end_beat), spots[3]!)).toBe(true);
+            const f = 1 / (b.end_beat - b.start_beat);
+            expect(
+                near(r.positionAt(m, b.start_beat + 1), {
+                    x: spots[0]!.x + (spots[3]!.x - spots[0]!.x) * f,
+                    y: spots[0]!.y + (spots[3]!.y - spots[0]!.y) * f,
+                }),
+            ).toBe(true);
+            expect(near(r.positionAt(m, inner.end), stop)).toBe(true);
+            // The others go on round the circle
+            const radius = radiusOf(circle, N);
+            for (const other of members.slice(1)) {
+                const [x, y] = r.positionAt(
+                    other,
+                    (b.start_beat + b.end_beat) / 2,
+                );
+                expect(Math.hypot(x - CENTER.x, y - CENTER.y)).toBeCloseTo(
+                    radius,
+                    6,
+                );
+            }
+
+            await performUndo(db);
+            expect(await links(db)).toHaveLength(N);
+            expect(await walksAreTrue(db)).toEqual([]);
+            await expectWalkRound(db, members, circle, 3);
+        });
 
         for (const canvas of [false, true])
             it(`page 1: a member nudged off its starting spot${canvas ? " as the canvas drags it" : ""} leaves the walk and walks straight; two members trading starting spots walk from where they stand or walk straight, never off the circle`, async ({
