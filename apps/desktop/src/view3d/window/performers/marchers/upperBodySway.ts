@@ -48,11 +48,20 @@ export function feetPlayOf(
     let weight = e.weight;
     let legYaw = e.legYaw;
     if (e.kind === "crossfade" || e.handoff) {
-        // the fade's progress, 0 before its window and 1 after
-        const u = Math.min(
-            Math.max((planCount - e.fadeStart) / (e.fadeEnd - e.fadeStart), 0),
-            1,
-        );
+        // the fade's progress, 0 before its window and 1 after; a window
+        // of no length (a crossfade's swap) jumps on its start
+        const u =
+            e.fadeEnd > e.fadeStart
+                ? Math.min(
+                      Math.max(
+                          (planCount - e.fadeStart) / (e.fadeEnd - e.fadeStart),
+                          0,
+                      ),
+                      1,
+                  )
+                : planCount >= e.fadeStart
+                  ? 1
+                  : 0;
         const t = crossfadeWeight(u);
         weight = t;
         if (Array.isArray(legYaw))

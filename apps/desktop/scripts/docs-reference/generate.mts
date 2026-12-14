@@ -187,12 +187,14 @@ function menus(isMac: boolean) {
         if (out.length && "separator" in out[out.length - 1]) out.pop();
         return out;
     };
+    // Windows' File ▸ Exit stands for Linux's Quit (Ctrl+Q) too; the Menus page says so
     return entries(
         applicationMenuTemplate({
             basic: false,
             // As the menu is while the editor is in front: every key the registry's, only shown
             editorHasKeys: true,
             isMacOS: isMac,
+            isWindows: !isMac,
         }),
     );
 }

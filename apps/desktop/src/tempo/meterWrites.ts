@@ -38,19 +38,35 @@ export async function writeMeter({
      */
     storeThrough?: number;
 }): Promise<void> {
-    await transactionWithHistory(db, "tempoMeter", async (tx) => {
-        if (storeThrough !== undefined)
-            await ensureCountsInTransaction({ tx, through: storeThrough });
-        await writeMeasuresInTransaction(tx, plan.measures);
-        const ids = await beatIdsInTransaction(tx);
-        const after = plan.result.durations;
-        const changed: { id: number; duration: number }[] = [];
-        for (let b = 1; b < after.length && b < ids.length; b++)
-            if (Math.abs((before[b] ?? NaN) - after[b]!) > 1e-9)
-                changed.push({ id: ids[b]!, duration: after[b]! });
-        if (changed.length)
-            await updateBeatsInTransaction({ tx, modifiedBeats: changed });
-    });
+    await transactionWithHistory(db, "tempoMeter", (tx) =>
+        writeMeterInTransaction(tx, { plan, before, storeThrough }),
+    );
+}
+
+/** `writeMeter` inside a transaction the caller holds (the Set time signature command) */
+export async function writeMeterInTransaction(
+    tx: DbTransaction,
+    {
+        plan,
+        before,
+        storeThrough,
+    }: {
+        plan: MeterPlan;
+        before: readonly number[];
+        storeThrough?: number;
+    },
+): Promise<void> {
+    if (storeThrough !== undefined)
+        await ensureCountsInTransaction({ tx, through: storeThrough });
+    await writeMeasuresInTransaction(tx, plan.measures);
+    const ids = await beatIdsInTransaction(tx);
+    const after = plan.result.durations;
+    const changed: { id: number; duration: number }[] = [];
+    for (let b = 1; b < after.length && b < ids.length; b++)
+        if (Math.abs((before[b] ?? NaN) - after[b]!) > 1e-9)
+            changed.push({ id: ids[b]!, duration: after[b]! });
+    if (changed.length)
+        await updateBeatsInTransaction({ tx, modifiedBeats: changed });
 }
 
 /**

@@ -697,8 +697,11 @@ are, in `order_mode`, as `inside`, `zipper` and `sections` (`reverse` false). `o
 check constraint, so no migration is needed.
 
 - **Placed shapes keep their members' order.** The three answers are worked out from where the
-  marchers come from while the shape is open. Once placed, reshaping the shape keeps everyone's
-  slot, as Keep order does (`liveTargets`), and the placed shape's menu greys the three out.
+  marchers come from. Once placed, reshaping the shape keeps everyone's slot, as Keep order does
+  (`liveTargets`). Revised 2026-12-10 (owner: "make the options the same"): the placed shape's menu
+  no longer greys the three out. Picking an answer again, or Recalculate, works it out from where
+  the members stand at the start flag and the placed Line they stand on there (`placedSources`),
+  onto the slots they hold, so holes stay. Nothing about storage changes.
 - **By hand is saved as `hand`** (owner, 2026-12-01; replaces "hand picks aren't saved as such").
   Picking by hand makes who goes where an answer of its own, saved in `order_mode` as `hand`, with
   the members' slots holding who stands where. Recalculate keeps every member's slot. A new count
@@ -707,6 +710,28 @@ check constraint, so no migration is needed.
   By hand. Swap two was removed (a pick onto a held slot trades the two).
 - **Older builds** read an unknown `order_mode` as Least travel (`orderChoiceOf`) the next time they
   work the shape out; until then every member keeps its saved slot.
+
+## Amendment, 2026-12-05: Best fit
+
+[09-who-goes-where.md](../timeline/research/shapes/09-who-goes-where.md) adds one more answer to Who
+goes where, Best fit (`bestFit.ts`), on every kind. It is saved the way the others are, in
+`order_mode`, as `fit` (`reverse` false). `order_mode` has no check constraint, so no migration is
+needed.
+
+- **A new shape is saved as `fit`** unless its marchers have an order to keep (`keep`) or the
+  writer picks another answer: Best fit is what a new shape opens on (`NEW_SHAPE_ORDER` in
+  `assign.ts`), where it was Least travel. That is the app's choice for a new shape, not part of
+  the format.
+- **Shapes already saved don't change.** A recipe saved as `nearest` stays Least travel, and a
+  missing or unknown `order_mode` still reads as Least travel (`orderChoiceOf`). Splitting,
+  grouping and ungrouping still save `nearest`.
+- **A kind with no order along it** (a box, a circle, a group) saves `fit` too, as it saves
+  `hand`; a Line's own answers there still save as `nearest` (`recipeOrderFields`).
+- **Older builds** read `fit` as Least travel the next time they work the shape out; until then
+  every member keeps its saved slot.
+
+Verification: "Best fit" in `shapes/line/__test__/whoGoesWhere.test.ts` (the saved mode read back,
+unknown modes still Least travel, a placed shape recalculated by it).
 
 ## Revision, 2026-11-22 (accepted 2026-11-25): a shape is a formation at a count
 
