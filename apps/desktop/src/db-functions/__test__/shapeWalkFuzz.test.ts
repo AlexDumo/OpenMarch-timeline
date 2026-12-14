@@ -2194,6 +2194,31 @@ const FOUND: readonly {
             { kind: "reshape", interval: 32, move: true },
         ],
     },
+    ...[true, false].flatMap((basic) =>
+        inBothShows(
+            20261213,
+            `the circle turned where the next move ends, the next move walked to a count inside its page, then this one${basic ? " in Basic" : ""}: the turn's riders stay true (#1796)`,
+            [
+                { kind: "turn", angle: Math.PI / 6 },
+                {
+                    kind: "walk",
+                    spots: -1,
+                    next: true,
+                    basic: false,
+                    span: "inside",
+                    at: 3,
+                },
+                {
+                    kind: "walk",
+                    spots: 2,
+                    next: false,
+                    basic,
+                    span: "inside",
+                    at: 5,
+                },
+            ],
+        ),
+    ),
     {
         seed: 1766636961,
         what: "a Basic walk to a count inside the page, the page's move split inside the walk and the circle saved as it is there: the mark is inside the walk where it isn't cut, and follows it as the circle where it starts is reshaped (#1786 re-check)",
