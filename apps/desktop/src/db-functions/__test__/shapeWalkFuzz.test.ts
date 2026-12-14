@@ -45,7 +45,11 @@ import {
 import { resizeTimeline } from "../timelineResize";
 import { drawRoute } from "../timelineRoutes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
-import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
+import {
+    shapeWalkStart,
+    unlinkShapeWalks,
+    walkShapeRound,
+} from "../timelineShapeWalk";
 import { holdOverWindow } from "../timelineHoldOverWindow";
 import { followTrailInTransaction } from "../timelineTrails";
 import {
@@ -1078,6 +1082,21 @@ async function run(
                     window.start_beat,
                 );
                 const before = await beforeWalk(db);
+                // Those the walk leaves out where it starts, as it reads them (none if refused)
+                const leftOut = await shapeWalkStart({
+                    db,
+                    target,
+                    shapeKey,
+                }).then(
+                    (w) =>
+                        new Set([
+                            ...w.offSpot,
+                            ...w.shared,
+                            ...w.taken,
+                            ...w.inLine,
+                        ]),
+                    () => new Set<number>(),
+                );
                 const done = await walkShapeRound({
                     db,
                     target,
@@ -1092,10 +1111,14 @@ async function run(
                     window: { start: window.start_beat, end: window.end_beat },
                     walkers: new Set([
                         ...done.walking.map((w) => w.marcherId),
-                        ...done.straight
-                            .filter((w) => !LEFT_OUT.has(w.reason))
-                            .map((w) => w.marcherId),
+                        ...done.straight.map((w) => w.marcherId),
                     ]),
+                    set: new Set(
+                        [
+                            ...done.walking.map((w) => w.marcherId),
+                            ...done.straight.map((w) => w.marcherId),
+                        ].filter((m) => !leftOut.has(m)),
+                    ),
                 };
                 return `${said} (${done.walking.length} walking)`;
             }
@@ -1145,24 +1168,15 @@ let lastWalk: {
     readonly before: BeforeWalk;
     readonly basic: boolean;
     readonly window: { readonly start: number; readonly end: number };
-    /**
-     * Who it set: those walking and those it walks straight, but not those it left out where it
-     * starts (`LEFT_OUT`), who walk as they did
-     */
+    /** Who it edited: those walking and those it walks straight */
     readonly walkers: ReadonlySet<number>;
+    /**
+     * Of those, who it set: not those it left out where it starts (`shapeWalkStart`: off their
+     * spot, on a spot another walks from, taken, in a line past its end), who walk as they did,
+     * holds and all (D6)
+     */
+    readonly set: ReadonlySet<number>;
 } | null = null;
-
-/**
- * Why a walk leaves a member out where it starts: off its spot, on a spot another walks from,
- * listed by another shape inside the window, or taken on past its end by a follow-the-leader line.
- * The walk doesn't touch them: their rows and holds stay as they were (D6)
- */
-const LEFT_OUT: ReadonlySet<string> = new Set([
-    "offSpot",
-    "sharedSpot",
-    "taken",
-    "inLine",
-]);
 
 /** What a walk must leave as it was, read before it (`expectWalkPlays`) */
 interface BeforeWalk {
@@ -1302,8 +1316,8 @@ async function standingOnSpots(
  * replaces (the window clear, P5's fix-forward): nobody else's rows changed but for their slots;
  * a follow-the-leader line with others in it is as it was; no walk that played before is left
  * under another row; a Basic walk took no drawn path; no walk lost its link but kept its path (a
- * stale arc: a later part whose part before the window took); and no walker is held inside the
- * window.
+ * stale arc: a later part whose part before the window took); and no member it set is held
+ * inside the window (one it left out where it starts walks as it did, its holds too).
  */
 async function expectWalkPlays(db: DbConnection, what: string) {
     const walked = lastWalk;
@@ -1343,7 +1357,7 @@ async function expectWalkPlays(db: DbConnection, what: string) {
     ).toEqual([]);
     const { start, end } = walked.window;
     expect(
-        (await readHeldMarks(db, [...walked.walkers])).filter(
+        (await readHeldMarks(db, [...walked.set])).filter(
             (h) => h.start < end - 1e-9 && h.end > start + 1e-9,
         ),
         `${what}: a walker held inside the window`,
