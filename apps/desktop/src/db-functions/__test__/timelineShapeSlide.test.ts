@@ -236,6 +236,79 @@ describeDbTests("The slide: the data", (it) => {
         ).toBe(true);
     });
 
+    for (const mode of ["expert", "basic"] as const)
+        it(`an earlier page slid again: the later page's walk goes on round from the new spots, its link saying what it plays (${mode})`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            const { b, c } = await moves(db);
+            const targetOf = (m: { start_beat: number; end_beat: number }) =>
+                mode === "basic"
+                    ? ({
+                          kind: "point",
+                          beat: m.end_beat,
+                          box: { start: m.start_beat, end: m.end_beat },
+                      } as const)
+                    : ({
+                          kind: "range",
+                          start: m.start_beat,
+                          end: m.end_beat,
+                      } as const);
+            const endsAt = async (beat: number, k: number) => {
+                const r = await resolverOf(db);
+                members.forEach((m, i) =>
+                    expect(
+                        near(
+                            r.positionAt(m, beat),
+                            spots[(((i + k) % N) + N) % N]!,
+                        ),
+                    ).toBe(true),
+                );
+            };
+            const spotsOn = async (end: number) =>
+                (await shapeWalkAt(db, shapeKey, end))?.spots ?? null;
+
+            await slideShapeRound({
+                db,
+                target: targetOf(b),
+                shapeKey,
+                spots: 3,
+            });
+            await slideShapeRound({
+                db,
+                target: targetOf(c),
+                shapeKey,
+                spots: -2,
+            });
+            await endsAt(c.end_beat, 1);
+            const both = await tables(db);
+
+            // Page 2 opened again and slid to 5: page 3 goes on round from there, still −2
+            const base = await readShapeSlide({
+                db,
+                target: targetOf(b),
+                shapeKey,
+            });
+            expect(base.stored).toBe(3);
+            await slideShapeRound({
+                db,
+                target: targetOf(b),
+                shapeKey,
+                spots: 5,
+            });
+            await endsAt(b.end_beat, 5);
+            await endsAt(c.end_beat, 3);
+            expect(await spotsOn(b.end_beat)).toBe(5);
+            expect(await spotsOn(c.end_beat)).toBe(-2);
+            expect(await links(db)).toHaveLength(2 * N);
+            // Every link says what plays, along the whole walk
+            expect(await walksAreTrue(db)).toEqual([]);
+
+            await performUndo(db);
+            expect(await tables(db)).toEqual(both);
+        });
+
     it("the selected marchers' own paths are a walk when every one is linked to the same shape's", async ({
         db,
         marchersAndPages: _,
