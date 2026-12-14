@@ -2194,6 +2194,30 @@ const FOUND: readonly {
             { kind: "reshape", interval: 32, move: true },
         ],
     },
+    {
+        seed: 1766636961,
+        what: "a Basic walk to a count inside the page, the page's move split inside the walk and the circle saved as it is there: the mark is inside the walk where it isn't cut, and follows it as the circle where it starts is reshaped (#1786 re-check)",
+        show: "turned",
+        steps: [
+            { kind: "retime", by: -1, next: false },
+            {
+                kind: "walk",
+                spots: 2,
+                next: false,
+                basic: true,
+                span: "inside",
+                at: 2,
+            },
+            { kind: "home", member: 4, other: 4, swap: true },
+            {
+                kind: "cutOwnMark",
+                at: 1,
+                drag: false,
+                member: 2,
+                interval: 32,
+            },
+        ],
+    },
     // Found in review, not by a seed: the walk's own mark at a cut went stale when the circle
     // where the walk starts was edited, so the next edit ended every part (`markInside`)
     ...inBothShows(

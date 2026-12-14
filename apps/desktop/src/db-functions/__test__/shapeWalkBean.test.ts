@@ -10,6 +10,7 @@ import { DbConnection, describeDbTests } from "@/test/base";
 import {
     circleSpots,
     outlineCircle,
+    radiusOf,
     type CircleParams,
 } from "@/shapes/circle/circleGeometry";
 import { arcTool } from "@/shapes/arc/arcTool";
@@ -52,6 +53,7 @@ import {
     type TimelineEditTarget,
 } from "../timelineMoves";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
+import { walkShapeRound } from "../timelineShapeWalk";
 import type { TimelineWriteError } from "../timelineErrors";
 import {
     CENTER,
@@ -1257,6 +1259,229 @@ describeDbTests("A designer's end spot the walk can't reach", (it) => {
         });
 });
 
+/**
+ * Twelve members on `kind` (`start`), walked 3 round, then the designer's mark where the walk ends
+ * with member 5 taken out, laid out by `end` for 11 spots: 11 spots against 12, so the spots don't
+ * pair. Its listing, member indexes in the order the walk takes them round the loop, as `permute`
+ * leaves it. Returns whom the mark ended and why, by member index, and who stands where there.
+ */
+async function elevenListed(
+    db: DbConnection,
+    kind: AnyToolKind,
+    start: unknown,
+    end: (n: number) => unknown,
+    permute: (order: number[]) => number[],
+) {
+    const { shapeKey, members } = await placeKind(db, kind, start);
+    const { b } = await moves(db);
+    await walkShapeRound({
+        db,
+        target: { kind: "range", start: b.start_beat, end: b.end_beat },
+        shapeKey,
+        spots: 3,
+    });
+    const order = permute(
+        members
+            .map((_m, i) => ({ i, slot: (i + 3) % N }))
+            .filter((x) => x.i !== 5)
+            .sort((p, q) => p.slot - q.slot)
+            .map((x) => x.i),
+    );
+    const params = end(N - 1);
+    const at = kindSpots(kind, params, N - 1);
+    const did = await reported(() =>
+        moveMarchersInTarget({
+            db,
+            target: { kind: "range", start: b.start_beat, end: b.end_beat },
+            moves: order.map((i, s) => ({
+                marcherId: members[i]!,
+                x: at[s]!.x,
+                y: at[s]!.y,
+            })),
+            keepUnchanged: true,
+            afterWrite: async (tx, beat) => {
+                await saveShapeRecipeInTransaction({
+                    tx,
+                    beat,
+                    recipe: kindRecipe(kind, params, N - 1),
+                    shapeKey,
+                    members: order.map((i, s) => ({
+                        marcherId: members[i]!,
+                        slot: s,
+                        x: at[s]!.x,
+                        y: at[s]!.y,
+                    })),
+                });
+            },
+        }),
+    );
+    const ended = did.ended
+        .map((e) => [members.indexOf(e.marcherId!), e.reason] as const)
+        .sort((p, q) => p[0] - q[0]);
+    // Everyone lands on the spot the mark lists them on, riding the walk or walking straight
+    const r = await resolverOf(db);
+    order.forEach((i, s) =>
+        expect(near(r.positionAt(members[i]!, b.end_beat), at[s]!, 1e-9)).toBe(
+            true,
+        ),
+    );
+    expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+    return { ended, members, order };
+}
+
+/** How near the circle's center member `m` comes over the walk, as a share of its radius */
+async function nearestToCenter(db: DbConnection, m: number) {
+    const { b } = await moves(db);
+    const r = await resolverOf(db);
+    let least = Infinity;
+    for (let k = 0; k <= 32; k++) {
+        const [x, y] = r.positionAt(
+            m,
+            b.start_beat + ((b.end_beat - b.start_beat) * k) / 32,
+        );
+        least = Math.min(least, Math.hypot(x - CENTER.x, y - CENTER.y));
+    }
+    return least / radiusOf(circle, N);
+}
+
+describeDbTests(
+    "A designer's end mark with another count: whose order the walk keeps",
+    (it) => {
+        const circleEnd = () =>
+            withDrawnTurn(outlineCircle(CENTER, 24, Math.PI / 2), Math.PI / 2);
+        const boxOutline = (n: number) =>
+            withMode(
+                boxTool,
+                filesBox(4, 30, 30, CENTER, 0),
+                n,
+                "outline",
+                env,
+            );
+        const reversed = (o: number[]) => [...o].reverse();
+        /** The member listed at `from` in the order moved to `to`, the others closing up */
+        const moved = (from: number, to: number) => (o: number[]) => {
+            const out = [...o];
+            out.splice(to, 0, ...out.splice(from, 1));
+            return out;
+        };
+        const mirrors: {
+            name: string;
+            kind: AnyToolKind;
+            start: unknown;
+            end: (n: number) => unknown;
+        }[] = [
+            { name: "circle", kind: circleTool, start: circle, end: circleEnd },
+            {
+                name: "box outline",
+                kind: boxTool,
+                start: boxOutline(N),
+                end: (n) => {
+                    const box = boxOutline(n);
+                    return withDrawnTurn(
+                        turnShape(
+                            boxTool,
+                            box,
+                            n,
+                            20 * DEG,
+                            DEFAULT_PIVOT,
+                            env,
+                        ),
+                        20 * DEG,
+                    );
+                },
+            },
+            {
+                name: "closed line",
+                kind: lineTool,
+                start: quad(500, 400),
+                end: () => quad(560, 460),
+            },
+        ];
+        for (const m of mirrors)
+            it(`${m.name}, the listing mirrored: no order round the loop is kept by more than half of them, so all leave the walk (endOffWalk) and walk straight rather than cross the form`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ended, members } = await elevenListed(
+                    db,
+                    m.kind,
+                    m.start,
+                    m.end,
+                    reversed,
+                );
+                expect(ended).toEqual(
+                    members.map((_m, i) => [
+                        i,
+                        i === 5 ? "offSpot" : "endOffWalk",
+                    ]),
+                );
+                expect(await walkGeometries(db)).toEqual([]);
+                for (const i of [0, 3, 9])
+                    await expectStraight(db, members[i]!);
+            });
+
+        it("a member moved 5 places round the listing: 5 against 5, no order kept by more than half, so all leave the walk", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { ended, members } = await elevenListed(
+                db,
+                circleTool,
+                circle,
+                circleEnd,
+                moved(2, 7),
+            );
+            expect(ended).toEqual(
+                members.map((_m, i) => [i, i === 5 ? "offSpot" : "endOffWalk"]),
+            );
+            expect(await walkGeometries(db)).toEqual([]);
+        });
+
+        it("a member moved 8 places round the listing: the 8 pushed back a place keep their order and ride, the 3 others leave, and nobody riding crosses the form", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { ended, members, order } = await elevenListed(
+                db,
+                circleTool,
+                circle,
+                circleEnd,
+                moved(0, 8),
+            );
+            const left = ended.filter((e) => e[1] === "endOffWalk");
+            expect(left).toHaveLength(3);
+            expect(ended.filter((e) => e[1] !== "endOffWalk")).toEqual([
+                [5, "offSpot"],
+            ]);
+            // The one moved leaves
+            expect(left.map((e) => e[0])).toContain(order[8]);
+            expect(await walkGeometries(db)).toHaveLength(N - 4);
+            const gone = new Set(ended.map((e) => e[0]));
+            for (const [i, m] of members.entries())
+                if (!gone.has(i))
+                    expect(await nearestToCenter(db, m)).toBeGreaterThan(0.8);
+        });
+
+        it("everyone listed one spot on: one order all of them keep, so all ride it", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { ended, members } = await elevenListed(
+                db,
+                circleTool,
+                circle,
+                circleEnd,
+                (o) => [...o.slice(1), o[0]!],
+            );
+            expect(ended).toEqual([[5, "offSpot"]]);
+            expect(await walkGeometries(db)).toHaveLength(N - 1);
+            for (const [i, m] of members.entries())
+                if (i !== 5)
+                    expect(await nearestToCenter(db, m)).toBeGreaterThan(0.8);
+        });
+    },
+);
+
 describeDbTests("A designer's mark where a walk is cut", (it) => {
     for (const bean of [false, true])
         it(`the circle turned at the count where a ${bean ? "bean" : "walk"} is cut: the shape changes on the way, so both parts end (markInside) and everyone walks straight, to their spot there and on`, async ({
@@ -1343,30 +1568,84 @@ describeDbTests("A designer's mark where a walk is cut", (it) => {
         });
 });
 
-describeDbTests("The walk's own mark where it's cut", (it) => {
-    for (const how of [
-        "a member dragged off its spot there",
-        "the same circle saved there",
-    ] as const)
-        it(`${how}: the mark follows the walk as the circle where it starts is moved and made bigger, so the walk stays linked and true`, async ({
+describeDbTests("The walk's own mark inside it", (it) => {
+    const cases: {
+        name: string;
+        /** Where the walk is cut: at the mark's count, at another count, or nowhere */
+        cut: "there" | "elsewhere" | "none";
+        how: "drag" | "save";
+        bean: boolean;
+    }[] = [
+        {
+            name: "a member dragged off its spot where the walk is cut",
+            cut: "there",
+            how: "drag",
+            bean: false,
+        },
+        {
+            name: "the same circle saved where the walk is cut",
+            cut: "there",
+            how: "save",
+            bean: false,
+        },
+        // The #1786 re-check: on the next edit of the circle where the walk starts, a mark
+        // inside a walk that isn't cut there ended it (markInside)
+        {
+            name: "a member dragged off its spot inside a walk that isn't cut",
+            cut: "none",
+            how: "drag",
+            bean: false,
+        },
+        {
+            name: "a member dragged off its spot inside a bean that isn't cut",
+            cut: "none",
+            how: "drag",
+            bean: true,
+        },
+        {
+            name: "a member dragged off its spot inside a walk cut at another count",
+            cut: "elsewhere",
+            how: "drag",
+            bean: false,
+        },
+    ];
+    for (const c of cases)
+        it(`${c.name}: the mark follows the walk as the circle where it starts is moved and made bigger, so the walk stays linked and true`, async ({
             db,
             marchersAndPages: _,
         }) => {
             const { shapeKey, members } = await placeCircle(db);
             await walk(db, shapeKey, 4);
             const { b } = await moves(db);
-            const cut = b.start_beat + (b.end_beat - b.start_beat) / 2;
-            await splitTimelineAtBeat({ db, timelineId: b.id, beat: cut });
-            if (how === "a member dragged off its spot there") {
+            // The mark's count, halfway (two spots on); the walk cut there or 2 counts later
+            const at = b.start_beat + (b.end_beat - b.start_beat) / 2;
+            if (c.cut !== "none")
+                await splitTimelineAtBeat({
+                    db,
+                    timelineId: b.id,
+                    beat: c.cut === "there" ? at : at + 2,
+                });
+            if (c.how === "drag") {
                 const [x, y] = (await resolverOf(db)).positionAt(
                     members[6]!,
-                    cut,
+                    at,
                 );
-                await dragAsCanvas(
-                    db,
-                    { kind: "range", start: b.start_beat, end: cut },
-                    cut,
-                    [{ marcherId: members[6]!, x: x + 3, y: y - 40 }],
+                const did = await reported(() =>
+                    dragAsCanvas(
+                        db,
+                        { kind: "range", start: b.start_beat, end: at },
+                        at,
+                        [{ marcherId: members[6]!, x: x + 3, y: y - 40 }],
+                    ),
+                );
+                // A move of its own set inside the walk takes it out (dragged off its end spot where
+                // the walk is cut), and the shape's mark there is written without it
+                const reason = c.cut === "there" ? "offSpot" : "ownMove";
+                expect(did.ended.map((e) => [e.marcherId, e.reason])).toEqual(
+                    Array.from({ length: c.cut === "none" ? 1 : 2 }, () => [
+                        members[6],
+                        reason,
+                    ]),
                 );
             } else
                 await markWalkEnd(
@@ -1377,17 +1656,29 @@ describeDbTests("The walk's own mark where it's cut", (it) => {
                     circleSpots(circle, N),
                     2,
                     false,
-                    { start: b.start_beat, end: cut },
+                    { start: b.start_beat, end: at },
                 );
             const walkers = members.filter(
-                (m) =>
-                    how !== "a member dragged off its spot there" ||
-                    m !== members[6],
+                (m) => c.how !== "drag" || m !== members[6],
             );
-            const routes = 2 * walkers.length;
+            // The bean, once the mark is there: the circle turned a quarter where the walk ends,
+            // each walker on the spot the walk takes it to (no member stands on the circle's spots
+            // halfway through a bean, so the drag writes no mark there)
+            if (c.bean) {
+                const params = turnedBy(3);
+                await markWalkEnd(
+                    db,
+                    shapeKey,
+                    walkers,
+                    circleRecipe(params),
+                    circleSpots(params, N),
+                    (i) => (members.indexOf(walkers[i]!) + 4) % N,
+                );
+            }
+            const routes = (c.cut === "none" ? 1 : 2) * walkers.length;
             expect(await walkGeometries(db)).toHaveLength(routes);
             const ownMark = (await readShapeMarks(db, [shapeKey])).find((m) =>
-                sameBeat(m.beat, cut),
+                sameBeat(m.beat, at),
             )!;
             expect(ownMark).toBeDefined();
             const before = await tables(db);
@@ -1403,10 +1694,11 @@ describeDbTests("The walk's own mark where it's cut", (it) => {
                 expect(await walkGeometries(db)).toHaveLength(routes);
                 expect(await walksAreTrue(db, { playing: true })).toEqual([]);
                 // The mark there is the walk's own still: the loop it starts on, with the
-                // walkers on the spots they stand on there
+                // walkers on the spots they stand on there (in a bean they stand between them,
+                // and keep their slots)
                 const marks = await readShapeMarks(db, [shapeKey]);
-                const start = marks.find((m) => m.beat < cut - 1e-9)!;
-                const there = marks.find((m) => sameBeat(m.beat, cut))!;
+                const start = marks.find((m) => m.beat < at - 1e-9)!;
+                const there = marks.find((m) => sameBeat(m.beat, at))!;
                 expect(ownsEndSpots(there, [start])).toBe(false);
                 expect(there.members.map((m) => m.marcherId).sort()).toEqual(
                     ownMark.members.map((m) => m.marcherId).sort(),
@@ -1418,11 +1710,16 @@ describeDbTests("The walk's own mark where it's cut", (it) => {
                         (x) => x.marcherId === m,
                     )!;
                     expect(
-                        near(
-                            r.positionAt(m, cut),
-                            spotsThere[listed.slot]!,
-                            1e-9,
-                        ),
+                        c.bean
+                            ? listed.slot ===
+                                  ownMark.members.find(
+                                      (x) => x.marcherId === m,
+                                  )!.slot
+                            : near(
+                                  r.positionAt(m, at),
+                                  spotsThere[listed.slot]!,
+                                  1e-9,
+                              ),
                     ).toBe(true);
                 }
             }
