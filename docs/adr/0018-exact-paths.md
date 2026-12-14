@@ -230,3 +230,50 @@ store.
   places never go backward, holds, two keys never on one tick) and the end-following rules in §4.
 - **Steps 3 to 6** add their own checks, ending with export, import and identical playback in
   step 6.
+
+## Amendment: shapes that turn and walks round a shape (bean council P10, 2026-12-13)
+
+The bean run (#355, #1208, #1174) added two kinds of motion that exact paths carry:
+
+- **A form that turns or changes** (a frame on a route, R-21) rides a frame. A member standing
+  still in a form that turns about a pivot that stays put walks a true arc. Any other walk under a
+  moving frame (the pivot drifting, a stretch, or a walk round the shape inside the frame) has no
+  exact line, arc or cubic form. Like Adjust on a curved piece, it becomes **points** within 1/100
+  of a step.
+- **A walk round a shape** is stored as an exact path round the shape's loop: true corners and
+  arcs (a circle's legs are its arcs). A leg along an ellipse or a smooth curve is followed by the
+  nearest arcs, within 1/1000 of a field unit (`FIT_TOLERANCE`, `shapes/geometry/loop.ts`).
+
+**Known size:** a walk round an ellipse or a smooth closed curve stores many short arcs, about
+**5 to 10 KB per lap** for each member, where a walk round a circle or a box stores a few hundred
+bytes.
+
+### Measured
+
+A small show with one of each kind (the fixture in
+`apps/desktop/src/components/mobile/utilities/__test__/bean-run/`, 54 performers over 7 pages), each kind moving over one 8-count move. "Stored" is what
+the show file holds for each member's walk (the route's geometry and exact path); "`.om`" is the
+member's exact path for that move in the phone's file, as JSON and gzipped. The gap is the largest
+between the `.om` file as a reader plays it and the app's playback, at every tick of the show.
+
+| Kind | Members | Stored | `.om` JSON | `.om` gzip | Shapes in `.om` | Worst gap |
+| --- | --- | --- | --- | --- | --- | --- |
+| Turning box (a filled 4 × 2 box, a quarter turn) | 8 | 129 B | 258 B | 32 B | 1 arc | < 1e-13 step |
+| Walk round a circle (3 of 12 spots) | 12 | 285 B | 257 B | 38 B | 1 arc | < 1e-13 step |
+| Slide round a smooth closed curve (4 of 10 spots) | 10 | 4.7 KB | 4.7 KB | 620 B | 52 arcs | < 1e-13 step |
+| Bean (a circle turning a quarter, sliding 3) | 12 | 357 B | 2.7 KB | 546 B | points | 0.0012 step |
+| Stretched bean (a round arc into an oval, sliding 3) | 12 | 487 B | 1.6 KB | 615 B | points | 0.0070 step |
+
+- The slide covers 0.4 of a lap, so a full lap of that curve is about 11.6 KB stored and 1.5 KB
+  gzipped in `.om`: a little over the 5 to 10 KB noted above, for a five-point curve.
+- The two beans store only the static walk and its frame (a few hundred bytes); their sampled
+  points exist in the export only.
+- The whole fixture: `bean-run.dots` 647 KB (the blank show is 385 KB), `bean-run.om` 208 KB as
+  JSON, 36 KB gzipped (every move of all 54 performers).
+
+**Checks:** `dots-to-om.beanRun.test.ts` builds the show with the app's writers and checks each kind
+through the converter and the `.om` export at every tick, reporting these sizes.
+`dots-to-om.beanRunFixture.test.ts` opens the fixture, checks playback against the spots it stores,
+saves it and opens it again, and reads the `.om` back. The browser scenario
+`bean-run-exports.spec.mts` exports its drill charts and video and checks positions against
+playback.
