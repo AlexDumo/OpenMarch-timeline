@@ -1643,14 +1643,16 @@ export interface UntrueWalk {
      * What's wrong: the walk it says can't be worked out, the stored path isn't it, a part of a
      * walk cut in two doesn't play as its share of the whole walk (`notAsWhole`), or (with the
      * playback check) the path doesn't start where its walker stands at its start (`offStart`) or
-     * doesn't end on its end spot (`offEnd`), so playback bends its ends onto them (EP-F)
+     * doesn't end on its end spot (`offEnd`), so playback bends its ends onto them (EP-F), or (with
+     * `playing`) it isn't what plays (`notPlaying`: another row of its walker plays over it)
      */
     readonly problem:
         | WalkEndReason
         | "stale"
         | "notAsWhole"
         | "offStart"
-        | "offEnd";
+        | "offEnd"
+        | "notPlaying";
 }
 
 /** How far a part of a walk cut in two may play off the whole walk (a stretch carried, P8) */
@@ -1701,6 +1703,9 @@ const linkKept = (
 /** How far a walk's path may be off its walker's spots and still play as stored */
 const ON_ITS_SPOTS = 1e-6;
 
+/** Where in a walk's move the playback check compares the path with what plays */
+const PLAYBACK_SAMPLES = [0.25, 0.5, 0.75] as const;
+
 /**
  * **Walks are true** (D3): every walk link's stored path is the walk it says, worked out again
  * from the rows; its end spot is where that walk ends, so the member goes the spots round the link
@@ -1713,10 +1718,18 @@ const ON_ITS_SPOTS = 1e-6;
  * row's end spot, so playback never bends its ends (EP-F). The link's upkeep keeps both after
  * every edit: a member off its start spot or end spot leaves, an end spot the walk left moves with
  * it, and a member a hair off its spot (within `ON_SPOT`) has its path put on it exactly.
+ *
+ * With `playing` (and the playback check), each path is also checked to be what the resolver plays
+ * inside its move (`notPlaying` when another row of its walker plays over it). Only on request: a
+ * walk's writers never leave one under another row (`clearWalkWindowInTransaction`), but an Expert
+ * move set inside a walk later plays over that part of it, and the upkeep doesn't end the link.
  */
 export async function walksAreTrue(
     db: DbConnection | DbTransaction,
-    { playback = true }: { playback?: boolean } = {},
+    {
+        playback = true,
+        playing = false,
+    }: { playback?: boolean; playing?: boolean } = {},
 ): Promise<UntrueWalk[]> {
     const sites = await readWalkSites(db);
     const derived = await deriveSites(db, sites);
@@ -1757,13 +1770,13 @@ export async function walksAreTrue(
         else played.push({ site, path: d.path, frame: d.frame ?? null });
     });
     if (playback && played.length > 0)
-        out.push(...(await offTheirSpots(db, played)));
+        out.push(...(await offTheirSpots(db, played, playing)));
     return out;
 }
 
 /**
- * The walks of `played` whose paths don't start where their walkers stand, or don't land on their
- * end spots (carried by their frames, P8)
+ * The walks of `played` whose paths don't start where their walkers stand, don't land on their
+ * end spots (carried by their frames, P8), or (with `playing`) aren't what plays over their moves
  */
 async function offTheirSpots(
     db: DbConnection | DbTransaction,
@@ -1772,6 +1785,7 @@ async function offTheirSpots(
         path: ExactPath;
         frame: RouteFrame | null;
     }[],
+    playing: boolean,
 ): Promise<UntrueWalk[]> {
     const resolver = createResolver((await readTimelineTables(db)).snapshot);
     const D = schema.timeline_slot_destinations;
@@ -1797,11 +1811,28 @@ async function offTheirSpots(
         const lane = site.lane!;
         const [x, y] = resolver.positionAt(site.marcherId!, lane.start);
         const end = endOf.get(`${lane.transitionId}:${lane.slot}`);
+        const ticks = path.keys[path.keys.length - 1]!.tick;
+        // What plays inside the move is the path, at the even share of its ticks (EP-R), carried
+        // by its frame (R-21, P8)
+        const motion = playing && frame ? frameMotion(frame) : null;
+        const plays =
+            !playing ||
+            PLAYBACK_SAMPLES.every((p) => {
+                const at = exactPointAt(path, p * ticks);
+                const [px, py] = motion ? motion.push(p, at) : at;
+                const [rx, ry] = resolver.positionAt(
+                    site.marcherId!,
+                    lane.start + p * (lane.end - lane.start),
+                );
+                return !off([px, py], rx, ry);
+            });
         const problem = off(path.from, x, y)
             ? "offStart"
             : !end || off(landsAt({ path, frame }), end.x, end.y)
               ? "offEnd"
-              : null;
+              : !plays
+                ? "notPlaying"
+                : null;
         if (problem)
             out.push({
                 routeId: site.routeId,
