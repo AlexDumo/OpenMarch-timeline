@@ -304,6 +304,81 @@ function placesRound(
 }
 
 /**
+ * The open line along the path `segments` (each starting where the last ended) through `spots`,
+ * which stand on it in slot order from its start (bean council P10, onto a shape): from slot 0's
+ * spot to the last slot's, as a loop's legs are, its corners kept, its arcs exact and its ellipses
+ * and smooth curves followed by the nearest arcs. It doesn't close: its last leg arrives on the
+ * last slot's spot. Null when there are fewer than two spots or they aren't in slot order along it.
+ */
+export function pathLine(
+    segments: readonly Segment[],
+    spots: readonly Slot[],
+): KindLoop | null {
+    if (segments.length === 0 || spots.length < 2) return null;
+    const path = makePath(segments, false);
+    if (!(path.length > NO_LENGTH)) return null;
+    const along = spots.map((spot) =>
+        Number.isFinite(spot.s) ? spot.s! : path.project(spot),
+    );
+    for (let i = 1; i < along.length; i++)
+        if (along[i]! < along[i - 1]! - NO_LENGTH) return null;
+    const lengths = segments.map((g) => makePath([g]).length);
+    const starts = lengths.map((_, j) =>
+        lengths.slice(0, j).reduce((sum, l) => sum + l, 0),
+    );
+    const first = along[0]!;
+    const last = along.at(-1)!;
+    const cuts: Cut[] = along.slice(1).map((at, i) => ({ at, slot: i + 1 }));
+    starts.forEach((s, j) => {
+        if (j > 0 && s > first + NO_LENGTH && s < last - NO_LENGTH)
+            cuts.push({ at: s, corner: j - 1 });
+    });
+    // A spot comes before a corner at the same place, so the leg arriving there names it
+    const order = (c: Cut) => (c.slot === undefined ? spots.length : c.slot);
+    cuts.sort((p, q) => p.at - q.at || order(p) - order(q));
+    const legs: LoopLeg[] = [];
+    let from: XY = spots[0]!;
+    let u = first;
+    for (const cut of cuts) {
+        const to =
+            cut.slot !== undefined
+                ? spots[cut.slot]!
+                : segmentEnd(segments[cut.corner!]!);
+        if (cut.at - u > NO_LENGTH) {
+            // The segment this stretch runs along: the one its middle is on
+            const middle = (u + cut.at) / 2;
+            let j = segments.length - 1;
+            while (j > 0 && starts[j]! > middle) j--;
+            const a = starts[j]!;
+            legs.push(
+                ...piece(
+                    segments[j]!,
+                    lengths[j]!,
+                    u - a,
+                    cut.at - a,
+                    from,
+                    to,
+                    (s) => path.at(a + s),
+                    cut.slot,
+                ),
+            );
+            u = cut.at;
+        } else if (cut.slot === undefined) continue;
+        else if (legs.length > 0 && legs.at(-1)!.slot === undefined)
+            // A spot on the corner the last leg arrived at: that leg ends on it
+            legs[legs.length - 1] = {
+                ...legs.at(-1)!,
+                at: xyOf(to),
+                slot: cut.slot,
+            };
+        // Two spots on one place: a leg with no length keeps every spot on the line
+        else legs.push(leg(to, 0, cut.slot));
+        from = to;
+    }
+    return { start: xyOf(spots[0]!), legs };
+}
+
+/**
  * The loop round the closed path `segments` (each starting where the last ended, the last ending
  * where the first starts) through `spots`, which stand on it in slot order going the path's way
  * round. Null when they don't.

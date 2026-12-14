@@ -766,6 +766,13 @@ export interface ToolKind<P> {
      */
     loop?(params: P, n: number): KindLoop | null;
     /**
+     * The shape's own open line (bean council P10, `geometry/loop.ts` `pathLine`): from slot 0's
+     * spot through every other spot in slot order to the last, as corners and arcs, the way a line
+     * rippling onto the shape walks it. Null for a shape whose spots don't stand on one open line
+     * (a closed or filled one, rows), as when absent.
+     */
+    openLine?(params: P, n: number): KindLoop | null;
+    /**
      * Circles or ellipses the shape is drawn on, shown as quiet solid lines while it's edited: an
      * Arc's whole circle (owner on #634). None when absent.
      */

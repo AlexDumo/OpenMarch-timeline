@@ -14,7 +14,7 @@ import {
 } from "../distribute/region";
 import type { ToolEnv } from "../tool/toolKind";
 import type { Slot } from "../types";
-import { pathLoop, type KindLoop } from "../geometry/loop";
+import { pathLine, pathLoop, type KindLoop } from "../geometry/loop";
 import {
     closedOutline,
     isClosed,
@@ -132,6 +132,18 @@ export function withFillInterval(
 export function lineLoop(p: LineParams, n: number): KindLoop | null {
     if (n < 1 || !isClosed(p) || isFilled(p)) return null;
     return pathLoop(lineSegments(p), lineFillSpots(p, n));
+}
+
+/**
+ * An open line's own line (`ToolKind.openLine`), and so an open Arc's and Curve's: along the line
+ * as drawn from slot 0's spot through every other spot to the last, its corners kept, its arcs
+ * exact and its ellipses and smooth curves followed by the nearest arcs (`pathLine`). What a line
+ * rippling onto the shape walks (bean council P10). Null for a closed line, and for one split into
+ * rows, whose spots don't stand on one line.
+ */
+export function lineOpenLine(p: LineParams, n: number): KindLoop | null {
+    if (n < 2 || isClosed(p) || (p.rows?.list.length ?? 1) > 1) return null;
+    return pathLine(lineSegments(p), lineFillSpots(p, n));
 }
 
 /** What a closed Line declares so the host can fill it (spec #385) */
