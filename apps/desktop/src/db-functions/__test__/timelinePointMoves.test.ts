@@ -21,6 +21,9 @@ import { fromDatabaseBeat } from "@/global/classes/Beat";
 import { getBeats } from "../beat";
 import { getPages } from "../page";
 import { readPageGrid } from "../timelinePageGrid";
+import { useBasicLocksStore } from "@/timeline/basicLocks";
+import { planCanvasEdit } from "@/timeline/timelineCoordinateWrites";
+import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 
 keepFixturesInPageMode(
     "its tests build their own timeline state: a show made in timeline mode",
@@ -1013,6 +1016,75 @@ describeDbTests("Basic point writes: a count-in before page 1", (it) => {
         });
         return pageFlags(pages).flatMap((f) => (f.range ? [f.range] : []));
     };
+
+    /** Page 1 starts on beat 5, so beats 2 to 5 are a count-in with no page box */
+    const countInShow = async (db: DbConnection) => {
+        const beats = await db
+            .select({ id: schema.beats.id })
+            .from(schema.beats)
+            .orderBy(asc(schema.beats.position))
+            .all();
+        await db
+            .update(schema.pages)
+            .set({ start_beat: beats[5]!.id })
+            .where(sql`${schema.pages.start_beat} = ${beats[1]!.id}`);
+        return await madeInTimelineMode(db);
+    };
+
+    it("Basic in the count-in moves the starting spots, leaving a marcher with an Expert move there alone", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b } = await countInShow(db);
+        // An Expert move inside the count-in
+        await range(db, b, 2, 4, B);
+        const boxes = await uiBoxes(db);
+        useBasicLocksStore.getState().set(await readBasicRows(db), boxes);
+        try {
+            const plan = planCanvasEdit(
+                {
+                    selection: { kind: "range", start: 0, end: 3 },
+                    isolation: null,
+                    pageBoxes: boxes,
+                },
+                true,
+            );
+            expect(plan).toMatchObject({
+                ok: true,
+                target: { kind: "home", countIn: true },
+            });
+            if (!plan.ok) return;
+            const homeOfB = (await resolverOf(db)).positionAt(b, 0);
+            await moveMarchersAndOfferFollowUp({
+                database: db,
+                target: plan.target,
+                moves: [
+                    { marcherId: a, x: A[0], y: A[1] },
+                    { marcherId: b, x: C[0], y: C[1] },
+                ],
+                quiet: true,
+            });
+            const resolver = await resolverOf(db);
+            expect(resolver.positionAt(a, 0)).toEqual(A);
+            expect(resolver.positionAt(a, 3)).toEqual(A);
+            expect(resolver.positionAt(b, 0)).toEqual(homeOfB);
+            // Only the locked marcher: refused with Basic's lock message
+            await expect(
+                moveMarchersAndOfferFollowUp({
+                    database: db,
+                    target: plan.target,
+                    moves: [{ marcherId: b, x: C[0], y: C[1] }],
+                    quiet: true,
+                }),
+            ).rejects.toMatchObject({
+                refusal: "notSimple",
+                key: "timeline.basic.locked",
+                marcherIds: [b],
+            });
+        } finally {
+            useBasicLocksStore.getState().set(null, []);
+        }
+    });
 
     it("page 1's box starts at its own first count, as the page grid has it, and Basic edits it", async ({
         db,

@@ -6,7 +6,7 @@ import {
     TimelineNotReadyError,
 } from "../timelineCoordinateWrites";
 import { basicEditSpot } from "@/components/timeline/TimelineIsolationBar";
-import { withoutLockedMarchers } from "../basicLocks";
+import { marchersMovingInCountIn, withoutLockedMarchers } from "../basicLocks";
 
 /** Basic mode's edit routing (UI-19, docs/timeline/research/basic-mode). */
 
@@ -103,38 +103,53 @@ describe("planCanvasEdit in Basic, in a count-in before page 1", () => {
 
     it("edits the starting spots, as at home, on every count-in beat", () => {
         for (const beat of [2, 3, 4, 5])
-            expect(planCanvasEdit(at(beat), true, [])).toEqual({
+            expect(planCanvasEdit(at(beat), true)).toEqual({
                 ok: true,
-                target: { kind: "home" },
+                target: { kind: "home", countIn: true },
                 beat: 0,
             });
         // Page 1's counts still edit page 1
-        expect(planCanvasEdit(at(6), true, [])).toMatchObject({
+        expect(planCanvasEdit(at(6), true)).toMatchObject({
             target: { kind: "point", beat: 6, box: { start: 5, end: 9 } },
         });
     });
 
-    it("refuses with the Expert-moves message when a move sits in the count-in", () => {
+    it("locks only the marchers with a move in the count-in; the others are edited", () => {
         const rows = [
             { marcherId: 7, start: 2, end: 4 },
             { marcherId: 3, start: 4, end: 9 },
             { marcherId: 9, start: 5, end: 9 },
         ];
-        const plan = planCanvasEdit(at(3), true, rows);
-        expect(plan.ok).toBe(false);
-        expect(!plan.ok && plan.error).toMatchObject({
-            refusal: "notSimple",
-            marcherIds: [3, 7],
-        });
-        // Moves only on page 1's own counts leave the count-in free
-        expect(planCanvasEdit(at(3), true, [rows[2]!])).toMatchObject({
-            ok: true,
-            target: { kind: "home" },
-        });
+        expect([...marchersMovingInCountIn(rows, COUNT_IN_BOXES)]).toEqual([
+            7, 3,
+        ]);
+        // No count-in, nothing locked there
+        expect(marchersMovingInCountIn(rows, BOXES).size).toBe(0);
+        const state = {
+            boxes: COUNT_IN_BOXES,
+            locked: new Map(),
+            countInLocked: marchersMovingInCountIn(rows, COUNT_IN_BOXES),
+        };
+        const moves = [3, 5, 7, 9].map((marcherId) => ({
+            marcherId,
+            x: 1,
+            y: 2,
+        }));
+        const split = withoutLockedMarchers(
+            { kind: "home", countIn: true },
+            moves,
+            state,
+        );
+        expect(split.locked).toEqual([3, 7]);
+        expect(split.moves.map((m) => m.marcherId)).toEqual([5, 9]);
+        // Home itself (beat 0) edits every starting spot
+        expect(
+            withoutLockedMarchers({ kind: "home" }, moves, state).locked,
+        ).toEqual([]);
     });
 
     it("Expert keeps the window", () => {
-        expect(planCanvasEdit(at(3), false, [])).toMatchObject({
+        expect(planCanvasEdit(at(3), false)).toMatchObject({
             target: { kind: "range", start: 0, end: 3 },
         });
     });

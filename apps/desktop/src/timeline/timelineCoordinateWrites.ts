@@ -20,9 +20,7 @@ import { pageEndBeat } from "./timelineCanvas";
 import { TimelineEditRefusedError } from "./timelineEditRefusals";
 import { moveMarchersAndOfferFollowUp } from "./timelineMoveThemToo";
 import { isBasicMode } from "@/stores/EditorModeStore";
-import { useBasicLocksStore } from "./basicLocks";
-import type { BasicRow } from "./basicSimple";
-import { countInOf, inCountIn } from "./timelinePlayhead";
+import { inCountIn } from "./timelinePlayhead";
 import {
     timelineResolverSettled,
     useTimelineResolverStore,
@@ -92,11 +90,9 @@ export type CanvasEditPlan =
  * - nothing selected: refused.
  *
  * In Basic, the count-in before page 1 (`countInOf`) is home: marchers stand on their starting
- * spots there, so an edit there moves them, as at home. A move in the count-in (only Expert makes
- * one) would make the spots shown there something else, so the edit is refused (`notSimple`).
- *
- * @param rows every assignment row, for the moves in a count-in (`useBasicLocksStore`, read while
- *   Basic is on; `null` before they load)
+ * spots there, so an edit there moves them, as at home. A marcher with a move in the count-in (only
+ * Expert makes one) isn't on its spot there, so the edit leaves it alone, as Basic's locks do
+ * (`withoutLockedMarchers`).
  */
 export function planCanvasEdit(
     state: Pick<TimelineSelectionState, "selection" | "isolation"> &
@@ -104,9 +100,6 @@ export function planCanvasEdit(
             Pick<TimelineSelectionState, "pageBoxes" | "windowTimelineId">
         > = useTimelineSelectionStore.getState(),
     basic: boolean = isBasicMode(),
-    rows:
-        | readonly Pick<BasicRow, "marcherId" | "start" | "end">[]
-        | null = useBasicLocksStore.getState().rows,
 ): CanvasEditPlan {
     const { selection, isolation } = state;
     // Isolation always edits the isolated timeline's end (owner, 2026-10-04). Until its plan is
@@ -133,7 +126,11 @@ export function planCanvasEdit(
         if (basic) {
             const pageBoxes = state.pageBoxes ?? [];
             if (inCountIn(pageBoxes, selection.end))
-                return countInPlan(pageBoxes, rows);
+                return {
+                    ok: true,
+                    target: { kind: "home", countIn: true },
+                    beat: 0,
+                };
             const box = basicPageBox({ pageBoxes }, selection.end);
             // Basic never falls back to the window: its moves would cross flags it can't show
             if (!box)
@@ -167,32 +164,6 @@ export function planCanvasEdit(
     if (selection.kind === "home")
         return { ok: true, target: { kind: "home" }, beat: 0 };
     return { ok: false, error: new TimelineEditRefusedError("noTimeline") };
-}
-
-/**
- * Basic in the count-in before page 1 (`countInOf`): the starting spots, as at home, unless a
- * marcher has a move there, which Basic can't edit (`notSimple`, naming those marchers).
- */
-function countInPlan(
-    pageBoxes: readonly { start: number; end: number }[],
-    rows: readonly Pick<BasicRow, "marcherId" | "start" | "end">[] | null,
-): CanvasEditPlan {
-    const countIn = countInOf(pageBoxes)!;
-    const moving = [
-        ...new Set(
-            (rows ?? [])
-                .filter((r) => r.start < countIn.end && r.end > countIn.start)
-                .map((r) => r.marcherId),
-        ),
-    ].sort((a, b) => a - b);
-    if (moving.length > 0)
-        return {
-            ok: false,
-            error: new TimelineEditRefusedError("notSimple", {
-                marcherIds: moving,
-            }),
-        };
-    return { ok: true, target: { kind: "home" }, beat: 0 };
 }
 
 /**

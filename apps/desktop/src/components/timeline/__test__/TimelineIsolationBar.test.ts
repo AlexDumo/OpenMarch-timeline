@@ -182,7 +182,6 @@ describe("a count-in before page 1", () => {
                 ],
             },
             true,
-            [],
         );
         expect(plan).toMatchObject({ ok: true, target: { kind: "home" } });
         expect(editingWords(plan, "home positions")).toBe(
@@ -204,7 +203,6 @@ describe("the field line past the last flag in Basic (UI-19)", () => {
                 pageBoxes: BOXES,
             },
             basic,
-            [],
         );
 
     it("says how to edit there, since a drop is refused, with or without a stop note", () => {

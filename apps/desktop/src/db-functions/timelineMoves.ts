@@ -395,7 +395,14 @@ export const moveMarchersOnPage = async ({
  * the timeline over an edit window `[start, end)`, which the move creates and joins as needed.
  */
 export type TimelineEditTarget =
-    | { readonly kind: "home" }
+    | {
+          readonly kind: "home";
+          /**
+           * Basic in the count-in before page 1 (`countInOf`), which is home's: the homes, as at
+           * home, but marchers with a move in the count-in are locked (`withoutLockedMarchers`)
+           */
+          readonly countIn?: boolean;
+      }
     | {
           readonly kind: "timeline";
           readonly timelineId: number;
