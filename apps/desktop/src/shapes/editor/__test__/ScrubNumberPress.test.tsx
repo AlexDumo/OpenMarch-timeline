@@ -20,6 +20,8 @@ import {
 import { toolEnvFor } from "../../tool/toolEnv";
 import { openTool, pointerMove, press, release } from "../../tool/toolMachine";
 import { ShapeEditor } from "../ShapeEditorBar";
+import { registerActionHandler } from "@/shortcuts/registry";
+import { useInputModeStore } from "@/stores/InputModeStore";
 import { stubPointerCapture } from "./pointerEvents";
 
 /**
@@ -86,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup();
+    useInputModeStore.getState().setPreference("auto");
     closeShapeTool();
     setShapeField(null);
     restorePointerCapture();
@@ -155,4 +158,57 @@ describe("a press on the editor beside the typed number", () => {
         });
         expect(input.isConnected).toBe(false);
     });
+});
+
+describe("a value that doesn't apply (owner review of #1704)", () => {
+    it.each(["abc", "", "0", "-2"])(
+        "marks the box invalid when %j refuses Place, saying why",
+        (text) => {
+            typeInterval(text);
+            pressButton(screen.getByTestId("shape-editor-place"), "touch");
+            expect(placed.calls).toHaveLength(0);
+            const input = screen.getByTestId("shape-editor-interval-input");
+            expect(input.getAttribute("aria-invalid")).toBe("true");
+            const why = screen.getByRole("alert");
+            expect(input.getAttribute("aria-describedby")).toBe(why.id);
+            expect(why.textContent).not.toBe("");
+        },
+    );
+
+    it("clears the mark once the box is typed in again", () => {
+        const input = typeInterval("abc");
+        pressButton(screen.getByTestId("shape-editor-place"), "touch");
+        fireEvent.change(input, { target: { value: "ab" } });
+        expect(input.getAttribute("aria-invalid")).toBe(null);
+        expect(screen.queryByRole("alert")).toBe(null);
+    });
+
+    it.each(["abc", "", "0", "-2"])(
+        "never blocks Discard on a tablet: %j is dropped and the shape goes",
+        (text) => {
+            act(() => {
+                useInputModeStore.getState().setPreference("touch");
+            });
+            const discard = vi.fn();
+            const unregister = registerActionHandler("shapeDiscard", {
+                run: discard,
+                isEnabled: () => true,
+            });
+            try {
+                const before = spacing();
+                typeInterval(text);
+                pressButton(
+                    screen.getByTestId("shape-editor-discard"),
+                    "touch",
+                );
+                expect(discard).toHaveBeenCalledTimes(1);
+                expect(spacing()).toEqual(before);
+                expect(
+                    screen.queryByTestId("shape-editor-interval-input"),
+                ).toBe(null);
+            } finally {
+                unregister();
+            }
+        },
+    );
 });

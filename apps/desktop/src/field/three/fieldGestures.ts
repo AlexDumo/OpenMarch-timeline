@@ -19,7 +19,7 @@ import {
     type NavigationGeometry,
 } from "@/components/canvas/touch/touchGestures";
 import { startPenPalmGuard } from "@/components/canvas/touch/penPalmGuard";
-import { onControl, setView } from "./fieldNavigation";
+import { onControl, onShapeEditor, setView } from "./fieldNavigation";
 import { fieldPointerAt, shownArea, useFieldViewStore } from "./fieldView";
 
 /**
@@ -366,6 +366,43 @@ const POINTER_TYPES = [
 ] as const;
 
 /**
+ * Passes the field's pointer events on to `handle`, less the presses that aren't the field's: a
+ * finger on one of its controls, and a finger alone on the floating shape editor (its own: a tap
+ * on its label mustn't restart the shape, #878). A second finger, on the editor or the field,
+ * makes the editor's finger a field one too, so two fingers pan and pinch from wherever they land.
+ */
+function fieldFingers(handle: (event: PointerEvent) => void) {
+    // Fingers the adapter follows, and fingers on the editor with the press that put them there
+    const followed = new Set<number>();
+    const onEditor = new Map<number, PointerEvent>();
+    return (event: PointerEvent) => {
+        const touch = fieldGesturesOwn(event);
+        const { pointerId: id, type } = event;
+        if (touch && type === "pointerdown" && !onEditor.has(id)) {
+            const editor = onShapeEditor(event);
+            if (editor && followed.size === 0 && onEditor.size === 0) {
+                onEditor.set(id, event);
+                return;
+            }
+            if (!editor && onControl(event)) return;
+            for (const [first, press] of onEditor) {
+                followed.add(first);
+                handle(press);
+            }
+            onEditor.clear();
+            followed.add(id);
+        } else if (touch && onEditor.has(id)) {
+            if (type === "pointerup" || type === "pointercancel")
+                onEditor.delete(id);
+            return;
+        } else if (type === "pointerup" || type === "pointercancel") {
+            followed.delete(id);
+        }
+        handle(event);
+    };
+}
+
+/**
  * Puts the gesture adapter on `surface`, the element around the field (its
  * overlays included), measuring positions from `field`, the element the
  * field draws into. Presses on the field's own controls are left to them.
@@ -415,40 +452,7 @@ export function attachFieldGestures(
             };
         },
     });
-    // Fingers the adapter follows, and fingers resting on the floating shape editor (its own:
-    // a tap on its label mustn't restart the shape, #878) with the press that put them there
-    const followed = new Set<number>();
-    const onEditor = new Map<number, PointerEvent>();
-    const onPointer = (event: PointerEvent) => {
-        const touch = fieldGesturesOwn(event);
-        const { pointerId: id, type } = event;
-        if (touch && type === "pointerdown") {
-            const editor =
-                event.target instanceof Element &&
-                event.target.closest("[data-shape-editor]") !== null;
-            if (editor && !onEditor.has(id)) {
-                // A second finger turns the editor's finger into a field one too, so two fingers
-                // pan from wherever they land; a finger alone on the editor stays the editor's
-                if (followed.size === 0 && onEditor.size === 0) {
-                    onEditor.set(id, event);
-                    return;
-                }
-                for (const [first, press] of onEditor) {
-                    followed.add(first);
-                    gestures.handle(press);
-                }
-                onEditor.clear();
-            } else if (onControl(event)) return;
-            followed.add(id);
-        } else if (touch && onEditor.has(id)) {
-            if (type === "pointerup" || type === "pointercancel")
-                onEditor.delete(id);
-            return;
-        } else if (type === "pointerup" || type === "pointercancel") {
-            followed.delete(id);
-        }
-        gestures.handle(event);
-    };
+    const onPointer = fieldFingers((event) => gestures.handle(event));
     // The browser's own handling of a finger on the field: no mouse events
     // made from it, no double-tap zoom, no text selection callout
     const onTouchStart = (event: TouchEvent) => {
