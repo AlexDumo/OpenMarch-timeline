@@ -971,7 +971,7 @@ describeDbTests("turning shapes", (it) => {
         expectRigid(IDS, 17, 21, Math.PI / 4);
     });
 
-    it("a walk round a shape's link isn't a rider: it locks Basic and stays when the riders go", async ({
+    it("a walk round a shape's link isn't a rider: it stays when the riders go, and neither locks Basic", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -1021,15 +1021,13 @@ describeDbTests("turning shapes", (it) => {
                 (l) => l.id,
             ),
         ).toContain(lane.id);
-        // It locks Basic like a drawn path; the riders still don't
+        // Neither locks Basic: a walk is the shape's too, and a Basic edit of its row ends it
+        // (#1208, `dropWalkLanesInTransaction`)
         const rows = (await readBasicRows(db, { marcherIds: IDS })).filter(
             (r) => r.start === 17 && r.end === 25,
         );
-        expect(
-            rows
-                .filter((r) => r.laned)
-                .map((r) => [r.transitionId, r.slotIndex]),
-        ).toEqual([[lane.transition_id, lane.slot_index]]);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.filter((r) => r.laned)).toEqual([]);
 
         // Taking the riders off leaves the walk's lane, route and link
         const dropped = await db.transaction((tx) =>
