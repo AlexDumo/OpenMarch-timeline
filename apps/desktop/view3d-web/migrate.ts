@@ -18,8 +18,20 @@ const migrationSql = import.meta.glob<string>(
 export function migrate(db: Database) {
     const result = db.exec("SELECT MAX(created_at) FROM __drizzle_migrations");
     const last = Number(result[0]?.values[0]?.[0] ?? 0);
-    for (const entry of journal.entries) {
-        if (entry.when <= last) continue;
+    const pending = journal.entries.filter((entry) => entry.when > last);
+    if (pending.length === 0) return;
+    // As the app's runner does (`dropAllTriggers`), the triggers and views come off first: a
+    // migration that rebuilds a table (0033's `timeline_transitions`) can't rename the new table
+    // into place while a trigger or view names the old one. The preview only reads the show, so
+    // they stay off; the app makes them again when it opens the file.
+    for (const type of ["trigger", "view"] as const) {
+        const names =
+            db.exec(`SELECT name FROM sqlite_schema WHERE type = '${type}'`)[0]
+                ?.values ?? [];
+        for (const [name] of names)
+            db.run(`DROP ${type.toUpperCase()} "${String(name)}"`);
+    }
+    for (const entry of pending) {
         const sql =
             migrationSql[`../electron/database/migrations/${entry.tag}.sql`];
         if (!sql) throw new Error(`Missing migration ${entry.tag}`);
