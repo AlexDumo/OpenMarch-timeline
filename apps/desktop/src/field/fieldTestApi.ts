@@ -179,7 +179,8 @@ export interface FieldTestApi {
      * Whether the field has drawn the show's marchers: its first fill from the
      * timeline resolver once that's ready. Before it, `marchers()` is empty
      * whatever the show holds; on a busy machine the resolver's first build can
-     * end seconds after the field and its view are up.
+     * end seconds after the field and its view are up. Always true on a machine
+     * with no WebGL, where the field explains why it can't draw instead.
      */
     marchersDrawn?(): boolean;
     /** How the field draws on this machine. Only the new field has quality modes. */

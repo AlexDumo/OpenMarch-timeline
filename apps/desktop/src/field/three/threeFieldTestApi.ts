@@ -178,7 +178,11 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
         fieldImage: () => field.fieldImage(),
         shapeOverlay: () => shapeOverlayOf(field),
         marchersShown: () => !marchersHiddenNow(),
-        marchersDrawn: () => field.marchers.drawnBeat !== null,
+        // A field with no WebGL never draws marchers: it shows why instead, and there's nothing
+        // to wait for
+        marchersDrawn: () =>
+            field.marchers.drawnBeat !== null ||
+            field.quality().reason === "noWebGL",
         placedBoxes: () =>
             field.placedBoxes().map(({ id, label, rect }) => ({
                 id,

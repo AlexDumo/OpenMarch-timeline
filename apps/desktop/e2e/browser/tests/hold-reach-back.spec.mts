@@ -66,6 +66,7 @@ test.use({
     ],
 });
 
+const PAGE_1_BOX = 0;
 const PAGE_2_BOX = 8;
 const PAGE_4_BOX = 24;
 
@@ -216,19 +217,25 @@ test("hovering Hold from last keyframe pulses the whole hold it would make, and 
     expect(await t2Marks(show)).toEqual([]);
 });
 
-test("a drag on the hold's first page lights the whole bar and moves the arrival, not a page of its own", async ({
-    show,
-}) => {
-    const { page } = show;
-    await reachedBackHold(show);
-    // Page 2's window starts where the hold does, so the drag moves the whole hold
-    await pageBox(page, PAGE_2_BOX).click();
-    await waitForIdle(page);
-    const before = await t2Arrival(show);
+/** Drags T2 by (40, 30) on the field, and hands back before releasing. */
+async function pressAndDragT2(page: Page) {
     const t2 = (await drawnMarchers(page)).find((m) => m.drillNumber === "T2")!;
     await page.mouse.move(t2.screen.x, t2.screen.y);
     await page.mouse.down();
     await page.mouse.move(t2.screen.x + 40, t2.screen.y + 30, { steps: 8 });
+}
+
+// Only an edit starting before the hold moves the whole hold: the page it grows out of (owner,
+// 2026-12-13, #1460; ADR 0012 §8.4). Here that's page 1, where T2 last arrived.
+test("a drag on the page the hold grows out of lights the whole bar and moves the arrival, not a page of its own", async ({
+    show,
+}) => {
+    const { page } = show;
+    await reachedBackHold(show);
+    await pageBox(page, PAGE_1_BOX).click();
+    await waitForIdle(page);
+    const before = await t2Arrival(show);
+    await pressAndDragT2(page);
     await expect(heldBar(page)).toHaveAttribute("data-lit", "true");
     await expect.poll(() => lineHeight(heldBar(page))).toBe(6);
     for (const dark of [false, true]) {
@@ -242,6 +249,38 @@ test("a drag on the hold's first page lights the whole bar and moves the arrival
     expect(await t2Rows(show)).toEqual(["1-9"]);
     expect(await t2Marks(show)).toEqual(["9-33"]);
     await expect(heldBar(page)).toHaveCount(1);
+});
+
+// An edit never changes anything at or before its start (owner, 2026-12-13, #1460; ADR 0012
+// §8.4). Page 2's window starts where the hold does, so T2 walks over page 2 and the rest of the
+// hold goes on from its new spot. The bars light everything from page 2's start: the whole bar.
+test("a drag on the hold's first page walks there: the arrival stays, and the rest of the hold goes on from the new spot", async ({
+    show,
+}) => {
+    const { page } = show;
+    await reachedBackHold(show);
+    await pageBox(page, PAGE_2_BOX).click();
+    await waitForIdle(page);
+    const before = await t2Arrival(show);
+    await pressAndDragT2(page);
+    await expect(heldBar(page)).toHaveAttribute("data-lit", "true");
+    await expect.poll(() => lineHeight(heldBar(page))).toBe(6);
+    await page.mouse.up();
+    // A move over page 2, and the hold from page 2's end
+    await expect.poll(() => t2Rows(show)).toEqual(["1-9", "9-17"]);
+    expect(await t2Marks(show)).toEqual(["17-33"]);
+    expect(await t2Arrival(show)).toEqual(before);
+    const [walk] = await show.query<{ x: number; y: number }>(
+        `SELECT d.x, d.y FROM timeline_slot_destinations d
+           JOIN timeline_assignments a
+             ON a.transition_id = d.transition_id AND a.slot_index = d.slot_index
+          WHERE a.marcher_id = 2 AND a.start_beat = 9`,
+    );
+    expect(walk).not.toEqual(before);
+    await expect(heldBar(page)).toHaveCount(0);
+    await expect(page.getByTestId("timeline-held-bar-16-32")).toHaveCount(1);
+    await waitForIdle(page);
+    await expectCanvasMatchesShow(show);
 });
 
 // In Expert, a page's window on a later page of a hold starts inside it, so it wins (owner,
