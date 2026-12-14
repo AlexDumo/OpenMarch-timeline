@@ -93,6 +93,8 @@ const S = {
         drift: [0, 0, 0],
         height: SILK_NO_GROUND,
         hang: [1, 0, 0],
+        body: [0, 0, 0, 0],
+        fan: 0,
     } as SilkDriveInput,
     axes: [
         [0, 0, 0],
@@ -120,8 +122,9 @@ function pastPoint(inv: number[], past: Matrix, y: number, out: number[]) {
  * `past[j]` at each earlier read, the nearest first (`SILK_PHYSICS.reads`
  * of them). Its performer travels at (`vx`, `vz`) m/s in their own space and
  * turns at `turn` rad/s, counterclockwise seen from above. `mirror` is −1
- * for a mirror image. Into `out`, which it returns; the same object every
- * call when none is given.
+ * for a mirror image, and `height` how tall the performer stands in their
+ * own space (m; 0 gives the silk no body to go around). Into `out`, which it
+ * returns; the same object every call when none is given.
  *
  * Its hang is the mean of how it would hang from the pole as the pole stood
  * at each read and stands now: a pole that leans over past upright takes
@@ -135,8 +138,12 @@ export function silkDrive(
     vz = 0,
     turn = 0,
     mirror = 1,
+    height = 0,
     out: SilkDriveInput = S.drive,
 ): SilkDriveInput {
+    const body = (out.body ??= [0, 0, 0, 0]) as number[];
+    body[0] = body[1] = body[2] = body[3] = 0;
+    out.fan = 0;
     const faceBias = (mirror < 0 ? -1 : 1) * SILK_PHYSICS.faceBias;
     const hang = (out.hang ??= [0, 0, 0]) as number[];
     const tops = out.tops as number[][];
@@ -168,6 +175,11 @@ export function silkDrive(
     }
     // the ground is under the performer's feet
     out.height = now[13];
+    // and their body stands on it there
+    body[0] = inv[9];
+    body[1] = inv[10];
+    body[2] = inv[11];
+    body[3] = height;
     turnInto(inv, 0, -1, 0, down, 0);
     const l = Math.hypot(down[0], down[1], down[2]) || 1;
     for (let k = 0; k < 3; k++) down[k] /= l;
@@ -196,14 +208,52 @@ export function silkDrive(
     return out;
 }
 
+/** How far a 2D figure's silk is fanned about its pole, radians from the hoist's top to its bottom: 80 degrees. */
+export const SILK_FIGURE_FAN = 1.4;
+
+/**
+ * Lays a drive's silk out for a picture from above (a 2D figure): hanging,
+ * a silk is a sheet on edge and shows as a line. Its hang becomes the level
+ * way square to the pole, on the side away from the performer (under an
+ * upright pole, which has none, the level way out along its fly), and its
+ * strips are fanned about the pole ({@link SILK_FIGURE_FAN}), so under an
+ * upright pole too it shows its face: a wedge of its colors.
+ */
+export function silkSpread(d: SilkDriveInput, header: number): void {
+    d.fan = SILK_FIGURE_FAN;
+    const hang = (d.hang ??= [0, 0, 0]) as number[];
+    const down = d.down;
+    // the pole (0, 1, 0) × down
+    hang[0] = down[2];
+    hang[1] = 0;
+    hang[2] = -down[0];
+    let l = Math.hypot(hang[0], hang[2]);
+    if (l < 0.05) {
+        // the fly's own way, less its part toward the ground
+        for (let k = 0; k < 3; k++)
+            hang[k] = (k === 0 ? 1 : 0) - down[0] * down[k];
+        l = Math.hypot(hang[0], hang[1], hang[2]) || 1;
+    }
+    // away from the body: from where the feet stand toward the hoist's middle
+    const b = d.body;
+    const away =
+        b && b[3] > 0
+            ? -(hang[0] * b[0] + hang[1] * (b[1] + header / 2) + hang[2] * b[2])
+            : hang[0];
+    const k = (away < 0 ? -1 : 1) / l;
+    hang[0] *= k;
+    hang[1] *= k;
+    hang[2] *= k;
+}
+
 /** Whether every entry of `m` is a number. */
 function finite(m: Matrix): boolean {
     for (let k = 0; k < 16; k++) if (!Number.isFinite(m[k])) return false;
     return true;
 }
 
-/** RGBA texels a silk takes in the drive texture: one for each read's top, one for its bottom, and one for the hang. */
-export const SILK_DRIVE_TEXELS = 2 * SILK_PHYSICS.reads + 1;
+/** RGBA texels a silk takes in the drive texture: one for each read's top, one for its bottom, one for the hang and one for the body. */
+export const SILK_DRIVE_TEXELS = 2 * SILK_PHYSICS.reads + 2;
 /** Floats a silk takes in the drive texture. */
 export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
 
@@ -218,9 +268,10 @@ export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
  * | 1     | tops[1]  | drift y     |     | 6     | bottoms[1]  | down y |
  * | 2     | tops[2]  | drift z     |     | 7     | bottoms[2]  | down z |
  * | 3     | tops[3]  | wave phase  |     | 8     | bottoms[3]  | height |
- * | 4     | tops[4]  | belly phase |     | 9     | bottoms[4]  |        |
+ * | 4     | tops[4]  | belly phase |     | 9     | bottoms[4]  | fan    |
  *
- * and in texel 10 the hang. `mirror` (−1 for a mirror image) is for a drive
+ * in texel 10 the hang, and in texel 11 the body (where the feet stand,
+ * and the height in the fourth float; all 0 for none). `mirror` (−1 for a mirror image) is for a drive
  * with no hang of its own: it is given the one from its pole as it stands.
  */
 export function writeSilkDrive(
@@ -245,12 +296,14 @@ export function writeSilkDrive(
     data[o + 15] = wavePhase;
     data[o + 19] = bellyPhase;
     data[o + (n + 3) * 4 + 3] = Number.isFinite(h) ? h : SILK_NO_GROUND;
-    data[o + (n + 4) * 4 + 3] = 0;
+    data[o + (n + 4) * 4 + 3] = d.fan ?? 0;
     const hang =
         d.hang ??
         silkHang(d.down, (mirror < 0 ? -1 : 1) * SILK_PHYSICS.faceBias, S.hang);
     for (let k = 0; k < 3; k++) data[o + 2 * n * 4 + k] = hang[k];
     data[o + 2 * n * 4 + 3] = 0;
+    for (let k = 0; k < 4; k++)
+        data[o + (2 * n + 1) * 4 + k] = d.body?.[k] ?? 0;
 }
 
 /** The drive and phases {@link writeSilkDrive} wrote at float `o` of `data`. */
@@ -273,6 +326,8 @@ export function readSilkDrive(
             drift: [w(0), w(1), w(2)],
             height: w(n + 3),
             hang: v(2 * n),
+            body: [...v(2 * n + 1), w(2 * n + 1)],
+            fan: w(n + 4),
         },
         wavePhase: w(3),
         bellyPhase: w(4),
@@ -298,7 +353,9 @@ SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
   d.drift = vec3(top[0], top[1], top[2]);
   d.down = vec3(bottom[0], bottom[1], bottom[2]);
   d.height = bottom[3];
+  d.fan = bottom[4];
   d.hang = texelFetch(tex, at + ivec2(2 * READS, 0), 0).xyz;
+  d.body = texelFetch(tex, at + ivec2(2 * READS + 1, 0), 0);
   phases = vec2(top[3], top[4]);
   return d;
 }

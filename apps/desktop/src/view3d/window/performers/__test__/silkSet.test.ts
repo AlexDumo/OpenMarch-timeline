@@ -16,6 +16,7 @@ import {
 } from "@/view3d/core/marchers/countClock";
 import type { MarcherPlan } from "@/view3d/core/marchers/planner";
 import {
+    SILK_BODY,
     SILK_GRID,
     silkPoint,
     silkRestDrive,
@@ -912,6 +913,156 @@ describe("silks over a real bake", () => {
             set.dispose();
         },
     );
+
+    /** How far inside the performer's body (`SILK_BODY`) a point in their own space is, m: less than 0 outside. */
+    function inBody(p: THREE.Vector3, height: number): number {
+        const B = SILK_BODY;
+        const t = Math.min(Math.max(p.y, 0), B.top * height);
+        const k = Math.min(
+            Math.max(
+                (t - B.hips[0] * height) / ((B.hips[1] - B.hips[0]) * height),
+                0,
+            ),
+            1,
+        );
+        const r = (B.legs + (B.trunk - B.legs) * k * k * (3 - 2 * k)) * height;
+        return r - Math.hypot(p.x, p.y - t, p.z);
+    }
+
+    /**
+     * Points of the silk inside the performer's body, frame by frame at 60
+     * a second from count clock `from` to `to`: of nine strips of nine
+     * points, those more than 5 mm in.
+     */
+    function pointsInBody(
+        at: (c: number) => { grid: () => THREE.Vector3[][] },
+        from: number,
+        to: number,
+    ) {
+        let inside = 0;
+        let deepest = 0;
+        for (let c = from; c <= to + 1e-9; c += SIXTIETH)
+            for (const strip of at(c).grid())
+                for (const p of strip) {
+                    const d = inBody(p, 1.75);
+                    if (d > 0.005) inside++;
+                    deepest = Math.max(deepest, d);
+                }
+        return { inside, deepest };
+    }
+
+    // Before the silk went around its performer these were 757 (the
+    // carve), 1,050 (the drop spin) and 330 (the catch) points. What is
+    // left is cloth by a pole that is itself inside the round body (a
+    // pole spun in front of the chest is): it can't reach the surface and
+    // stay as long as it is cut.
+    it.each([
+        ["the cone", "builtin:flag.cone", {}, false, 1],
+        ["the carve", "builtin:flag.carve", {}, false, 250],
+        ["the drop spin", "builtin:flag.dropSpin", {}, false, 350],
+        ["a toss's catch", "builtin:flag.toss", { turns: 2 }, true, 100],
+    ] as const)(
+        "goes around its performer, not through them, in %s",
+        async (_, value, settings, caught, most) => {
+            const { events, at, set } = await staged(value, settings);
+            const work = events.find((e) => e.work)!;
+            const got = pointsInBody(
+                at,
+                caught ? work.to - 0.25 : work.from - 0.25,
+                work.to + (caught ? 2 : 1),
+            );
+            if (process.env.SILK_TURNS)
+                // eslint-disable-next-line no-console -- the measurement this test exists to report
+                console.info(
+                    `${value}: ${got.inside} points in the body, the deepest ${got.deepest.toFixed(3)} m`,
+                );
+            expect(got.inside).toBeLessThan(most);
+            set.dispose();
+        },
+    );
+
+    /**
+     * How far the middle of the silk's fly edge stands from its pole's
+     * line, in flies, at its least from count clock `from` to `to`, and for
+     * how many frames (sixtieths of a second) it is under 0.35: a silk
+     * closed along its pole reads as no silk. A still silk's is 0.56.
+     */
+    function leastWidth(
+        at: (c: number) => {
+            point: (u: number, v: number) => THREE.Vector3;
+        },
+        from: number,
+        to: number,
+    ) {
+        let least = Infinity;
+        let thin = 0;
+        for (let c = from; c <= to + 1e-9; c += SIXTIETH) {
+            const { point } = at(c);
+            const top = point(0, 1);
+            const pole = top.clone().sub(point(0, 0)).normalize();
+            const out = point(1, 0.5).sub(top);
+            const w =
+                out.sub(pole.multiplyScalar(out.dot(pole))).length() / 1.37;
+            least = Math.min(least, w);
+            if (w < 0.35) thin++;
+        }
+        return { least, thin };
+    }
+
+    // Before the open pull: the drop spin's start 0.21 (14 frames thin),
+    // its end 0.25 (4), the toss's catch 0.17 (13).
+    it.each([
+        ["a drop spin", "builtin:flag.dropSpin", {}],
+        ["a toss", "builtin:flag.toss", { turns: 2 }],
+    ])(
+        "keeps its width through the start and the end of %s",
+        async (_, value, settings) => {
+            const { events, at, set } = await staged(value, settings);
+            const work = events.find((e) => e.work)!;
+            const start = leastWidth(at, work.from - 0.25, work.from + 1.5);
+            const end = leastWidth(at, work.to - 0.5, work.to + 1.5);
+            if (process.env.SILK_TURNS)
+                // eslint-disable-next-line no-console -- the measurement this test exists to report
+                console.info(
+                    `${value}: width at the start ${start.least.toFixed(2)} (${start.thin} frames thin), ` +
+                        `at the end ${end.least.toFixed(2)} (${end.thin})`,
+                );
+            expect(start.least).toBeGreaterThan(0.3);
+            expect(end.least).toBeGreaterThan(0.3);
+            expect(start.thin + end.thin).toBe(0);
+            set.dispose();
+        },
+    );
+
+    it("falls once its pole has stopped at flat right: sooner, and faster as it goes", async () => {
+        const { events, at, set } = await staged("builtin:flag.flatRight", {});
+        // the change to flat right ends here
+        const arrived = events[1].to;
+        const way = (c: number) => {
+            const { point } = at(c);
+            return point(1, 0.5).sub(point(0, 0.5)).normalize();
+        };
+        const rest = way(arrived + 3);
+        /** Degrees from where it comes to rest, `seconds` after the pole arrives (120 bpm). */
+        const off = (seconds: number) =>
+            THREE.MathUtils.radToDeg(way(arrived + seconds * 2).angleTo(rest));
+        if (process.env.SILK_TURNS)
+            // eslint-disable-next-line no-console -- the measurement this test exists to report
+            console.info(
+                `flat right, degrees from rest by seconds after the pole arrives: ${[
+                    0, 0.06, 0.12, 0.18, 0.24, 0.3, 0.36, 0.42, 0.48, 0.54, 0.6,
+                ]
+                    .map((t) => `${t}: ${off(t).toFixed(0)}`)
+                    .join(", ")}`,
+            );
+        // Before the stop clock: 46 degrees off at 0.3 s and 27 at 0.42 s,
+        // level for two tenths of a second on the way (54, 53, 46, 45).
+        expect(off(0.3)).toBeLessThan(42);
+        expect(off(0.42)).toBeLessThan(20);
+        // and it is down by what it remembers, as before
+        expect(off(0.6)).toBeLessThan(1);
+        set.dispose();
+    });
 
     it.each([
         ["a drop spin", "builtin:flag.dropSpin", {}],

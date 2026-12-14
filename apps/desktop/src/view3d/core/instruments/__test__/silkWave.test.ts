@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+    SILK_BODY,
     SILK_CUT_SAMPLES,
     SILK_GRID,
     SILK_LIFT_SPEED,
@@ -12,6 +13,7 @@ import {
     silkRestDrive,
     silkHang,
     silkStreams,
+    silkClear,
     type SilkDriveInput,
     silkCutIndex,
     silkCutProfile,
@@ -369,6 +371,206 @@ describe("silk wave", () => {
         expect(up(0.3)).toBeLessThan(140);
         // and it has settled when the last read has caught up
         expect(up(READS * STEP)).toBeLessThan(1);
+    });
+
+    it("lets go as a fall does once its pole stops: slowly at first, then faster", () => {
+        // a steady pole hasn't stopped
+        expect(silkStreams(0.5, 0.9, moving([0, 0, 3])).stop).toBeCloseTo(0, 9);
+        // stopped for 0.12 s, 0.24 s and so on: each stream that has slowed counts, the
+        // newest first; the oldest, the fastest left while it moves at all, when it has stopped
+        const clock = [0, 0.12, 0.24, 0.36, 0.48, 0.6].map(
+            (ago) => silkStreams(0.5, 0.9, stopped([0, 0, 3], ago)).stop,
+        );
+        [0, 0.125, 0.375, 0.625, 0.75, 1].forEach((want, k) =>
+            expect(clock[k]).toBeCloseTo(want, 6),
+        );
+        // a pole that only slows to half its speed has hardly stopped
+        const slowed = history(
+            (t) => [0, 0, -1.5 * t - 1.5 * Math.max(t - 0.3, 0)],
+            (t) => [0, -0.9, -1.5 * t - 1.5 * Math.max(t - 0.3, 0)],
+        );
+        expect(silkStreams(0.5, 0.9, slowed).stop).toBeLessThan(0.3);
+        // The silk's hold is what the streams have, less the square of that
+        // clock: off level by a twentieth of the way after 0.12 s, a fifth
+        // after 0.24 s, and all the way after 0.6 s.
+        const level = (ago: number) => {
+            const r = reach({
+                ...SIX_FT,
+                drive: {
+                    ...stopped([0, 0, 6], ago),
+                    // the pole level, the fly side up: it streamed out level
+                    down: [0, 0, 1],
+                },
+            });
+            const rest = reach({
+                ...SIX_FT,
+                drive: silkRestDrive(0.9, [0, 0, 1]),
+            });
+            return Math.acos(
+                Math.min(
+                    dot(r, rest) / Math.hypot(...r) / Math.hypot(...rest),
+                    1,
+                ),
+            );
+        };
+        const whole = level(0);
+        expect(whole).toBeGreaterThan(1.5);
+        const fallen = [0.12, 0.24, 0.36, 0.48].map(
+            (ago) => 1 - level(ago) / whole,
+        );
+        // it has begun by 0.12 s, hardly; the next 0.12 s take it much farther;
+        // it is most of the way by 0.36 s and eases in from there
+        expect(fallen[0]).toBeGreaterThan(0.005);
+        expect(fallen[0]).toBeLessThan(0.05);
+        expect(fallen[1] - fallen[0]).toBeGreaterThan(5 * fallen[0]);
+        expect(fallen[2]).toBeGreaterThan(0.6);
+        expect(fallen[3]).toBeGreaterThan(fallen[2]);
+        expect(level(0.6)).toBeLessThan(0.01);
+    });
+
+    it("stands out of its face when the air lays it along its pole, by its weight", () => {
+        // the pole thrust up its own length at 5 m/s: the air lays the silk straight down it
+        const thrust = moving([0, 5, 0]);
+        const along = (s: SilkWaveInput) => {
+            const r = reach(s);
+            const l = Math.hypot(...r);
+            return r.map((x) => x / l);
+        };
+        const open = along({ ...SIX_FT, drive: thrust });
+        // down the pole, and out of its face by a good part of its length
+        expect(open[1]).toBeLessThan(-0.7);
+        expect(open[2]).toBeGreaterThan(0.25);
+        // a mirror image out of its other face
+        expect(along({ ...SIX_FT, mirror: -1, drive: thrust })[2]).toBeLessThan(
+            -0.25,
+        );
+        // falling freely it has a fifth of its weight: it may lie nearly along the pole
+        const g = SILK_PHYSICS.gravity;
+        const was = (t: number) => -(5 * t) - 0.5 * g * t * t;
+        const falling = history(
+            (t) => [0, was(t), 0],
+            (t) => [0, was(t) - 0.9, 0],
+        );
+        expect(silkStreams(0.5, 0.9, falling).weight).toBeCloseTo(0.2, 6);
+        expect(Math.abs(along({ ...SIX_FT, drive: falling })[2])).toBeLessThan(
+            open[2] / 2,
+        );
+        // and a still silk, which hangs no closer than the closest hang, isn't moved
+        const still = at(0.9, 0.2, SIX_FT);
+        expect(Math.abs(still.p[2])).toBeLessThan(0.2);
+    });
+
+    it("goes around its performer's body: no point in it that the cloth lets out, none longer than its cut", () => {
+        const { fly, header } = SIX_FT;
+        const n = [0, 0, 0];
+        // hanging from an upright pole beside a performer whose trunk the silk would hang through
+        const body = [0.45, -1.3, 0.05, 1.75];
+        const through = { ...silkRestDrive(header), body };
+        const free = silkRestDrive(header);
+        let moved = 0;
+        for (let i = 0; i <= 12; i++)
+            for (let j = 0; j <= 8; j++) {
+                const u = i / 12;
+                const v = j / 8;
+                const was = at(u, v, { ...SIX_FT, drive: free }).p;
+                const p = at(u, v, { ...SIX_FT, drive: through }).p;
+                const inside = -silkClear(p, through, n);
+                if (silkClear(was, through, n) < 0) moved++;
+                // out of it, but for what little of the cloth by the pole could be
+                const depth = (1 - v) * header;
+                const out = Math.hypot(p[0], p[1] + depth, p[2]);
+                if (inside > 1e-6)
+                    expect(
+                        Math.max(
+                            out / (u * fly),
+                            Math.hypot(p[0], p[1], p[2]) /
+                                Math.hypot(u * fly, depth),
+                            Math.hypot(p[0], p[1] + header, p[2]) /
+                                Math.hypot(u * fly, header - depth),
+                        ),
+                    ).toBeCloseTo(1, 9);
+                // and no farther from the hoist than the cloth is long
+                expect(out).toBeLessThan(u * fly + 1e-9 + 0.03);
+                // the hoist stays on its pole
+                if (i === 0)
+                    for (let k = 0; k < 3; k++)
+                        expect(p[k]).toBeCloseTo(was[k], 9);
+            }
+        // the body was in the way
+        expect(moved).toBeGreaterThan(10);
+        // with no height it is no body
+        const none = { ...free, body: [0.45, -1.3, 0.05, 0] };
+        expect(at(0.5, 0.5, { ...SIX_FT, drive: none }).p).toEqual(
+            at(0.5, 0.5, { ...SIX_FT, drive: free }).p,
+        );
+        // and whatever drives it, wherever the performer stands, it is never longer than its cloth
+        let seed = 4242;
+        const rnd = () => {
+            seed = (seed * 16807) % 2147483647;
+            return (seed / 2147483647) * 2 - 1;
+        };
+        // the wave at the fly edge, where the belly is nothing
+        const off = SILK_WAVE.amplitude * 0.5 + 1e-6;
+        let around = 0;
+        for (let k = 0; k < 300; k++) {
+            // the performer stands near where the fly edge would be, it 0.9 m up them
+            const air = wild(rnd, k % 2 ? 0.2 : 2);
+            const edge = at(1, 0.5, { ...SIX_FT, drive: air }).p;
+            const drive = {
+                ...air,
+                body: [
+                    ...edge.map((x, c) => x + 0.9 * air.down[c] + 0.15 * rnd()),
+                    1.75,
+                ],
+            };
+            for (const w of [0, 0.5, 1])
+                for (const u of [1]) {
+                    const was = at(u, w, {
+                        ...SIX_FT,
+                        drive: { ...drive, body: undefined },
+                    }).p;
+                    if (silkClear(was, drive, n) < 0) around++;
+                    const p = at(u, w, { ...SIX_FT, drive }).p;
+                    const depth = (1 - w) * header;
+                    expect(Math.hypot(p[0], p[1] + depth, p[2])).toBeLessThan(
+                        u * fly + off,
+                    );
+                    expect(Math.hypot(p[0], p[1], p[2])).toBeLessThan(
+                        Math.hypot(u * fly, depth) + off,
+                    );
+                    expect(Math.hypot(p[0], p[1] + header, p[2])).toBeLessThan(
+                        Math.hypot(u * fly, header - depth) + off,
+                    );
+                }
+        }
+        // the body was in the way of some of them
+        expect(around).toBeGreaterThan(200);
+    });
+
+    it("measures the body as a round about the performer's upright: legs, then the wider trunk and head", () => {
+        const n = [0, 0, 0];
+        // the performer stands at the silk frame's origin, upright
+        const d = { ...silkRestDrive(0.9), body: [0, 0, 0, 2] };
+        const B = SILK_BODY;
+        // by the shin: the legs' reach
+        expect(silkClear([0.5, 0.4, 0], d, n)).toBeCloseTo(0.5 - B.legs * 2, 9);
+        expect(n).toEqual([1, 0, 0]);
+        // by the chest: the trunk's
+        expect(silkClear([0, 1.4, -0.1], d, n)).toBeCloseTo(
+            0.1 - B.trunk * 2,
+            9,
+        );
+        expect(n).toEqual([0, 0, -1]);
+        // over the head: from the top of the upright
+        expect(silkClear([0, 2.5, 0], d, n)).toBeCloseTo(
+            2.5 - B.top * 2 - B.trunk * 2,
+            9,
+        );
+        expect(n).toEqual([0, 1, 0]);
+        // no body is far away
+        expect(silkClear([0, 1, 0], silkRestDrive(0.9), n)).toBeGreaterThan(
+            1000,
+        );
     });
 
     it("has settled once the pole has been still for all it remembers", () => {
@@ -750,6 +952,17 @@ describe("silk wave", () => {
             expect(SILK_WAVE_SHADER).toContain(
                 `const float ${name} = ${value.toFixed(6)};`,
             );
+        // the open pull, the closest hang, and the body's measures, where the shader spells them
+        const f = (x: number) => x.toFixed(6);
+        expect(SILK_WAVE_SHADER).toContain(
+            `to.z += f.face * ${f(P.open)} * f.weight * smoothstep(${f(P.maxHang)}, 1.0, abs(to.y));`,
+        );
+        const B = SILK_BODY;
+        expect(SILK_WAVE_SHADER).toContain(`0.0, ${f(B.top)} * h);`);
+        expect(SILK_WAVE_SHADER).toContain(
+            `mix(${f(B.legs)}, ${f(B.trunk)}, smoothstep(${f(B.hips[0])} * h, ${f(B.hips[1])} * h, t)) * h;`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(`min(out_ / ${f(B.fade)}, 1.0)`);
         expect(SILK_WAVE_SHADER).toContain(`const int STEPS = ${P.steps};`);
         expect(SILK_WAVE_SHADER).toContain(`const int READS = ${P.reads};`);
         expect(SILK_WAVE_SHADER).toContain(`const int STREAMS = ${P.streams};`);

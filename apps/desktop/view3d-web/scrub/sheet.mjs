@@ -16,6 +16,8 @@
 // --to is the position a spin settles into, when another arrives as its cue ends.
 // --zoom close frames the hands, from the hips to a raised hand, instead of the whole move.
 // --step 0.25 shoots quarter counts; --start and --end (counts from the first click) cut the range.
+// --views front,side,figure picks the rows; figure is the performer from straight above, the silk
+// laid out as a 2D figure's is, 3.2 m across.
 // Without --url it serves the page itself for the run. --software draws with SwiftShader.
 /* eslint-disable no-console -- a command-line script: it reports to the terminal */
 import fs from "node:fs";
@@ -49,6 +51,7 @@ const [W, H] = opt("tile", "300x460").split("x").map(Number);
 const out = path.resolve(opt("out", `${move}-L${length}-${bpm}bpm.png`));
 
 const zoom = opt("zoom", "fit");
+const views = opt("views", "front,side").split(",");
 const query = new URLSearchParams({ piece, move, length, bpm, feet, zoom });
 if (opt("from")) query.set("from", opt("from"));
 if (opt("to")) query.set("to", opt("to"));
@@ -100,9 +103,9 @@ try {
     const counts = [];
     for (let t = start; t <= end + 1e-9; t += step)
         counts.push(Math.round(t * 1000) / 1000);
-    const tiles = { front: [], side: [] };
+    const tiles = Object.fromEntries(views.map((view) => [view, []]));
     for (const t of counts)
-        for (const view of ["front", "side"])
+        for (const view of views)
             tiles[view].push(
                 await page.evaluate(
                     ([t, view, w, h]) => window.scrub.shot(t, view, w, h),
@@ -137,7 +140,7 @@ try {
         figure { margin: 0; }
         img { display: block; }
         figcaption { padding: 3px 0; }
-    </style><h1>${title}</h1><p>${info.rows.join("  ")}</p>${row("front")}${row("side")}`);
+    </style><h1>${title}</h1><p>${info.rows.join("  ")}</p>${views.map(row).join("")}`);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     await sheet.screenshot({ path: out, fullPage: true });
     console.log(`${out}: ${counts.length} frames, counts ${start} to ${end}`);

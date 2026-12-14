@@ -266,7 +266,8 @@ export async function bakeFigures(
                 );
             xz[i * 2] = i * SPACING_M;
         }
-        // still: the silks hang as at a halt; null camera: every piece at full detail
+        // still, and each silk laid out level beside its pole: hanging, it is a sheet on edge and
+        // shows from above as a line. Null camera: every piece at full detail
         marchers.writeFrame(
             xz,
             new Float32Array(n).fill(FRONT_HEADING),
@@ -280,6 +281,7 @@ export async function bakeFigures(
                 velocity: new Float32Array(n * 2),
                 turn: new Float32Array(n),
                 distance: new Float64Array(n),
+                spread: true,
             },
             null,
         );
