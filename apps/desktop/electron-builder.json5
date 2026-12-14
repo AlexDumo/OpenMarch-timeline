@@ -137,6 +137,22 @@
         base: "core24",
         core24: {
             useLXD: true,
+            // The same permissions as the core20 Snap. electron-builder leaves out home,
+            // network and audio when it uses the GNOME extension, so they're listed here.
+            plugs: [
+                "desktop",
+                "desktop-legacy",
+                "home",
+                "x11",
+                "wayland",
+                "unity7",
+                "browser-support",
+                "network",
+                "gsettings",
+                "audio-playback",
+                "pulseaudio",
+                "opengl",
+            ],
             publish: {
                 provider: "snapStore",
                 channels: ["edge"],

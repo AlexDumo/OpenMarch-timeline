@@ -83,7 +83,7 @@ else
     wait_for 90 cdp_up
     import -display :99 -window root "$R/launch-screen.png" 2>/dev/null
 fi
-node "$DRIVE" info | tee "$R/drive-info.txt"
+node "$DRIVE" info 2>&1 | tee "$R/drive-info.txt"
 check "updates say the Snap Store updates it" grep -q '"reason":"snap"' "$R/drive-info.txt"
 info "documents folder: $(grep ' documents ' "$R/drive-info.txt" | cut -d' ' -f3-)"
 info "renderer: $(grep ' renderer ' "$R/drive-info.txt" | cut -d' ' -f3-)"
@@ -91,11 +91,11 @@ info "audio context: $(grep ' audio ' "$R/drive-info.txt" | cut -d' ' -f3-)"
 
 # 2. Create a show in the real home folder, change it and save
 mkdir -p "$HOME/Shows"
-node "$DRIVE" create "$HOME/Shows/Show A.dots" | tee "$R/drive-create.txt"
+node "$DRIVE" create "$HOME/Shows/Show A.dots" 2>&1 | tee "$R/drive-create.txt"
 check "creates a show in ~/Shows" test -s "$HOME/Shows/Show A.dots"
-node "$DRIVE" info | tee "$R/drive-show.txt"
+node "$DRIVE" info 2>&1 | tee "$R/drive-show.txt"
 info "renderer with a show open: $(grep ' renderer ' "$R/drive-show.txt" | cut -d' ' -f3-)"
-node "$DRIVE" edit-save | tee "$R/drive-save.txt"
+node "$DRIVE" edit-save 2>&1 | tee "$R/drive-save.txt"
 sleep 3
 check "saves a change into ~/Shows/Show A.dots" python3 -c "
 import sqlite3, sys
@@ -106,7 +106,7 @@ assert rows == [('saved from the Snap',)], rows
 cp "$HOME/Shows/Show A.dots" "$HOME/Shows/Show B.dots"
 
 # 3. The Open dialog (no portal on a runner, so it's the GTK one): open Show B with it
-node "$DRIVE" open-dialog | tee "$R/drive-dialog.txt"
+node "$DRIVE" open-dialog 2>&1 | tee "$R/drive-dialog.txt"
 sleep 5
 import -display :99 -window root "$R/open-dialog.png" 2>/dev/null
 xdotool search --onlyvisible --name '.' getwindowname %@ > "$R/windows.txt" 2>&1
@@ -118,26 +118,26 @@ if [ -n "$W" ]; then
     xdotool key --window "$W" Return
     sleep 8
     import -display :99 -window root "$R/after-dialog.png" 2>/dev/null
-    node "$DRIVE" info | tee "$R/drive-after-dialog.txt"
+    node "$DRIVE" info 2>&1 | tee "$R/drive-after-dialog.txt"
     check "the Open dialog opens ~/Shows/Show B.dots" grep -q 'showPath "[^"]*Show B.dots"' "$R/drive-after-dialog.txt"
 else
     echo "- FAIL: the Open dialog (no Open window; see open-dialog.png)" | tee -a "$SUMMARY"
 fi
 
 # 4. Open a show by its path, as Recent files does
-node "$DRIVE" open "$HOME/Shows/Show A.dots" | tee "$R/drive-open.txt"
+node "$DRIVE" open "$HOME/Shows/Show A.dots" 2>&1 | tee "$R/drive-open.txt"
 check "opens ~/Shows/Show A.dots from Recent files" grep -q 'showPath "[^"]*Show A.dots"' "$R/drive-open.txt"
 import -display :99 -window root "$R/show-open.png" 2>/dev/null
 
 # 5. Places a strict Snap can't reach without extra permissions
 mkdir -p "$HOME/.hidden-shows"
 cp "$HOME/Shows/Show A.dots" "$HOME/.hidden-shows/Hidden.dots"
-node "$DRIVE" open "$HOME/.hidden-shows/Hidden.dots" | tee "$R/drive-open-hidden.txt"
+node "$DRIVE" open "$HOME/.hidden-shows/Hidden.dots" 2>&1 | tee "$R/drive-open-hidden.txt"
 info "show in a hidden folder (~/.hidden-shows): $(grep -E ' (result|showPath) ' "$R/drive-open-hidden.txt" | cut -d' ' -f2- | tr '\n' ' ')"
 sudo mkdir -p "/media/$USER/USB"
 sudo cp "$HOME/Shows/Show A.dots" "/media/$USER/USB/USB Show.dots"
 sudo chown -R "$USER" "/media/$USER/USB"
-node "$DRIVE" open "/media/$USER/USB/USB Show.dots" | tee "$R/drive-open-usb.txt"
+node "$DRIVE" open "/media/$USER/USB/USB Show.dots" 2>&1 | tee "$R/drive-open-usb.txt"
 info "show on a USB drive (/media): $(grep -E ' (result|showPath) ' "$R/drive-open-usb.txt" | cut -d' ' -f2- | tr '\n' ' ')"
 
 # 6. Double-click a show in the file manager

@@ -35,16 +35,22 @@ if (!browser) {
     print("error", "no CDP after 90 s");
     process.exit(1);
 }
+// The main window: a show also opens a "3D View" window, which has no show controls
 const mainPage = async () => {
     for (let i = 0; i < 60; i++) {
-        const page = browser
+        const pages = browser
             .contexts()
             .flatMap((c) => c.pages())
-            .find((p) => !p.url().startsWith("devtools"));
-        if (page) {
+            .filter((p) => !p.url().startsWith("devtools"));
+        for (const page of pages) {
             try {
                 await page.waitForLoadState("domcontentloaded");
-                if (await page.evaluate(() => !!window.electron)) return page;
+                const isMain = await page.evaluate(
+                    () =>
+                        !!window.electron?.databaseGetPath &&
+                        !document.title.startsWith("3D View"),
+                );
+                if (isMain) return page;
             } catch {
                 // reloading
             }
@@ -53,7 +59,13 @@ const mainPage = async () => {
     }
     throw new Error("no app window");
 };
-let page = await mainPage();
+let page;
+try {
+    page = await mainPage();
+} catch (e) {
+    print("error", e.message);
+    process.exit(1);
+}
 const call = (fn, a) => page.evaluate(fn, a);
 
 try {
