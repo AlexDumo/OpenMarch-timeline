@@ -114,8 +114,10 @@ export const UNGROUPED_KIND = UNGROUPED_RECIPE_KIND;
 export const isUngrouped = (recipe: Pick<PlacedRecipe, "kind">): boolean =>
     recipe.kind === UNGROUPED_KIND;
 
-const same = (a: XY, b: XY) =>
+/** Whether a marcher at `a` stands on spot `b` (within `ON_SPOT`) */
+export const onSpot = (a: XY, b: XY): boolean =>
     Math.abs(a.x - b.x) <= ON_SPOT && Math.abs(a.y - b.y) <= ON_SPOT;
+const same = onSpot;
 
 /**
  * The shape a recipe describes, or null for a kind (or version) none of `kinds` draws, or a
@@ -384,14 +386,16 @@ export function piecesOntoOwnListing(
  * missing. When every member stands on its own spot or on none, nothing is re-listed and `listed`
  * is `spots` itself.
  *
+ * @param reserved members whose spots only they fill, even while they are away from them
  * @returns `listed`: by spot (in `spots` order), the member listed on it; `on`: by spot, whether
  *   it's filled; `here`: how many are filled; `relisted`: each member on its spot in `listed`, in
  *   `spots` order, or null when nobody was re-listed
  */
-function whoStands(
+export function whoStands(
     spots: readonly ShapeRecipeMember[],
     positionOf: (marcherId: number) => XY | undefined,
     carried: boolean,
+    reserved?: ReadonlySet<number>,
 ): {
     listed: readonly ShapeRecipeMember[];
     on: readonly boolean[];
@@ -407,7 +411,10 @@ function whoStands(
         // A member off its own spot can only stand on another such member's spot: one whose
         // member stands on it is filled already
         const off = by.flatMap((who, i) => (who === -1 ? [i] : []));
-        const cells = off.length > 0 ? spotCells(spots, off) : null;
+        const open = reserved
+            ? off.filter((i) => !reserved.has(spots[i]!.marcherId))
+            : off;
+        const cells = open.length > 0 ? spotCells(spots, open) : null;
         for (const i of off) {
             const p = at[i];
             if (p === undefined || !cells) continue;
@@ -469,12 +476,17 @@ export type MembershipChange =
 /**
  * What moving marchers to `moved` does to `box`. At a count `box` is only `carried` onto, a member
  * moved onto another member's spot fills it (`boxesAt`, ADR 0006 §9.3), so members swapped by hand
- * stay in the shape: only those left on no spot leave.
+ * stay in the shape: only those left on no spot leave. `reserved` (with `carried`): members whose
+ * spots nobody else may fill, as at a shape's own count, where only members moved together trade.
+ *
+ * The shape moves when every member standing in it moved the same way; a member who is away is
+ * judged by none of that, dragged along or not, and stays listed for its spot.
  */
 export function membershipAfter(
     box: PlacedBox,
     moved: ReadonlyMap<number, XY>,
     carried = false,
+    reserved?: ReadonlySet<number>,
 ): MembershipChange {
     const off = box.recipe.members.filter((m) => {
         const to = moved.get(m.marcherId);
@@ -485,10 +497,10 @@ export function membershipAfter(
     const here = membersHere(box);
     const offIds = new Set(off.map((m) => m.marcherId));
     if (here.length > 0 && here.every((m) => offIds.has(m.marcherId))) {
-        const first = off[0]!;
+        const first = here[0]!;
         const to = moved.get(first.marcherId)!;
         const delta = { x: to.x - first.x, y: to.y - first.y };
-        const together = off.every((m) => {
+        const together = here.every((m) => {
             const p = moved.get(m.marcherId)!;
             return same({ x: p.x - m.x, y: p.y - m.y }, delta);
         });
@@ -501,6 +513,7 @@ export function membershipAfter(
             box.recipe.members,
             (id) => moved.get(id) ?? hereAt.get(id),
             true,
+            reserved,
         );
         const stands = new Set(
             after.listed.flatMap((m, j) => (after.on[j] ? [m.marcherId] : [])),

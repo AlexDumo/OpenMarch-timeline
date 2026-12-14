@@ -98,6 +98,7 @@ describe("recipe writers", () => {
             "db-functions/shapeRecipes.ts:dropOrderMarksInTransaction",
             "db-functions/shapeRecipes.ts:dropUngroupedLeavers",
             "db-functions/shapeRecipes.ts:leaveShapesAtCountInTransaction",
+            "db-functions/shapeRecipes.ts:refitShapeMarkInTransaction",
             "db-functions/shapeRecipes.ts:rippleShapeRecipesInTransaction",
             "db-functions/shapeRecipes.ts:saveShapeRecipeInTransaction",
             "db-functions/shapeRecipes.ts:settleRecipesMetInTransaction",
@@ -148,7 +149,7 @@ describe("lane readers", () => {
         "db-functions/timelineRoutes.ts":
             "readRoutes leaves riders out; refusals drop riders first; a cut at a count splits the frame",
         "db-functions/timelineShapeWalk.ts":
-            "reads only lanes whose route has a walk link (role walk), to find a walk's routes and walkers, never a rider's",
+            "reads only lanes whose route has a walk link (role walk), to find a walk's routes and walkers, never a rider's; the window clear's firstLanedRow leaves riders out, and taking walkers into their own move drops riders first",
         "db-functions/timelineSplitAtBeat.ts":
             "cuts every own lane, a rider's through cutFrame (splitFrame)",
         "db-functions/timelineSplitMoves.ts":

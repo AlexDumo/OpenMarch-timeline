@@ -10,6 +10,7 @@ import {
 } from "@/timeline/timelineStore";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
+import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
 import { exactPathFromSamples, type RecordedSample } from "../recordedPath";
 import { writeTake } from "../recordTakeWrite";
 
@@ -218,4 +219,49 @@ describeDbTests("Saving a Record path take", (it) => {
             );
             expect(await storedPath(db, kept!, start, 17)).toBeUndefined();
         });
+
+    it("a Held marcher ending on its old spot is named as skipped, the others still save", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const [held, other] = await pages(db);
+        // Held over page 3
+        await holdFromPreviousPage({
+            db,
+            pageBox: { start: 17, end: 25 },
+            marcherIds: [held!],
+        });
+        await timelineResolverSettled();
+        const ticks = 8 * TICKS_PER_BEAT;
+        const takeOf = (marcherId: number, to: { x: number; y: number }) => {
+            const [x, y] = resolver().positionAt(marcherId, 17);
+            return {
+                marcherId,
+                to,
+                path: exactPathFromSamples(
+                    walk({ x, y }, to, ticks),
+                    ticks,
+                    0.1125,
+                )!,
+            };
+        };
+        const [hx, hy] = resolver().positionAt(held!, 25);
+        const [ox, oy] = resolver().positionAt(other!, 25);
+        const takes = [
+            takeOf(held!, { x: hx, y: hy }),
+            takeOf(other!, { x: ox + 50, y: oy + 30 }),
+        ];
+        const written = await writeTake({
+            database: db,
+            start: 17,
+            end: 25,
+            paths: takes.map(({ marcherId, path }) => ({ marcherId, path })),
+            moves: takes.map(({ marcherId, to }) => ({ marcherId, ...to })),
+        });
+        await timelineResolverSettled();
+        expect([...written.saved]).toEqual([other]);
+        expect([...written.skipped.keys()]).toEqual([held]);
+        expect(written.skipped.get(held!)).toMatch(/isn't in this move/);
+        expect(await storedPath(db, other!, 17, 25)).toEqual(takes[1]!.path);
+    });
 });
