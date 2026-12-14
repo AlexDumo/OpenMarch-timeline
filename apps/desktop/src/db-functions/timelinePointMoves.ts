@@ -171,34 +171,25 @@ async function lockedOnPageRefusal(
 /**
  * Basic's lock, checked ahead of an edit that clears rows before it writes (a walk round a shape,
  * `clearWalkWindowInTransaction`): refuses (`notSimple`, naming them) any of `marcherIds` that
- * isn't simple on page box `box`. A row `replaced` says the edit replaces anyway (an earlier
- * walk's) is left out, but only while no other row of its marcher's overlaps it inside the box:
- * another move set inside it is Expert's (`lockedMarchersByPage` locks it too), so it still locks.
+ * isn't simple on page box `box`, as the canvas locks them (`lockedMarchersByPage`). An earlier
+ * walk's rows need no exception: one lying inside the page with nothing else over it is simple,
+ * and one running past the page's edges, or with a move set inside it, locks its walker as any
+ * row does.
  */
 export async function refuseLockedOnPageInTransaction(
     tx: DbTransaction,
     box: Box,
     marcherIds: readonly number[],
-    replaced: (row: BasicRow) => boolean = () => false,
 ): Promise<void> {
     const rows = await readBasicRows(tx, { marcherIds });
-    const inBox = new Map<number, BasicRow[]>();
-    for (const row of rows) {
-        if (!(row.start < box.end && row.end > box.start)) continue;
-        inBox.set(row.marcherId, [...(inBox.get(row.marcherId) ?? []), row]);
-    }
-    const inside = (a: BasicRow, b: BasicRow) =>
-        Math.max(a.start, b.start, box.start) < Math.min(a.end, b.end, box.end);
     const locked = [...new Set(marcherIds)]
-        .filter((id) => {
-            const theirs = inBox.get(id) ?? [];
-            const kept = theirs.filter(
-                (row) =>
-                    !replaced(row) ||
-                    theirs.some((other) => other !== row && inside(row, other)),
-            );
-            return !marcherSimpleOnBox(kept, box).simple;
-        })
+        .filter(
+            (id) =>
+                !marcherSimpleOnBox(
+                    rows.filter((row) => row.marcherId === id),
+                    box,
+                ).simple,
+        )
         .sort((x, y) => x - y);
     if (locked.length > 0) throw await lockedOnPageRefusal(tx, locked);
 }

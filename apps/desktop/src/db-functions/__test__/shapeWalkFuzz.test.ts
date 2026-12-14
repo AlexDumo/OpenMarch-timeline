@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import * as fc from "fast-check";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
 import { UNGROUPED_RECIPE } from "@/shapes/placed/ungroupShape";
@@ -929,11 +929,17 @@ interface BeforeWalk {
     readonly notPlaying: ReadonlySet<number>;
     /** The routes of drawn paths: lanes that aren't a walk's, a rider's or a turn's */
     readonly drawn: ReadonlySet<number>;
-    /** The routes a walk link names */
-    readonly walks: ReadonlySet<number>;
-    /** The routes with an exact path */
-    readonly exact: ReadonlySet<number>;
+    /**
+     * The rows with a walk on their own lane, and the rows whose own lane has an exact path no link
+     * names, by marcher and counts (`spanKey`): a route's id can come back on another route once
+     * it's gone, a row's counts can't
+     */
+    readonly walkRows: ReadonlySet<string>;
+    readonly unlinkedExactRows: ReadonlySet<string>;
 }
+
+const spanKey = (row: { marcherId: number; start: number; end: number }) =>
+    `${row.marcherId}:${row.start.toFixed(6)}:${row.end.toFixed(6)}`;
 
 async function beforeWalk(db: DbConnection): Promise<BeforeWalk> {
     const A = schema.timeline_assignments;
@@ -987,25 +993,32 @@ async function beforeWalk(db: DbConnection): Promise<BeforeWalk> {
         ).map((r) => r.routeId),
     );
     const R = schema.timeline_routes;
-    const walks = new Set(
-        (
-            await db
-                .select({ id: R.id })
-                .from(R)
-                .where(isWalkRouteSql(sql`${R.id}`))
-                .all()
-        ).map((r) => r.id),
+    const ownLanes = await db
+        .select({
+            marcherId: A.marcher_id,
+            start: A.start_beat,
+            end: A.end_beat,
+            walk: sql<number>`${isWalkRouteSql(sql`${L.route_id}`)}`,
+            unlinkedExact: sql<number>`${R.exact_path} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM timeline_route_sources s WHERE s.route_id = ${L.route_id})`,
+        })
+        .from(L)
+        .innerJoin(
+            A,
+            and(
+                eq(A.transition_id, L.transition_id),
+                eq(A.slot_index, L.slot_index),
+            ),
+        )
+        .innerJoin(R, eq(R.id, L.route_id))
+        .where(isNull(L.offset_x))
+        .all();
+    const walkRows = new Set(
+        ownLanes.filter((l) => Boolean(l.walk)).map(spanKey),
     );
-    const exact = new Set(
-        (
-            await db
-                .select({ id: R.id })
-                .from(R)
-                .where(sql`${R.exact_path} IS NOT NULL`)
-                .all()
-        ).map((r) => r.id),
+    const unlinkedExactRows = new Set(
+        ownLanes.filter((l) => Boolean(l.unlinkedExact)).map(spanKey),
     );
-    return { rows, lines, notPlaying, drawn, walks, exact };
+    return { rows, lines, notPlaying, drawn, walkRows, unlinkedExactRows };
 }
 
 /** Which of `members` stand exactly on a spot of the shape's loop at `beat` */
@@ -1023,7 +1036,10 @@ async function standingOnSpots(
     const loop = mark ? loopOf(mark) : null;
     if (!loop) return out;
     const r = await resolverOf(db);
+    // A member deleted along the way stands nowhere
+    const here = new Set(r.marcherIds());
     for (const m of members) {
+        if (!here.has(m)) continue;
         const [x, y] = r.positionAt(m, beat);
         for (let k = 0; k < loopSpots(loop); k++) {
             const at = loopSpot(loop, k)!;
@@ -1075,8 +1091,8 @@ async function expectWalkPlays(db: DbConnection, what: string) {
             `${what}: a Basic walk took a drawn path`,
         ).toEqual([]);
     expect(
-        [...walked.before.walks].filter(
-            (id) => after.exact.has(id) && !after.walks.has(id),
+        [...walked.before.walkRows].filter((row) =>
+            after.unlinkedExactRows.has(row),
         ),
         `${what}: a walk lost its link but kept its path (a stale arc)`,
     ).toEqual([]);
@@ -1118,85 +1134,197 @@ async function setUp(db: DbConnection, show: Show) {
     return { ...placed, walking: walked.walking.length };
 }
 
+/** What every sequence starts from: the show set up, before its first step */
+interface Start {
+    readonly shapeKey: number;
+    readonly members: readonly number[];
+    readonly extra: number;
+    readonly tables: Awaited<ReturnType<typeof tables>>;
+    readonly groups: number;
+}
+
+async function startOf(db: DbConnection, show: Show): Promise<Start> {
+    const { shapeKey, members, walking } = await setUp(db, show);
+    const extra = (await resolverOf(db)).marcherIds()[N]!;
+    expect(walking).toBe(N);
+    expect(spots).toHaveLength(N);
+    expect(await walksAreTrue(db)).toEqual([]);
+    return {
+        shapeKey,
+        members,
+        extra,
+        tables: await tables(db),
+        groups: await undoGroups(db),
+    };
+}
+
+/**
+ * Runs `steps` from the show `start` set up, checking after each that every walk is true and that
+ * a walk plays as written; then undoes them all (the show as it was) and redoes them all (as they
+ * left it). Ends back at the show it started from, for the next sequence.
+ */
+async function checkSteps(
+    db: DbConnection,
+    show: Show,
+    start: Start,
+    steps: readonly Step[],
+): Promise<void> {
+    const done: string[] = [];
+    try {
+        for (const s of steps) {
+            done.push(
+                await run(
+                    db,
+                    show,
+                    s,
+                    start.shapeKey,
+                    start.members,
+                    start.extra,
+                    start.groups,
+                ),
+            );
+            expect(await walksAreTrue(db), `after ${done.join(", ")}`).toEqual(
+                [],
+            );
+            await expectWalkPlays(db, `after ${done.join(", ")}`);
+        }
+        const end = await tables(db);
+        let undone = 0;
+        for (
+            ;
+            (await undoGroups(db)) > start.groups &&
+            undone < 3 * steps.length + 2;
+            undone++
+        )
+            await performUndo(db);
+        expect(await tables(db), `undo all of ${done.join(", ")}`).toEqual(
+            start.tables,
+        );
+        for (let i = 0; i < undone; i++) await performRedo(db);
+        expect(await tables(db), `redo all of ${done.join(", ")}`).toEqual(end);
+        expect(
+            await walksAreTrue(db),
+            `redo all of ${done.join(", ")}`,
+        ).toEqual([]);
+    } finally {
+        // back to the show this sequence started from, for the next one
+        for (
+            let i = 0;
+            i < 3 * steps.length + 2 && (await undoGroups(db)) > start.groups;
+            i++
+        )
+            await performUndo(db).catch(() => undefined);
+    }
+}
+
+const showName = (show: Show) =>
+    show === "home" ? "circle on page 1" : "circle at a move's end";
+
+/**
+ * Sequences the fuzz found on random seeds, replayed on every run as written (a seed finds a
+ * different sequence once the steps change). Each is named by the seed that found it.
+ */
+const FOUND: readonly {
+    readonly seed: number;
+    readonly what: string;
+    readonly show: Show;
+    readonly steps: readonly Step[];
+}[] = [
+    {
+        seed: 466745114,
+        what: "a member's plain move from the window's start, over two pages, left over the walk",
+        show: "page",
+        steps: [
+            { kind: "members", more: true, interval: 40 },
+            {
+                kind: "walk",
+                spots: 12,
+                next: false,
+                basic: true,
+                span: "two",
+                at: 5,
+            },
+            { kind: "draw", member: 4, next: true },
+            {
+                kind: "walk",
+                spots: 12,
+                next: false,
+                basic: false,
+                span: "inside",
+                at: 5,
+            },
+            { kind: "reshape", interval: 48, move: false },
+            { kind: "home", member: 2, other: 10, swap: true },
+            { kind: "reshape", interval: 32, move: true },
+            {
+                kind: "walk",
+                spots: 7,
+                next: false,
+                basic: false,
+                span: "move",
+                at: 2,
+            },
+        ],
+    },
+    {
+        seed: -1240227656,
+        what: "a walk over two pages, then over the move, beside a follow-the-leader line",
+        show: "home",
+        steps: [
+            { kind: "reshape", interval: 48, move: true },
+            { kind: "line", member: 1, next: false },
+            {
+                kind: "walk",
+                spots: -5,
+                next: true,
+                basic: true,
+                span: "inside",
+                at: 2,
+            },
+            {
+                kind: "walk",
+                spots: 25,
+                next: false,
+                basic: false,
+                span: "two",
+                at: 3,
+            },
+            {
+                kind: "walk",
+                spots: 25,
+                next: false,
+                basic: false,
+                span: "move",
+                at: 2,
+            },
+        ],
+    },
+];
+
 describeDbTests("Walks are true (property)", (it) => {
     for (const show of ["page", "home"] as const)
         it(
-            `after every edit, undo and redo, each walk's link says the path on its route (${show === "home" ? "circle on page 1" : "circle at a move's end"})`,
+            `after every edit, undo and redo, each walk's link says the path on its route (${showName(show)})`,
             { timeout: Math.max(60_000, RUNS * 30_000) },
             async ({ db, marchersAndPages: _ }) => {
-                const { shapeKey, members, walking } = await setUp(db, show);
-                const extra = (await resolverOf(db)).marcherIds()[N]!;
-                expect(walking).toBe(N);
-                expect(spots).toHaveLength(N);
-                expect(await walksAreTrue(db)).toEqual([]);
-                const start = await tables(db);
-                const startGroups = await undoGroups(db);
+                const start = await startOf(db, show);
                 await fc.assert(
                     fc.asyncProperty(
                         fc.array(step, { minLength: 1, maxLength: 8 }),
                         async (steps) => {
-                            const done: string[] = [];
-                            try {
-                                for (const s of steps) {
-                                    done.push(
-                                        await run(
-                                            db,
-                                            show,
-                                            s,
-                                            shapeKey,
-                                            members,
-                                            extra,
-                                            startGroups,
-                                        ),
-                                    );
-                                    expect(
-                                        await walksAreTrue(db),
-                                        `after ${done.join(", ")}`,
-                                    ).toEqual([]);
-                                    await expectWalkPlays(
-                                        db,
-                                        `after ${done.join(", ")}`,
-                                    );
-                                }
-                                const end = await tables(db);
-                                let undone = 0;
-                                for (
-                                    ;
-                                    (await undoGroups(db)) > startGroups &&
-                                    undone < 3 * steps.length + 2;
-                                    undone++
-                                )
-                                    await performUndo(db);
-                                expect(
-                                    await tables(db),
-                                    `undo all of ${done.join(", ")}`,
-                                ).toEqual(start);
-                                for (let i = 0; i < undone; i++)
-                                    await performRedo(db);
-                                expect(
-                                    await tables(db),
-                                    `redo all of ${done.join(", ")}`,
-                                ).toEqual(end);
-                                expect(
-                                    await walksAreTrue(db),
-                                    `redo all of ${done.join(", ")}`,
-                                ).toEqual([]);
-                            } finally {
-                                // back to the show this run started from, for the next run
-                                for (
-                                    let i = 0;
-                                    i < 3 * steps.length + 2 &&
-                                    (await undoGroups(db)) > startGroups;
-                                    i++
-                                )
-                                    await performUndo(db).catch(
-                                        () => undefined,
-                                    );
-                            }
+                            await checkSteps(db, show, start, steps);
                         },
                     ),
                     { numRuns: RUNS, seed: SEED, endOnFailure: true },
                 );
             },
         );
+    for (const found of FOUND)
+        it(`seed ${found.seed} (${showName(found.show)}): ${found.what}`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const start = await startOf(db, found.show);
+            await checkSteps(db, found.show, start, found.steps);
+        });
 });

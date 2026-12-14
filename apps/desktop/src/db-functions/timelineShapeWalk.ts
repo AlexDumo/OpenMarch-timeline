@@ -272,11 +272,12 @@ export async function walkShapeRound({
     shapeKey: number;
     spots: number;
 }): Promise<ShapeWalkResult> {
-    const { start, end, loop, n, members, offSpot } = await shapeWalkStart({
-        db,
-        target,
-        shapeKey,
-    });
+    const { start, end, loop, n, members, offSpot, inLine } =
+        await shapeWalkStart({
+            db,
+            target,
+            shapeKey,
+        });
     if (!isWalkCount(n, spots))
         refuse(
             text.t("timeline.refusals.walk.spots", {
@@ -285,16 +286,13 @@ export async function walkShapeRound({
         );
     // Each member on its spot where the window starts goes `spots` on; one that doesn't stand on
     // its spot there isn't moved: it walks as it did (D6)
-    if (members.length === 0)
+    if (members.length === 0 && inLine.length === 0)
         refuse(text.t("timeline.refusals.walk.noneOnSpot"));
-    // Nor is one a follow-the-leader line with others takes on past the window's end
-    const inLine = await inLinePastEnd(db, members, start, end);
-    const moves = members
-        .filter(({ marcherId }) => !inLine.has(marcherId))
-        .map(({ marcherId, slot }) => {
-            const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
-            return { marcherId, x: at.x, y: at.y };
-        });
+    // Nor is one a follow-the-leader line with others takes on past the window's end (`inLine`)
+    const moves = members.map(({ marcherId, slot }) => {
+        const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
+        return { marcherId, x: at.x, y: at.y };
+    });
     let written: ShapeWalkWritten = {
         walking: [],
         straight: [
@@ -302,7 +300,7 @@ export async function walkShapeRound({
                 marcherId,
                 reason: "offSpot" as const,
             })),
-            ...[...inLine].map((marcherId) => ({
+            ...inLine.map((marcherId) => ({
                 marcherId,
                 reason: "inLine" as const,
             })),
@@ -359,13 +357,21 @@ export interface ShapeWalkStart {
     }[];
     /** Members that don't stand on their spot there (dragged off it, a window starting mid-move) */
     readonly offSpot: readonly number[];
+    /**
+     * Members on their spot there that a follow-the-leader line with others takes on past the
+     * window's end: no walk can land them on a spot there, so they aren't in `members` either,
+     * and go on with the line
+     */
+    readonly inLine: readonly number[];
 }
 
 /**
  * Where a walk of shape `shapeKey` over the edit window `target` starts: the shape as it stands
  * where the window starts (its mark in force there), its loop, and each member's start spot, as
- * the upkeep works them out, apart from those off their spot (D6). `positionAt` reads where a
- * member stands; without it one resolver is built from the rows. Refused (`E-ARGS`)
+ * the upkeep works them out, apart from those off their spot (D6) and those a follow-the-leader
+ * line with others takes on past the window's end (`inLine`): the walk, the slide and its preview
+ * all leave both out. `positionAt` reads where a member stands; without it one resolver is built
+ * from the rows. Refused (`E-ARGS`)
  * as `walkShapeRound` is: no window or page, the shape not placed there, a mark of it inside the
  * window, or no loop.
  */
@@ -427,7 +433,16 @@ export async function shapeWalkStart({
             at: { x: spot.x, y: spot.y },
         });
     }
-    return { start, end, loop, n, members, offSpot };
+    const inLine = await inLinePastEnd(db, members, start, end);
+    return {
+        start,
+        end,
+        loop,
+        n,
+        members: members.filter((m) => !inLine.has(m.marcherId)),
+        offSpot,
+        inLine: [...inLine],
+    };
 }
 
 /** The walk round shape `shapeKey` ending at `end`: its routes, walkers and spots (`walkAt`) */
@@ -538,17 +553,14 @@ export async function slideShapeRound({
             straight: [],
             moves: await moveMarchersInTarget({ db, target, moves: [] }),
         };
-    const inLine = await inLinePastEnd(db, members, start, end);
     const moves = await moveMarchersInTarget({
         db,
         target,
-        moves: members
-            .filter(({ marcherId }) => !inLine.has(marcherId))
-            .map(({ marcherId, at }) => ({
-                marcherId,
-                x: at.x,
-                y: at.y,
-            })),
+        moves: members.map(({ marcherId, at }) => ({
+            marcherId,
+            x: at.x,
+            y: at.y,
+        })),
         keepUnchanged: true,
         // As a slide does, what they do inside the window goes first (`walkShapeRound`), Basic's
         // lock checked before it
@@ -743,24 +755,24 @@ export async function unlinkShapeWalks({
  * window's move is theirs to write whole, and they start from where they stood:
  *
  * - **Basic's lock first** (`basicBox`, a Basic walk's page): a walker that isn't simple on the
- *   page refuses the walk, as any Basic edit does, before anything goes. An earlier walk's own
- *   row (a walk lane) is the walk's to replace, so it doesn't lock it, unless another row of its
- *   walker's overlaps it inside the page: a move set inside the walk is Expert's, and locks.
+ *   page refuses the walk, as any Basic edit does and as the canvas locks it, before anything
+ *   goes. An earlier walk inside the page is simple, so walking again replaces it; one running
+ *   past the page's edges (an Expert walk over two pages), or with a move set inside it, locks.
  * - Each of their rows lying inside the window but not over all of it goes, with any walk on it
  *   (an earlier walk's parts, a move cut in two, a count set inside the page).
- * - A row starting inside the window and running past its end, and an earlier walk's row
- *   running over either edge, loses its part inside: cut at the window's edges with the holds'
- *   remove (`removeMarchersFromMoveForRangeInTransaction`), after taking the walkers into a move
- *   of their own when others share it, so nobody else's move is cut. A part before keeps its walk
- *   as a linked part (or walks straight, when others shared its move: taking the walkers out
- *   can't carry a path). Every later part of a walk whose part before is gone walks straight from
- *   where the new walk leaves it, keeping its end spot (`dropPartsAfterGoneInTransaction`). A row
- *   with a drawn path of another kind, in a move others share, is left as it is, and its walker
- *   walks straight (`notWholeMove`).
+ * - A row starting at the window's start or inside it and running past its end, and an earlier
+ *   walk's row running over either edge, loses its part inside: cut at the window's edges with
+ *   the holds' remove (`removeMarchersFromMoveForRangeInTransaction`), after taking the walkers
+ *   into a move of their own when others share it, so nobody else's move is cut. A part before
+ *   keeps its walk as a linked part (or walks straight, when others shared its move: taking the
+ *   walkers out can't carry a path). Every later part of a walk whose part before is gone walks
+ *   straight from where the new walk leaves it, keeping its end spot
+ *   (`dropPartsAfterGoneInTransaction`). A row with a drawn path of another kind, in a move others
+ *   share, is left as it is, and its walker walks straight (`notWholeMove`).
  * - **A follow-the-leader line with others in it is never broken**: the walker keeps its place,
  *   follows the line over its counts, and walks straight to its spot around it (the writer finds
  *   the line's row playing over the window, `notWholeMove`). One whose line runs on past the
- *   window's end isn't walked at all (`walkShapeRound` leaves it out, `inLine`).
+ *   window's end isn't walked at all (`shapeWalkStart` leaves it out, `inLine`).
  * - Their holds starting inside the window go, one running past its end keeping its part after;
  *   and a hold from the window's start or before that ends inside it ends at the start (gone when
  *   that leaves it no counts), as Expert's window trims it.
@@ -784,17 +796,7 @@ export async function clearWalkWindowInTransaction(
 ): Promise<void> {
     const ids = [...new Set(marcherIds)];
     if (ids.length === 0 || !(end > start)) return;
-    const walkSlots = new Set(
-        (await walkLanesOf(tx, ids)).map((w) =>
-            slotKey(w.transitionId, w.slot),
-        ),
-    );
-    const isWalkRow = (transitionId: number, slot: number) =>
-        walkSlots.has(slotKey(transitionId, slot));
-    if (basicBox)
-        await refuseLockedOnPageInTransaction(tx, basicBox, ids, (row) =>
-            isWalkRow(row.transitionId, row.slotIndex),
-        );
+    if (basicBox) await refuseLockedOnPageInTransaction(tx, basicBox, ids);
     const rows = await windowRows(tx, ids, start, end);
     const inside = rows
         .filter(
@@ -1001,12 +1003,12 @@ export async function dropPartsAfterGoneInTransaction(
 }
 
 /**
- * `ids`' rows that start inside `[start, end]` and run past its end, and their walk rows over
- * either edge, leave their moves over the part inside, one move at a time (a cut renames the
- * parts). Where others share the move, the walkers are taken into a move of their own first, so
- * only theirs is cut; one that can't be taken apart, has to stay (a follow-the-leader line) or
- * walks a drawn path that isn't a walk's is left as it is, and the writer walks them straight
- * (`notWholeMove`).
+ * `ids`' rows that start at `start` or inside `[start, end]` and run past its end (left whole, one
+ * from the window's start can play over the new walk), and their walk rows over either edge, leave
+ * their moves over the part inside, one move at a time (a cut renames the parts). Where others
+ * share the move, the walkers are taken into a move of their own first, so only theirs is cut;
+ * one that can't be taken apart, has to stay (a follow-the-leader line) or walks a drawn path that
+ * isn't a walk's is left as it is, and the writer walks them straight (`notWholeMove`).
  */
 async function cutOutOfWindow(
     tx: DbTransaction,
@@ -1027,7 +1029,7 @@ async function cutOutOfWindow(
                 !(
                     row.start_beat >= start - 1e-9 && row.end_beat <= end + 1e-9
                 ) &&
-                (row.start_beat > start + 1e-9 ||
+                (row.start_beat > start - 1e-9 ||
                     walkSlots.has(
                         slotKey(row.transition_id, row.slot_index),
                     )) &&

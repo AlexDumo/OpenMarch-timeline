@@ -39,6 +39,7 @@ function slideOf(spots: number, held: number | null): FollowSlide {
             shapeKey: 1,
             stored: 0,
             offSpot: [],
+            inLine: [],
         },
         track: loopTrack(loop)!,
         spots,
