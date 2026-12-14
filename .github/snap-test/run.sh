@@ -84,31 +84,28 @@ else
     import -display :99 -window root "$R/launch-screen.png" 2>/dev/null
 fi
 node "$DRIVE" info | tee "$R/drive-info.txt"
-check "updates say the Snap Store updates it" grep -q '"unsupportedReason":"snap"' "$R/drive-info.txt"
+check "updates say the Snap Store updates it" grep -q '"reason":"snap"' "$R/drive-info.txt"
 info "documents folder: $(grep ' documents ' "$R/drive-info.txt" | cut -d' ' -f3-)"
 info "renderer: $(grep ' renderer ' "$R/drive-info.txt" | cut -d' ' -f3-)"
 info "audio context: $(grep ' audio ' "$R/drive-info.txt" | cut -d' ' -f3-)"
 
-# 2. Create shows in the real home folder
+# 2. Create a show in the real home folder, change it and save
 mkdir -p "$HOME/Shows"
-node "$DRIVE" create "$HOME/Shows/Show A.dots" | tee "$R/drive-create-a.txt"
+node "$DRIVE" create "$HOME/Shows/Show A.dots" | tee "$R/drive-create.txt"
 check "creates a show in ~/Shows" test -s "$HOME/Shows/Show A.dots"
-node "$DRIVE" create "$HOME/Shows/Show B.dots" | tee "$R/drive-create-b.txt"
-check "creates a second show" grep -q 'showPath "[^"]*Show B.dots"' "$R/drive-create-b.txt"
-
-# 3. Open the first show again, change it and save
-node "$DRIVE" open "$HOME/Shows/Show A.dots" | tee "$R/drive-open.txt"
-check "opens a show from ~/Shows" grep -q 'showPath "[^"]*Show A.dots"' "$R/drive-open.txt"
+node "$DRIVE" info | tee "$R/drive-show.txt"
+info "renderer with a show open: $(grep ' renderer ' "$R/drive-show.txt" | cut -d' ' -f3-)"
 node "$DRIVE" edit-save | tee "$R/drive-save.txt"
 sleep 3
-check "saves the change into ~/Shows/Show A.dots" python3 -c "
+check "saves a change into ~/Shows/Show A.dots" python3 -c "
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 rows = db.execute('SELECT note FROM snap_test').fetchall()
 assert rows == [('saved from the Snap',)], rows
 " "$HOME/Shows/Show A.dots"
+cp "$HOME/Shows/Show A.dots" "$HOME/Shows/Show B.dots"
 
-# 4. The Open dialog (no portal on a runner, so it's the GTK one): open Show B with it
+# 3. The Open dialog (no portal on a runner, so it's the GTK one): open Show B with it
 node "$DRIVE" open-dialog | tee "$R/drive-dialog.txt"
 sleep 5
 import -display :99 -window root "$R/open-dialog.png" 2>/dev/null
@@ -126,6 +123,11 @@ if [ -n "$W" ]; then
 else
     echo "- FAIL: the Open dialog (no Open window; see open-dialog.png)" | tee -a "$SUMMARY"
 fi
+
+# 4. Open a show by its path, as Recent files does
+node "$DRIVE" open "$HOME/Shows/Show A.dots" | tee "$R/drive-open.txt"
+check "opens ~/Shows/Show A.dots from Recent files" grep -q 'showPath "[^"]*Show A.dots"' "$R/drive-open.txt"
+import -display :99 -window root "$R/show-open.png" 2>/dev/null
 
 # 5. Places a strict Snap can't reach without extra permissions
 mkdir -p "$HOME/.hidden-shows"

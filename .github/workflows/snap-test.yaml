@@ -9,7 +9,7 @@ on:
 jobs:
   snap:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
 
@@ -36,6 +36,11 @@ jobs:
       - name: Install Snapcraft (as the release does)
         run: sudo snap install snapcraft --classic
 
+      - name: Set up LXD (Snapcraft builds the core24 Snap inside it)
+        uses: canonical/setup-lxd@v1
+        with:
+          channel: 5.21/stable
+
       # The release's command, with --publish never instead of always
       - name: Build the Snap (as the release does, without publishing)
         working-directory: apps/desktop
@@ -43,11 +48,9 @@ jobs:
           set -euo pipefail
           CHANNELS=$(../../scripts/snap-channels.sh v0.2.0)
           echo "A v0.2.0 tag would release the Snap to: $CHANNELS"
-          pnpm exec electron-builder --linux snap --publish never "-c.snap.publish.channels=$CHANNELS" \
+          pnpm exec electron-builder --linux snap --publish never "-c.snapcraft.core24.publish.channels=$CHANNELS" \
             -c.extraMetadata.version=0.2.0
           ls -la release
-        env:
-          SNAPCRAFT_BUILD_ENVIRONMENT: lxd
 
       - name: Install the Snap, open, create and save shows
         run: bash .github/snap-test/run.sh

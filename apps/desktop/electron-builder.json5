@@ -130,10 +130,17 @@
     // The Snap goes to the Snap Store, never the GitHub release. The release workflow builds it
     // in a step of its own and sets the channels from the tag (scripts/snap-channels.sh);
     // `edge` is only the default for a hand-run build.
-    snap: {
-        publish: {
-            provider: "snapStore",
-            channels: ["edge"],
+    // Built on core24 with the GNOME extension, whose graphics drivers match the base. The
+    // default (core20 with Ubuntu 18.04's GNOME platform) can't load its Mesa drivers
+    // (a library they need is missing), so the Snap had no WebGL and couldn't draw the field.
+    snapcraft: {
+        base: "core24",
+        core24: {
+            useLXD: true,
+            publish: {
+                provider: "snapStore",
+                channels: ["edge"],
+            },
         },
     },
     publish: [

@@ -17,6 +17,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const print = (what, value) =>
     console.log(step, what, JSON.stringify(value ?? null));
 
+// A step that hangs is reported and the test moves on
+setTimeout(() => {
+    print("error", "step timed out after 120 s");
+    process.exit(2);
+}, 120_000).unref();
+
 let browser;
 for (let i = 0; i < 90 && !browser; i++) {
     try {
