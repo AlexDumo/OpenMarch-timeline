@@ -193,6 +193,19 @@ describe("the frame a walk rides to the designer's mark where it ends", () => {
         });
     });
 
+    it("an end mark listing two members on one spot is still the same pose", () => {
+        // The walk's own end mark keeps a member who left the shape where the walk starts on its
+        // spot, and a walker lands there too: one more member than spots
+        const end = mark(circle);
+        const crowded: TurnMark = {
+            ...end,
+            members: [...end.members, { marcherId: N + 1, slot: 3 }],
+        };
+        expect(walkFrameBetween(mark(circle), crowded)).toEqual({
+            frame: null,
+        });
+    });
+
     it("another kind, a flip or another layout is another form", () => {
         const box = filesBox(4, 2 * STEP, 2 * STEP, CENTER, 0);
         expect(walkFrameBetween(mark(circle), mark(box, boxTool))).toEqual({
