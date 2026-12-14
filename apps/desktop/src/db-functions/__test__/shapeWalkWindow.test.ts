@@ -33,6 +33,7 @@ import {
     N,
     near,
     placeCircle,
+    reported,
     resolverOf,
     spots,
     tables,
@@ -821,7 +822,7 @@ describeDbTests("Walking again over a window", (it) => {
         expect(await where()).toEqual(played);
     });
 
-    it("walksAreTrue's playing check finds a walk another row plays over", async ({
+    it("an Expert move set inside a walk ends that walker's link (`ownMove`), so no walk is left under another row", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -832,21 +833,20 @@ describeDbTests("Walking again over a window", (it) => {
             shapeKey,
             spots: 3,
         });
-        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
-        // An Expert move inside the walk, on top of it: the walk's row isn't the one playing
+        expect(await walksAreTrue(db)).toEqual([]);
+        // An Expert move inside the walk, on top of it: the walk's row isn't the one playing, so
+        // the member has its own stop there and walks straight
         const m = members[4]!;
-        await moveMarchersInTarget({
-            db,
-            target: range(11, 15),
-            moves: [{ marcherId: m, x: CENTER.x, y: CENTER.y }],
-        });
-        const untrue = await walksAreTrue(db, { playing: true });
-        expect(untrue.map((u) => [u.marcherId, u.problem])).toEqual([
-            [m, "notPlaying"],
+        const did = await reported(() =>
+            moveMarchersInTarget({
+                db,
+                target: range(11, 15),
+                moves: [{ marcherId: m, x: CENTER.x, y: CENTER.y }],
+            }),
+        );
+        expect(did.ended).toEqual([
+            { shapeKey, marcherId: m, reason: "ownMove" },
         ]);
-        // Only on request: the upkeep doesn't end a link another row plays over
-        expect(
-            (await walksAreTrue(db)).filter((u) => u.marcherId === m),
-        ).toEqual([]);
+        expect(await walksAreTrue(db)).toEqual([]);
     });
 });
