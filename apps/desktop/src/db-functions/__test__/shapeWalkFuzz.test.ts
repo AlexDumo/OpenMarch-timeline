@@ -24,6 +24,8 @@ import { resizeTimeline } from "../timelineResize";
 import { drawRoute } from "../timelineRoutes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { walkShapeRound } from "../timelineShapeWalk";
+import { holdOverWindow } from "../timelineHoldOverWindow";
+import { followTrailInTransaction } from "../timelineTrails";
 import {
     CENTER,
     moves,
@@ -53,10 +55,13 @@ import {
  * moving onto it); the walk's move or the next made longer or shorter; counts added or taken out
  * around the walk; a path drawn over a member's walk; cuts in the walk (and in its parts); the
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
- * mark deleted; a page deleted; a member deleted; and the walk done again from the mark or from
+ * mark deleted; a page deleted; a member deleted; a member's Expert move inside the walk's page
+ * (with or without a drawn path), or a follow-the-leader line there with two others; some members
+ * held from the page's start to a count inside it; and the walk done again from the mark or from
  * the next page's carried shape, in Expert or Basic, over the move, over its whole page (a move
- * cut in two, a walk to a count inside it) or to a count inside the page. After each walk, its
- * paths play as written (`expectWalkPlays`).
+ * cut in two, a walk to a count inside it), to a count inside the page, over two pages, or over a
+ * window four counts on from the page's (Expert). After each walk, its paths play as written
+ * (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -90,13 +95,19 @@ type Step =
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
+    | { kind: "inner"; member: number; next: boolean; draw: boolean }
+    | { kind: "line"; member: number; next: boolean }
+    | { kind: "hold"; count: number; at: number; next: boolean }
     | {
           kind: "walk";
           spots: number;
           next: boolean;
           basic: boolean;
-          /** Over the move, over its whole page (a cut move too), or to a count inside the page */
-          span: "move" | "page" | "inside";
+          /**
+           * Over the move, over its whole page (a cut move too), to a count inside the page, over
+           * the page and the next (Expert), or over the page's window four counts on (Expert)
+           */
+          span: "move" | "page" | "inside" | "two" | "offset";
           /** The count inside the page, from its start, for `inside` */
           at: number;
       }
@@ -216,8 +227,36 @@ const step: fc.Arbitrary<Step> = fc.oneof(
                 "move" as const,
                 "page" as const,
                 "inside" as const,
+                "two" as const,
+                "offset" as const,
             ),
             at: fc.constantFrom(2, 3, 5),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("inner" as const),
+            member,
+            next: fc.boolean(),
+            draw: fc.boolean(),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("line" as const),
+            member,
+            next: fc.boolean(),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("hold" as const),
+            count: fc.integer({ min: 1, max: 3 }),
+            at: fc.constantFrom(2, 3, 5),
+            next: fc.boolean(),
         }),
     },
     { weight: 2, arbitrary: fc.constant({ kind: "undo" as const }) },
@@ -539,6 +578,80 @@ async function run(
                     deleteShapeRecipeInTransaction(tx, shapeKey),
                 );
                 return said;
+            case "inner": {
+                // A member's Expert move inside the page, two counts in, maybe with a drawn path
+                const move = s.next ? next : walkMove;
+                const m = members[s.member]!;
+                const inner = {
+                    start: move.start_beat + 2,
+                    end: Math.min(move.start_beat + 6, move.end_beat),
+                };
+                if (!(inner.end > inner.start)) return `${said} (too short)`;
+                await moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...inner },
+                    moves: [{ marcherId: m, x: CENTER.x + 3, y: CENTER.y + 7 }],
+                });
+                if (s.draw) {
+                    const at = await moveOf(db, m, inner);
+                    if (at === null) return `${said} (no move)`;
+                    await drawRoute({
+                        db,
+                        timelineId: at,
+                        marcherId: m,
+                        points: [{ at: [CENTER.x - 6, CENTER.y + 9] }],
+                    });
+                }
+                return said;
+            }
+            case "line": {
+                // A follow-the-leader line inside the page: an outsider leads, the member second
+                const move = s.next ? next : walkMove;
+                const m = members[s.member]!;
+                const outside = (await resolverOf(db))
+                    .marcherIds()
+                    .filter((id) => !members.includes(id));
+                const [leader, third] = outside;
+                if (leader === undefined || third === undefined)
+                    return `${said} (no others)`;
+                const inner = {
+                    start: move.start_beat + 2,
+                    end: Math.min(move.start_beat + 6, move.end_beat),
+                };
+                if (!(inner.end > inner.start)) return `${said} (too short)`;
+                await moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...inner },
+                    moves: [
+                        { marcherId: leader, x: CENTER.x + 40, y: CENTER.y },
+                        { marcherId: m, x: CENTER.x + 36, y: CENTER.y },
+                        { marcherId: third, x: CENTER.x + 32, y: CENTER.y },
+                    ],
+                });
+                const at = await moveOf(db, m, inner);
+                if (at === null) return `${said} (no move)`;
+                await transactionWithHistory(db, "followTrail", (tx) =>
+                    followTrailInTransaction({
+                        tx,
+                        timelineId: at,
+                        marcherIds: [leader, m, third],
+                        points: [],
+                        line: [third, m, leader],
+                    }),
+                );
+                return said;
+            }
+            case "hold": {
+                // Some members held from the page's start to a count inside it
+                const move = s.next ? next : walkMove;
+                const end = Math.min(move.start_beat + s.at, move.end_beat);
+                await holdOverWindow({
+                    db,
+                    window: { start: move.start_beat, end },
+                    marcherIds: members.slice(N - s.count),
+                });
+                return said;
+            }
             case "walk": {
                 const move = s.next ? next : walkMove;
                 // The page the move starts on, whole or to a count inside it
@@ -548,20 +661,40 @@ async function run(
                         p.start <= move.start_beat &&
                         move.start_beat < p.end,
                 );
+                const after = page
+                    ? (await readPageGrid(db)).pages.find(
+                          (p) => p.id !== 0 && sameCount(p.start, page.end),
+                      )
+                    : undefined;
                 const window =
                     s.span === "move" || !page
                         ? {
                               start_beat: move.start_beat,
                               end_beat: move.end_beat,
                           }
-                        : {
-                              start_beat: page.start,
-                              end_beat:
-                                  s.span === "page"
-                                      ? page.end
-                                      : Math.min(page.start + s.at, page.end),
-                          };
-                const target: TimelineEditTarget = !s.basic
+                        : s.span === "two"
+                          ? {
+                                start_beat: page.start,
+                                end_beat: after?.end ?? page.end,
+                            }
+                          : s.span === "offset"
+                            ? {
+                                  start_beat: page.start + 4,
+                                  end_beat: page.end + 4,
+                              }
+                            : {
+                                  start_beat: page.start,
+                                  end_beat:
+                                      s.span === "page"
+                                          ? page.end
+                                          : Math.min(
+                                                page.start + s.at,
+                                                page.end,
+                                            ),
+                              };
+                const expert =
+                    !s.basic || s.span === "two" || s.span === "offset";
+                const target: TimelineEditTarget = expert
                     ? range(window)
                     : page && s.span !== "move"
                       ? {
@@ -602,6 +735,31 @@ async function run(
     }
 }
 
+const sameCount = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+/** The move of `marcherId`'s row over exactly `span`, or null */
+async function moveOf(
+    db: DbConnection,
+    marcherId: number,
+    span: { start: number; end: number },
+): Promise<number | null> {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const row = await db
+        .select({ timelineId: T.timeline_id })
+        .from(A)
+        .innerJoin(T, eq(T.id, A.transition_id))
+        .where(
+            and(
+                eq(A.marcher_id, marcherId),
+                sql`abs(${A.start_beat} - ${span.start}) < 1e-9`,
+                sql`abs(${A.end_beat} - ${span.end}) < 1e-9`,
+            ),
+        )
+        .get();
+    return row?.timelineId ?? null;
+}
+
 /** The walk the last step wrote, if it was one, for its playback check */
 let lastWalk: {
     readonly routes: ReadonlySet<number>;
@@ -634,9 +792,10 @@ async function standingOnSpots(
 }
 
 /**
- * The walk the last step wrote plays as written: each path ends on its walker's end spot, and
- * starts where its walker stood when it stood on one of the shape's spots (one off every spot
- * walks from its listed spot, and playback bends the start onto it: the link's next step, P6)
+ * The walk the last step wrote plays as written: each path ends on its walker's end spot, starts
+ * where its walker stood when it stood on one of the shape's spots (one off every spot walks from
+ * its listed spot, and playback bends the start onto it: the link's next step, P6), and is what
+ * plays over its move (no other row of its walker's plays over it)
  */
 async function expectWalkPlays(db: DbConnection, what: string) {
     const walked = lastWalk;
@@ -646,6 +805,7 @@ async function expectWalkPlays(db: DbConnection, what: string) {
         (u) =>
             walked.routes.has(u.routeId) &&
             (u.problem === "offEnd" ||
+                u.problem === "notPlaying" ||
                 (u.problem === "offStart" &&
                     u.marcherId !== null &&
                     walked.onSpot.has(u.marcherId))),
