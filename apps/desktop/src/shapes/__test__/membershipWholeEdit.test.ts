@@ -19,7 +19,6 @@ import {
 } from "@/db-functions/shapeRecipes";
 import { circleTool } from "../circle/circleTool";
 import { boxMembershipEdit } from "../placed/boxMembership";
-import { standsUntil } from "../placed/dragJudge";
 import { boxesAt } from "../placed/placedBox";
 import { placementOf, writePlacement } from "../tool/shapePlacement";
 import type { ToolEnv } from "../tool/toolKind";
@@ -120,7 +119,7 @@ async function drag(
         moves,
         beat: end,
         positionOf: (id, b = end) => at(id, b),
-        standsUntil: (id) => standsUntil(resolverSpans(resolver(), id), end),
+        spansOf: (id) => resolverSpans(resolver(), id),
     });
     await moveMarchersInTarget({
         db,

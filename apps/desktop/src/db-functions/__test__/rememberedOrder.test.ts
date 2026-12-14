@@ -8,7 +8,6 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
-import { standsUntil } from "@/shapes/placed/dragJudge";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import {
@@ -373,8 +372,7 @@ describeDbTests("Remembered order in the show", (it) => {
                 const [x, y] = resolver().positionAt(id, PAGE2.end);
                 return { x, y };
             },
-            standsUntil: (id) =>
-                standsUntil(resolverSpans(resolver(), id), PAGE2.end),
+            spansOf: (id) => resolverSpans(resolver(), id),
         });
         await moveMarchersInTarget({
             db,

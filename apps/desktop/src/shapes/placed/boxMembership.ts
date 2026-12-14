@@ -22,9 +22,11 @@ import { withDrawnTurn } from "../frame/drawnTurn";
 import {
     MARK_MOVES_WITH,
     judgeDrag,
+    standsUntil,
     type DragJudgement,
     type Landing,
     type MarkRide,
+    type StandingSpan,
 } from "./dragJudge";
 
 /**
@@ -66,8 +68,9 @@ export interface BoxLeave {
 
 /**
  * Saves what an edit at count `at` did to `box` (`change`, not "none"): at its own count (`own`)
- * over its recipe, else as a new mark of its shape. The members who left and the box as saved,
- * unless it moved whole or the save left no one in it.
+ * over its recipe, else as a new mark of its shape; moved whole, without the members Basic didn't
+ * move (`refused`). The members who left and the box as saved, unless it moved whole or the save
+ * left no one in it.
  */
 async function saveChange(
     tx: DbTransaction,
@@ -75,6 +78,7 @@ async function saveChange(
     box: PlacedBox,
     own: boolean,
     change: Exclude<MembershipChange, { type: "none" }>,
+    refused: readonly number[] = [],
 ): Promise<BoxLeave | null> {
     const save = (
         params: StoredParams,
@@ -93,7 +97,11 @@ async function saveChange(
         });
     if (change.type === "move") {
         const out = movedBox(box, change.delta);
-        await save(out.params, out.members);
+        const stays = new Set(refused);
+        await save(
+            out.params,
+            out.members.filter((m) => !stays.has(m.marcherId)),
+        );
         return null;
     }
     const kept = keptAfter(box, change);
@@ -125,27 +133,31 @@ async function saveChange(
  * drag inside holds writes Held marchers to the moves arriving at their holds, and those Held
  * from their starting spots to count 0, each in a call of its own), from the recipes as they were
  * before it. Each dragged marcher lands where its write says (`EditWrite.landings`, else the
- * write's count) and stands there until the end of its standing span at the playhead before the
- * edit (`standsUntil`, from the resolver).
+ * write's count) and stands there until the end of its standing span at that count before the
+ * edit (`standsUntil` over `spansOf`, from the resolver).
  *
  * @param beat the moment the edit writes at: the playhead
+ * @param refused moves Basic didn't write (marchers locked on the page): a shape the rest move
+ *   whole moves without them
  * @param positionOf where a marcher stands before the edit, at `beat` unless another count is
  *   given (the resolver, which doesn't have the edit yet while it is inside its transaction)
- * @param standsUntil the last count a marcher stands still through from `beat` on, before the
- *   edit (`standsUntil` over the resolver's spans); without it, `beat`
+ * @param spansOf a marcher's spans before the edit (the resolver's `spanInfos`); without them,
+ *   every dragged marcher stands still from its landing through the playhead
  * @param ride rule 2(b) (`MARK_MOVES_WITH`), for tests of the other option
  */
 export function boxMembershipEdit({
     moves,
     beat,
+    refused = [],
     positionOf,
-    standsUntil = () => beat,
+    spansOf,
     ride = MARK_MOVES_WITH,
 }: {
     moves: readonly { marcherId: number; x: number; y: number }[];
     beat: number;
+    refused?: readonly { marcherId: number; x: number; y: number }[];
     positionOf: (marcherId: number, at?: number) => XY | undefined;
-    standsUntil?: (marcherId: number) => number;
+    spansOf?: (marcherId: number) => readonly StandingSpan[];
     ride?: MarkRide;
 }): {
     afterWrite: (
@@ -192,12 +204,18 @@ export function boxMembershipEdit({
             for (const [id, l] of landed)
                 landings.set(id, {
                     ...l,
-                    until: listed.has(id) ? standsUntil(id) : beat,
+                    until:
+                        spansOf && listed.has(id)
+                            ? standsUntil(spansOf(id), l.at)
+                            : Math.max(beat, l.at),
                 });
             const judgement = judgeDrag({
                 recipes,
                 beat,
                 landings,
+                refused: new Map(
+                    refused.map((m) => [m.marcherId, { x: m.x, y: m.y }]),
+                ),
                 before: (id, count) => positionOf(id, count),
                 ride,
             });
@@ -247,6 +265,7 @@ async function writeJudgement(
             save.box,
             save.own,
             save.change,
+            save.refused,
         );
         if (left) leaves.push(left);
     }

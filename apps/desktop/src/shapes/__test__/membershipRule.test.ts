@@ -32,7 +32,7 @@ import {
 } from "@/db-functions/shapeRecipes";
 import { circleTool } from "../circle/circleTool";
 import { boxMembershipEdit } from "../placed/boxMembership";
-import { standsUntil, type MarkRide } from "../placed/dragJudge";
+import type { MarkRide, StandingSpan } from "../placed/dragJudge";
 import { boxesAt } from "../placed/placedBox";
 import { placementOf, writePlacement } from "../tool/shapePlacement";
 import type { ToolEnv } from "../tool/toolKind";
@@ -46,6 +46,11 @@ import type { ShapeContext, XY } from "../types";
  * counts (page N's box is `[8N − 7, 8N + 1)`), a circle of 8 with members m0 to m7. Model ids are
  * the show's marchers in order. Every row also checks that no shape has two marks at one count,
  * and that one undo of its last drag gives back the recipes exactly, and one redo the result.
+ *
+ * Rows R1 to R7 are the cases the review of the first build found (not in the model): marchers
+ * trading spots in one edit while only some of them are Held, a shape over marchers standing in
+ * another shape that is dragged whole, a drag onto an away member's spot at the shape's own count,
+ * and a whole drag with a member away.
  *
  * Then what the model leaves out: a move cutting into a standing span (any layer), an isolated
  * move's edit, Basic's locks, and the cost case (G1).
@@ -250,7 +255,12 @@ async function world(db: DbConnection) {
             B: number,
             S: number,
             moves: readonly Move[],
-            opts: { ride?: MarkRide; target?: TimelineEditTarget } = {},
+            opts: {
+                ride?: MarkRide;
+                target?: TimelineEditTarget;
+                /** The marchers' spans as the judge reads them (the resolver's, unless given) */
+                spansOf?: (id: number) => readonly StandingSpan[];
+            } = {},
         ) {
             const before = await recipes();
             const target: TimelineEditTarget =
@@ -258,13 +268,13 @@ async function world(db: DbConnection) {
                 (B === 0
                     ? { kind: "home" }
                     : { kind: "range", start: S, end: B });
-            if (opts.ride) {
+            if (opts.ride || opts.spansOf) {
                 const membership = boxMembershipEdit({
                     moves,
                     beat: B,
                     positionOf: (id, b = B) => atId(id, b),
-                    standsUntil: (id) =>
-                        standsUntil(resolverSpans(resolver(), id), B),
+                    spansOf:
+                        opts.spansOf ?? ((id) => resolverSpans(resolver(), id)),
                     ride: opts.ride,
                 });
                 await moveMarchersInTarget({
@@ -1004,6 +1014,142 @@ const ROWS: Row[] = [
             expect(await w.counts(k)).toEqual([9, 17, 33]);
         },
     },
+    // ---- R. The review's cases (not in the model) ----
+    {
+        id: "R1",
+        title: "two members trade spots in one edit at 25, flag 9, one of them Held on page 3: neither leaves the mark at 17",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.hold([0], 17, 25);
+            await w.drag(25, 9, [
+                w.to(0, spotIn(w, p, 1)),
+                w.to(1, spotIn(w, p, 0)),
+            ]);
+            // A trade pulls nobody out: m0 stands on m1's spot from 17, where m1 still stands
+            expect(await w.counts(k)).toEqual([17]);
+            expect(await w.listedAt(k, 17)).toEqual(ids8);
+            expect(await w.reads(k, [17, 21, 25])).toBe("17:6/8 21:7/8 25:8/8");
+        },
+    },
+    {
+        id: "R2",
+        title: "the circle rotated one spot in one edit at 25, flag 9, even members Held on page 3: nobody leaves, and the circle stands at 25",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.hold([0, 2, 4, 6], 17, 25);
+            await w.drag(
+                25,
+                9,
+                ids8.map((i) => w.to(i, spotIn(w, p, (i + 1) % 8))),
+            );
+            expect(await w.counts(k)).toEqual([17]);
+            expect(await w.listedAt(k, 17)).toEqual(ids8);
+            expect(await w.reads(k, [21, 25])).toBe("21:4/8 25:8/8");
+            expect(await w.everyoneOn(k, 25, ids8)).toBe(true);
+        },
+    },
+    {
+        id: "R3",
+        title: "the circle rotated one spot in one edit at 25, flag 9, everyone Held on page 3: everyone is listed on the spot they stand on from 17",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.hold(ids8, 17, 25);
+            await w.drag(
+                25,
+                9,
+                ids8.map((i) => w.to(i, spotIn(w, p, (i + 1) % 8))),
+            );
+            expect(await w.counts(k)).toEqual([17]);
+            for (const c of [17, 21, 25])
+                expect(await w.everyoneOn(k, c, ids8)).toBe(true);
+        },
+    },
+    {
+        id: "R4",
+        title: "a shape dragged whole moves no mark of another shape: a group at 33 over three of its members standing still keeps its spots",
+        run: async (w) => {
+            const a = await w.place(ids8, 17);
+            await w.hold(ids8, 17, 33);
+            const newcomers = [8, 9];
+            const b = await w.mark(33, 25, [
+                ...[0, 1, 2].map((i) => ({
+                    i,
+                    ...w.pos(i, 33),
+                    arrives: false,
+                })),
+                ...newcomers.map((i, n) => ({
+                    i,
+                    x: 300 + 10 * n,
+                    y: 300,
+                    arrives: true,
+                })),
+            ]);
+            const group = (await w.of(b))[0]!;
+            await w.drag(25, 9, w.by(ids8, 25));
+            // The circle moves with everyone, from 17
+            expect(await w.counts(a.shapeKey)).toEqual([17]);
+            expect(spotsMoved((await w.of(a.shapeKey))[0]!, a, D)).toBe(true);
+            // The group's mark keeps its spots and its listing: the two who never moved stand in
+            // it, and the three dragged with the circle show off their spots
+            expect(await w.counts(b)).toEqual([33]);
+            expect(spotsMoved((await w.of(b))[0]!, group)).toBe(true);
+            const shown = (await w.shownAs(b, 33))!;
+            expect(shown.open.map((o) => o.marcherId).sort()).toEqual(
+                [0, 1, 2].map(w.M).sort(),
+            );
+        },
+    },
+    {
+        id: "R5",
+        title: "at the shape's own count, a member dragged onto an away member's spot leaves, as it always did",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.rows([7], 9, 17, () => ({ x: 500, y: 50 }));
+            await w.drag(17, 9, [w.to(0, spotIn(w, p, 7))]);
+            expect(await w.counts(k)).toEqual([17]);
+            expect(await w.listedAt(k, 17)).toEqual(seven);
+            expect(await w.reads(k, [17, 25])).toBe("17:6/7 25:6/7");
+        },
+    },
+    {
+        id: "R6",
+        title: "where the shape is only carried, a member dragged onto an away member's spot fills it, as it always did",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.rows([7], 17, 25, () => ({ x: 500, y: 50 }));
+            await w.drag(25, 17, [w.to(0, spotIn(w, p, 7))]);
+            expect(await w.counts(k)).toEqual([17]);
+            expect(await w.listedAt(k, 17)).toEqual(ids8);
+            expect(await w.reads(k, [17, 25, 33])).toBe("17:8/8 25:7/8 33:7/8");
+        },
+    },
+    {
+        id: "R7",
+        title: "a shape dragged whole with a member away moves; the away member stays listed",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.hold(ids8, 17, 33);
+            // m0 walks off its spot over 19–23, on its own move inside the hold
+            await w.rows([0], 19, 23, () => ({ x: 50, y: 400 }));
+            await w.drag(25, 9, w.by(ids8, 25));
+            expect(await w.counts(k)).toEqual([17]);
+            expect(await w.listedAt(k, 17)).toEqual(ids8);
+            expect(spotsMoved((await w.of(k))[0]!, p, D)).toBe(true);
+            // The seven stand in it at 17 and 25; m0 shows off its spot (at 17 the price of
+            // rule 2(b), at 25 away on its own move)
+            expect(await w.reads(k, [17, 21, 25])).toBe("17:7/8 21:7/8 25:7/8");
+            for (const c of [17, 25])
+                expect(
+                    (await w.shownAs(k, c))!.open.map((o) => o.marcherId),
+                ).toEqual([w.M(0)]);
+        },
+    },
 ];
 
 describeDbTests(
@@ -1086,7 +1232,7 @@ describeDbTests("The membership rule beyond the model", (it) => {
         await w.checkAfter();
     });
 
-    it("Basic: a member locked on the page isn't dragged, so it is judged as one that stayed", async ({
+    it("Basic: a member locked on the page isn't moved, so it leaves the shape the others move whole", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -1103,12 +1249,52 @@ describeDbTests("The membership rule beyond the model", (it) => {
         await w.drag(25, 17, w.by(ids8, 25), {
             target: { kind: "point", beat: 25, box: { start: 17, end: 25 } },
         });
-        // m0 stayed where it stands: the seven are pulled out on page 3 only (#1460)
+        // m0 wasn't moved, as Basic's toast says: it stays where it stands, off the moved shape
         expect(close(w.pos(0, 25), spotIn(w, placed, 0))).toBe(true);
+        // The others moved the shape, saved at 25 without m0 (page 3 only, #1460)
+        expect(await w.counts(k)).toEqual([17, 25, 33]);
         expect(await w.listedAt(k, 17)).toEqual(ids8);
-        expect(await w.listedAt(k, 25)).toEqual([0]);
-        // The mark at 33: the seven walked there, so they leave it too; m0 wasn't moved
-        expect(await w.listedAt(k, 33)).toEqual([0]);
+        expect(await w.listedAt(k, 25)).toEqual(seven);
+        expect(await w.everyoneOn(k, 25, seven)).toBe(true);
+        const at25 = (await w.of(k))[1]!;
+        const moved = at25.members.every((m) => {
+            const p = placed.members.find((x) => x.marcherId === m.marcherId)!;
+            return m.slot === p.slot && close(m, plus(p, D));
+        });
+        expect(moved).toBe(true);
+        // The mark at 33 rode with the six who walked on there, and m0 left it too
+        expect(await w.listedAt(k, 33)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(await w.everyoneOn(k, 33, [1, 2, 3, 4, 5, 6])).toBe(true);
+        await w.checkAfter();
+    });
+
+    it("a move on a higher layer inside the hold, between where the drag lands and the playhead, ends the reach where it starts", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const w = await world(db);
+        const k = (await w.place(ids8, 17)).shapeKey;
+        await w.hold(ids8, 17, 33);
+        await w.drag(33, 25, [w.to(7, FAR)]);
+        // m0's spans as a move on a higher layer over 19–23 leaves them, the hold going on around
+        // it (the write paths here cut a Held mark instead, so the spans are given)
+        const layered = (id: number): readonly StandingSpan[] => {
+            const spans = resolverSpans(resolver(), id);
+            if (id !== w.M(0)) return spans;
+            return [
+                ...spans.filter((s) => s.end <= 17),
+                { start: 17, end: 19, kind: "hold" },
+                { start: 19, end: 23, kind: "founding" },
+                { start: 23, end: Infinity, kind: "hold" },
+            ];
+        };
+        // m0 dragged off at 25 with the flag before its hold: it lands at 17
+        await w.drag(25, 9, [w.to(0, { x: 400, y: 50 })], {
+            spansOf: layered,
+        });
+        // It stood still on its new spot from 17 to 19 only: it leaves the mark at 17, not 33
+        expect(await w.listedAt(k, 17)).toEqual(seven);
+        expect(await w.listedAt(k, 33)).toEqual([0, 1, 2, 3, 4, 5, 6]);
         await w.checkAfter();
     });
 });

@@ -25,22 +25,27 @@ import { recipeCount, sameCount } from "./recipeCount";
  *
  * 1. **One verdict per shape, at the playhead.** Each shape's mark in force there, as `boxesAt`
  *    reads it before the edit, with every dragged marcher on its new spot (`membershipAfter`).
- *    A mark its shape has since replaced gets no verdict.
- * 2. **Every mark the drag reached is re-fitted at its own count**, in this order: (a) a dragged
- *    marcher that didn't travel with its shape and now stands on none of the mark's spots leaves
- *    it, its spot kept as a hole; (b) if more than half of the marchers standing in it traveled
- *    with their shape (`MARK_MOVES_WITH`), the mark moves with them, frame, holes and turn
- *    kept; (c) otherwise dragged marchers that now stand on each other's spots are listed there.
- *    Nobody else is ever taken off a list or given another spot.
+ *    A mark its shape has since replaced gets no verdict. At the shape's own count only marchers
+ *    moved together trade spots: one dragged onto the spot of a member the drag didn't move is
+ *    pulled out, as it always was there. A marcher Basic didn't move (locked on the page) is
+ *    judged where it was asked to go: when the rest move the shape, it leaves it.
+ * 2. **Every mark the drag reached is re-fitted at its own count**, in this order: (a) a marcher
+ *    the playhead's verdict pulled out of the shape (or a dragged marcher in no shape there) that
+ *    now stands on none of the mark's spots leaves it, its spot kept as a hole; (b) in a mark of a
+ *    shape the verdict moved, if more than half of the marchers standing in it are that shape's
+ *    members and traveled with it (`MARK_MOVES_WITH`), the mark moves with them, frame, holes
+ *    and turn kept, and the members Basic didn't move leave it; (c) otherwise dragged marchers
+ *    that now stand on each other's spots are listed there. Nobody else is ever taken off a list
+ *    or given another spot, and a mark of a shape the drag didn't move never moves.
  * 3. **If the playhead still doesn't show the verdict, it is saved there**, as a new mark of the
  *    shape with each member where it stands and no turn copied: the result is checked, never
  *    predicted.
  *
  * A dragged marcher **lands** at the count its new spot starts at (the playhead, its hold's start
  * when the whole hold moved, or 0 for its starting spot) and stands there **until** it next moves
- * (the end of its standing span at the playhead before the edit). A mark is **reached** when it
- * lists a dragged marcher and its count is inside that span. Everything here is pure; the writer
- * is `boxMembershipEdit`.
+ * (the end of its standing span at that count before the edit, `standsUntil`). A mark is
+ * **reached** when it lists a dragged marcher and its count is inside that span. Everything here
+ * is pure; the writer is `boxMembershipEdit`.
  */
 
 /** How many of the marchers standing in a reached mark must travel with their shape for it to move */
@@ -86,18 +91,26 @@ export interface PlayheadSave {
     /** The shape as read at the playhead before the edit */
     readonly box: PlacedBox;
     readonly change: Exclude<MembershipChange, { type: "none" }>;
+    /** With a move: the members Basic didn't move, who leave the moved shape */
+    readonly refused: readonly number[];
     /** The shape's own mark is at the playhead: the save goes over it */
     readonly own: boolean;
+}
+
+/** Rule 1's verdict on one shape */
+export interface DragVerdict {
+    /** The shape in force at the playhead, as read there before the edit */
+    readonly box: PlacedBox;
+    readonly change: MembershipChange;
+    /** With a move: its members Basic didn't move (locked), who leave it */
+    readonly refused: readonly number[];
 }
 
 export interface DragJudgement {
     readonly refits: readonly MarkRefit[];
     readonly saves: readonly PlayheadSave[];
     /** Rule 1: each shape in force at the playhead as read there, and what the drag does to it */
-    readonly verdicts: readonly {
-        readonly box: PlacedBox;
-        readonly change: MembershipChange;
-    }[];
+    readonly verdicts: readonly DragVerdict[];
     /** The dragged marchers that traveled with their shape, and by how much */
     readonly traveled: ReadonlyMap<number, XY>;
 }
@@ -112,6 +125,7 @@ const ORIGIN: XY = { x: 0, y: 0 };
  *   their members (`readShapeRecipesAround`), as stored before the edit
  * @param beat the playhead: the count the drag is made at
  * @param landings each dragged marcher's landing
+ * @param refused where Basic was asked to move marchers it didn't move (locked on the page)
  * @param before where a marcher stood at a count before the edit
  * @param ride rule 2(b), `MARK_MOVES_WITH` unless a test picks the other option
  */
@@ -119,6 +133,7 @@ export function judgeDrag({
     recipes,
     beat,
     landings,
+    refused = new Map(),
     before,
     ride = MARK_MOVES_WITH,
     kinds = PLACED_KINDS,
@@ -126,11 +141,12 @@ export function judgeDrag({
     recipes: readonly PlacedRecipe[];
     beat: number;
     landings: ReadonlyMap<number, Landing>;
+    refused?: ReadonlyMap<number, XY>;
     before: (marcherId: number, count: number) => XY | undefined;
     ride?: MarkRide;
     kinds?: readonly AnyToolKind[];
 }): DragJudgement {
-    const drag = readingOf({ beat, landings, before, kinds });
+    const drag = readingOf({ beat, landings, refused, before, kinds });
 
     // Rule 1. One verdict per shape, on the shape in force at the playhead as it reads there
     const verdicts = boxesAt({
@@ -140,25 +156,122 @@ export function judgeDrag({
         kinds,
     })
         .filter(drag.inForce)
-        .map((box) => ({
-            box,
-            change: membershipAfter(box, drag.moved, true),
-        }));
-    const traveled = new Map<number, XY>();
-    for (const { box, change } of verdicts)
-        if (change.type === "move")
-            for (const m of box.recipe.members)
-                if (drag.moved.has(m.marcherId))
-                    traveled.set(m.marcherId, change.delta);
+        .map((box) => verdictOn(box, drag));
+    const judged = judgedShapes(verdicts, drag);
 
     // Rule 2. Every mark the drag reached, re-fitted at its own count
     const refits = [...recipes]
         .sort((a, b) => recipeCount(a) - recipeCount(b))
-        .flatMap((recipe) => refitMark(recipe, drag, traveled, ride) ?? []);
+        .flatMap((recipe) => refitMark(recipe, drag, judged, ride) ?? []);
 
     // Rule 3. A shape that still doesn't read as its verdict at the playhead is saved there
     const saves = playheadSaves(recipes, refits, verdicts, drag);
+    const traveled = new Map<number, XY>();
+    for (const shape of judged.moving.values())
+        for (const id of shape.members) traveled.set(id, shape.delta);
     return { refits, saves, verdicts, traveled };
+}
+
+/**
+ * Rule 1 on one shape. At its own count, a spot is filled only by its member or by a member moved
+ * with it: the spots of members the drag didn't move are kept for them. Basic's refused moves
+ * count when the shape moves whole with them (the refused members then leave it); otherwise the
+ * shape is judged on the moves written.
+ */
+function verdictOn(box: PlacedBox, drag: DragReading): DragVerdict {
+    const reserved =
+        box.carried === true
+            ? undefined
+            : new Set(
+                  box.recipe.members
+                      .map((m) => m.marcherId)
+                      .filter((id) => !drag.moved.has(id)),
+              );
+    const asked = box.recipe.members.filter((m) =>
+        drag.refused.has(m.marcherId),
+    );
+    if (asked.length > 0) {
+        const change = membershipAfter(
+            box,
+            new Map([...drag.moved, ...drag.refused]),
+            true,
+        );
+        if (change.type === "move")
+            return {
+                box,
+                change,
+                refused: asked.map((m) => m.marcherId),
+            };
+    }
+    return {
+        box,
+        change: membershipAfter(box, drag.moved, true, reserved),
+        refused: [],
+    };
+}
+
+/** A shape the playhead's verdict moved whole (rule 1), as rule 2(b) reads it */
+interface MovingShape {
+    readonly delta: XY;
+    /** Its members standing in it at the playhead, all of whom the drag moved: they traveled with it */
+    readonly members: ReadonlySet<number>;
+    /** Its members Basic didn't move: they leave every mark of it that moves */
+    readonly refused: ReadonlySet<number>;
+}
+
+/** What rule 2 needs from the verdicts: who each shape's verdict pulled out, and the shapes it moved */
+interface JudgedShapes {
+    /** Whether `id` was pulled out of the shape `recipe` is a mark of (rule 2(a)) */
+    readonly pulled: (recipe: PlacedRecipe, id: number) => boolean;
+    /** The shapes moved whole, by `shapeKey` */
+    readonly moving: ReadonlyMap<number, MovingShape>;
+}
+
+function judgedShapes(
+    verdicts: readonly DragVerdict[],
+    drag: DragReading,
+): JudgedShapes {
+    // Each judged shape's members at the playhead, and who its verdict pulled out
+    const judgedIn = new Map<
+        number,
+        { members: ReadonlySet<number>; left: ReadonlySet<number> }
+    >();
+    const moving = new Map<number, MovingShape>();
+    const inShape = new Set<number>();
+    const anyPulled = new Set<number>();
+    for (const { box, change, refused } of verdicts) {
+        for (const m of box.recipe.members) inShape.add(m.marcherId);
+        const left = change.type === "leave" ? change.left : [];
+        for (const id of left) anyPulled.add(id);
+        judgedIn.set(box.recipe.shapeKey, {
+            members: new Set(box.recipe.members.map((m) => m.marcherId)),
+            left: new Set(left),
+        });
+        const away = new Set(box.open.map((o) => o.marcherId));
+        if (change.type === "move")
+            moving.set(box.recipe.shapeKey, {
+                delta: change.delta,
+                members: new Set(
+                    box.recipe.members
+                        .map((m) => m.marcherId)
+                        .filter((id) => drag.moved.has(id) && !away.has(id)),
+                ),
+                refused: new Set(refused),
+            });
+    }
+    return {
+        // A member of a shape judged at the playhead: if its verdict pulled it out. Any other (its
+        // shape isn't in force there, or a later shape took it): if a verdict pulled it out of a
+        // shape, or it is a dragged marcher in no shape at the playhead
+        pulled: (recipe, id) => {
+            const own = judgedIn.get(recipe.shapeKey);
+            if (own?.members.has(id)) return own.left.has(id);
+            return (
+                anyPulled.has(id) || (drag.moved.has(id) && !inShape.has(id))
+            );
+        },
+        moving,
+    };
 }
 
 /** What judging a drag reads, worked out once (`readingOf`) */
@@ -167,6 +280,8 @@ interface DragReading {
     readonly landings: ReadonlyMap<number, Landing>;
     /** Each dragged marcher's new spot */
     readonly moved: ReadonlyMap<number, XY>;
+    /** Where Basic was asked to move marchers it didn't move */
+    readonly refused: ReadonlyMap<number, XY>;
     readonly before: (id: number, count: number) => XY | undefined;
     /** Whether the drag moved `id` at `count`: it stands on its new spot there */
     readonly reached: (id: number, count: number) => boolean;
@@ -182,9 +297,13 @@ interface DragReading {
 function readingOf({
     beat,
     landings,
+    refused,
     before,
     kinds,
-}: Pick<DragReading, "beat" | "landings" | "before" | "kinds">): DragReading {
+}: Pick<
+    DragReading,
+    "beat" | "landings" | "refused" | "before" | "kinds"
+>): DragReading {
     const reached = (id: number, count: number) => {
         const landing = landings.get(id);
         return (
@@ -193,48 +312,48 @@ function readingOf({
             count <= landing.until + EPS
         );
     };
-    // Where each marcher stood at the playhead before the edit, read once
-    const stood = new Map<number, XY | undefined>();
-    const atPlayhead = (id: number) => {
-        if (!stood.has(id)) stood.set(id, before(id, beat));
-        return stood.get(id);
+    const once = (read: (id: number) => XY | undefined) => {
+        const seen = new Map<number, XY | undefined>();
+        return (id: number) => {
+            if (!seen.has(id)) seen.set(id, read(id));
+            return seen.get(id);
+        };
     };
+    // Where each marcher stood at the playhead, and at its landing, before the edit
+    const atPlayhead = once((id) => before(id, beat));
+    const atLanding = once((id) => before(id, landings.get(id)!.at));
     return {
         beat,
         landings,
         moved: new Map(
             [...landings].map(([id, landing]) => [id, landing.to] as const),
         ),
+        refused,
         before,
         reached,
         atPlayhead,
-        // A marcher the drag reached at a count stood still from its landing through the
-        // playhead: where it stood at the playhead is where it stood there
+        // A marcher the drag reached at a count stood still there from its landing: where it
+        // stood at its landing is where it stood there
         was: (id, count) =>
-            reached(id, count) ? atPlayhead(id) : before(id, count),
+            reached(id, count) ? atLanding(id) : before(id, count),
         inForce: (box) =>
             box.carried === true || sameCount(recipeCount(box.recipe), beat),
         kinds,
     };
 }
 
-/** Rule 2 for one mark: the mark as re-fitted, or null when the drag didn't reach it or changes nothing */
-function refitMark(
+/**
+ * Who stands where in `recipe` at its count after the drag. Only the marchers the drag moved
+ * there are re-fitted: the rest keep their listing, on their own spot or off it. At the playhead,
+ * the shape's own count, only marchers moved together trade spots (rule 1).
+ */
+function standsNow(
     recipe: PlacedRecipe,
-    drag: DragReading,
-    traveled: ReadonlyMap<number, XY>,
-    ride: MarkRide,
-): MarkRefit | null {
-    const { reached, landings, before, kinds } = drag;
-    // Only a shape's marks: an ungroup mark or an order mark lists marchers, but has no spots
-    if (isUngrouped(recipe) || !placedOf(recipe, kinds)) return null;
+    { reached, landings, before, beat }: DragReading,
+) {
     const count = recipeCount(recipe);
-    const hit = recipe.members.filter((m) => reached(m.marcherId, count));
-    if (hit.length === 0) return null;
     const spotOf = new Map(recipe.members.map((m) => [m.marcherId, m]));
-    // Who stands where now. Only the marchers the drag moved here are re-fitted: the rest keep
-    // their listing, on their own spot or off it
-    const stands = whoStands(
+    return whoStands(
         recipe.members,
         (id) => {
             if (reached(id, count)) return landings.get(id)!.to;
@@ -243,20 +362,52 @@ function refitMark(
             return p !== undefined && onSpot(p, spot) ? spot : undefined;
         },
         true,
+        sameCount(count, beat)
+            ? new Set(
+                  recipe.members
+                      .map((m) => m.marcherId)
+                      .filter((id) => !reached(id, count)),
+              )
+            : undefined,
     );
+}
+
+/** Rule 2 for one mark: the mark as re-fitted, or null when the drag didn't reach it or changes nothing */
+function refitMark(
+    recipe: PlacedRecipe,
+    drag: DragReading,
+    judged: JudgedShapes,
+    ride: MarkRide,
+): MarkRefit | null {
+    const { reached, kinds } = drag;
+    // Only a shape's marks: an ungroup mark or an order mark lists marchers, but has no spots
+    if (isUngrouped(recipe) || !placedOf(recipe, kinds)) return null;
+    const count = recipeCount(recipe);
+    const hit = recipe.members.filter((m) => reached(m.marcherId, count));
+    if (hit.length === 0) return null;
+    const spotOf = new Map(recipe.members.map((m) => [m.marcherId, m]));
+    const stands = standsNow(recipe, drag);
     const on = new Set(
         stands.listed.flatMap((m, j) => (stands.on[j] ? [m.marcherId] : [])),
     );
-    // (a) Pulled out: on none of the mark's spots now, and not because its shape moved
+    // (a) Pulled out by the verdict, and on none of the mark's spots now
     const gone = new Set(
         hit
-            .filter((m) => !on.has(m.marcherId) && !traveled.has(m.marcherId))
+            .filter(
+                (m) =>
+                    !on.has(m.marcherId) && judged.pulled(recipe, m.marcherId),
+            )
             .map((m) => m.marcherId),
     );
+    // (b) Moved with its marchers, without the members Basic didn't move
+    const delta = ridesBy(recipe, gone, drag, judged, ride);
+    if (delta) {
+        const refused = judged.moving.get(recipe.shapeKey)!.refused;
+        for (const m of recipe.members)
+            if (refused.has(m.marcherId)) gone.add(m.marcherId);
+    }
     const left = [...gone];
     const kept = left.length > 0 ? withoutMembers(recipe, left) : recipe;
-    // (b) Moved with its marchers
-    const delta = ridesBy(recipe, gone, drag, traveled, ride);
     if (delta) {
         const out = movedBox(
             {
@@ -297,39 +448,36 @@ function refitMark(
 }
 
 /**
- * Rule 2(b): how far `recipe` moves with its marchers, or null when it stays. It moves when more
- * of those standing in it (all of them, with `ride` "all") traveled with their shape, the same
- * way, than stayed; `gone` are the members leaving it.
+ * Rule 2(b): how far `recipe` moves with its marchers, or null when it stays. Only a mark of a
+ * shape the verdict moved whole moves, and only when more of those standing in it (all of them,
+ * with `ride` "all") are that shape's members who traveled with it than stayed; `gone` are the
+ * members leaving it, and the members Basic didn't move count for neither.
  */
 function ridesBy(
     recipe: PlacedRecipe,
     gone: ReadonlySet<number>,
     { reached, was, moved }: DragReading,
-    traveled: ReadonlyMap<number, XY>,
+    { moving }: JudgedShapes,
     ride: MarkRide,
 ): XY | null {
+    const shape = moving.get(recipe.shapeKey);
+    if (!shape || onSpot(shape.delta, ORIGIN)) return null;
     const count = recipeCount(recipe);
     const present = recipe.members.filter((m) => {
-        if (gone.has(m.marcherId)) return false;
+        if (gone.has(m.marcherId) || shape.refused.has(m.marcherId))
+            return false;
         const p = was(m.marcherId, count);
         return p !== undefined && onSpot(p, m);
     });
-    const riders = present.filter((m) => {
-        const delta = traveled.get(m.marcherId);
-        return (
-            delta !== undefined &&
+    const riders = present.filter(
+        (m) =>
+            shape.members.has(m.marcherId) &&
             reached(m.marcherId, count) &&
-            onSpot(minus(moved.get(m.marcherId)!, m), delta)
-        );
-    });
-    const stayers = present.length - riders.length;
-    const delta =
-        riders.length > 0 ? traveled.get(riders[0]!.marcherId)! : null;
-    return delta !== null &&
-        !onSpot(delta, ORIGIN) &&
-        (ride === "all" ? stayers === 0 : riders.length > stayers) &&
-        riders.every((m) => onSpot(traveled.get(m.marcherId)!, delta))
-        ? delta
+            onSpot(minus(moved.get(m.marcherId)!, m), shape.delta),
+    ).length;
+    const stayers = present.length - riders;
+    return riders > 0 && (ride === "all" ? stayers === 0 : riders > stayers)
+        ? shape.delta
         : null;
 }
 
@@ -352,15 +500,16 @@ function playheadSaves(
         kinds,
     }).filter(inForce);
     const saves: PlayheadSave[] = [];
-    for (const { box, change } of verdicts) {
+    for (const { box, change, refused } of verdicts) {
         if (change.type === "none") continue;
         const now = shownAfter.find(
             (b) => b.recipe.shapeKey === box.recipe.shapeKey,
         );
-        if (readsAs(box, change, now, moved)) continue;
+        if (readsAs(box, change, refused, now, moved)) continue;
         saves.push({
             box,
             change,
+            refused,
             own:
                 sameCount(recipeCount(box.recipe), beat) &&
                 out.some((r) => r.id === box.recipe.id),
@@ -372,11 +521,13 @@ function playheadSaves(
 /**
  * Rule 3's check: whether the shape read at the playhead after the edit (`now`) shows the verdict
  * `change` on `box` (the shape there before). Moved: every dragged member that stood in it stands
- * in it. Pulled out: the pulled are gone, and every dragged member still listed stands on a spot.
+ * in it, and the members Basic didn't move (`refused`) are out of it. Pulled out: the pulled are
+ * gone, and every dragged member still listed stands on a spot.
  */
 function readsAs(
     box: PlacedBox,
     change: Exclude<MembershipChange, { type: "none" }>,
+    refused: readonly number[],
     now: PlacedBox | undefined,
     moved: ReadonlyMap<number, XY>,
 ): boolean {
@@ -391,7 +542,8 @@ function readsAs(
             !!now &&
             dragged.every(
                 (m) => listed.has(m.marcherId) && !off.has(m.marcherId),
-            )
+            ) &&
+            refused.every((id) => !listed.has(id))
         );
     return (
         change.left.every((id) => !listed.has(id)) &&
@@ -399,13 +551,22 @@ function readsAs(
     );
 }
 
+/** A marcher's span as `standsUntil` reads it: the resolver's `SpanInfo`, a hold or a move */
+export interface StandingSpan {
+    readonly start: number;
+    readonly end: number;
+    readonly kind: string;
+}
+
 /**
  * The last count a marcher stands still through from `beat` on, from its spans before the edit
  * (the resolver's `spanInfos`): the end of the hold (a span with no move) at `beat`, running on
- * through any hold right after it; `beat` itself when it is moving there.
+ * through any hold right after it; `beat` itself when it is moving there. A judged drag reads it
+ * from each marcher's landing, so a move on a higher layer between the landing and the playhead
+ * ends the reach where it starts.
  */
 export function standsUntil(
-    spans: readonly { start: number; end: number; kind: string }[],
+    spans: readonly StandingSpan[],
     beat: number,
 ): number {
     // The span at `beat`: the last one starting at or before it

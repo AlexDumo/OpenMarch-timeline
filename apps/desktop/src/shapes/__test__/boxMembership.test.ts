@@ -8,7 +8,6 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
-import { standsUntil } from "../placed/dragJudge";
 import { performUndo } from "@/db-functions/history";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import {
@@ -113,8 +112,7 @@ const edit = async (
             const [x, y] = resolver().positionAt(id, target.end);
             return { x, y };
         },
-        standsUntil: (id) =>
-            standsUntil(resolverSpans(resolver(), id), target.end),
+        spansOf: (id) => resolverSpans(resolver(), id),
     });
     await moveMarchersInTarget({
         db,
@@ -191,8 +189,7 @@ describeDbTests("Placed box membership", (it) => {
                 const [px, py] = resolver().positionAt(id, PAGE2.end);
                 return { x: px, y: py };
             },
-            standsUntil: (id) =>
-                standsUntil(resolverSpans(resolver(), id), PAGE2.end),
+            spansOf: (id) => resolverSpans(resolver(), id),
         });
         const result = await moveMarchersInTarget({
             db,

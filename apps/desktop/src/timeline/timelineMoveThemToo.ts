@@ -34,7 +34,6 @@ import { toastTimelineError } from "./timelineErrorMessages";
 import { toastPassThrough } from "./timelinePassThrough";
 import { offerOnlyThisPage, ownMovers } from "./timelineOnlyThisPage";
 import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
-import { standsUntil } from "@/shapes/placed/dragJudge";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { editingPositionAt } from "./timelineIsolationPlan";
 import {
@@ -362,7 +361,12 @@ export async function moveMarchersAndOfferFollowUp({
             }));
     const marcherIds = moves.map((m) => m.marcherId);
     // Placed boxes follow the edit: moved together, or left with holes (07-placed-boxes.md)
-    const membership = writesShapes ? null : membershipFor(target, moves);
+    const refused = requested.filter((m) =>
+        editable.locked.includes(m.marcherId),
+    );
+    const membership = writesShapes
+        ? null
+        : membershipFor(target, moves, refused);
     const result = await moveMarchersInTarget({
         db: database,
         target,
@@ -438,11 +442,13 @@ function beatOfTarget(target: TimelineEditTarget): number | undefined {
 
 /**
  * Placed shape membership for an edit (`boxMembershipEdit`), reading where marchers stand, and how
- * long each stands still from the edit's count, from the resolver
+ * long each stands still from where it lands, from the resolver. `refused`: the moves Basic
+ * didn't write (`withoutLockedMarchers`)
  */
 function membershipFor(
     target: TimelineEditTarget,
     moves: readonly TimelineMarcherMove[],
+    refused: readonly TimelineMarcherMove[],
 ) {
     const beat = beatOfTarget(target);
     if (beat === undefined) return null;
@@ -451,6 +457,8 @@ function membershipFor(
     return boxMembershipEdit({
         moves,
         beat,
+        // Basic's locked marchers aren't moved: a shape the rest move whole goes without them
+        refused,
         positionOf: (id, at = beat) => {
             const r = resolver();
             if (!r) return undefined;
@@ -463,9 +471,9 @@ function membershipFor(
             }
         },
         // The show's own spans, isolated or not: how long the marcher really stands there
-        standsUntil: (id) => {
+        spansOf: (id) => {
             const r = resolver();
-            return r ? standsUntil(resolverSpans(r, id), beat) : beat;
+            return r ? resolverSpans(r, id) : [];
         },
     });
 }

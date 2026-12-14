@@ -25,7 +25,6 @@ import {
 } from "@/db-functions/shapeRecipes";
 import { circleSpots, outlineCircle } from "../circle/circleGeometry";
 import { boxMembershipEdit } from "../placed/boxMembership";
-import { standsUntil } from "../placed/dragJudge";
 
 /**
  * **What the membership rule costs** (`membership-rule.md`, G1): 200 members in a circle with 20
@@ -184,8 +183,7 @@ describeDbTests("What the membership rule costs (G1)", (it) => {
                     const [x, y] = resolver().positionAt(id, b);
                     return { x, y };
                 },
-                standsUntil: (id) =>
-                    standsUntil(resolverSpans(resolver(), id), B),
+                spansOf: (id) => resolverSpans(resolver(), id),
             });
             const [, drag] = await timed(() =>
                 moveMarchersInTarget({

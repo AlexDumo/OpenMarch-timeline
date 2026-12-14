@@ -30,6 +30,10 @@ import type { ShapeContext, XY } from "../types";
  * write does it (ADR 0012 §8.4: a Held marcher with the start flag before its hold has the whole
  * hold moved; otherwise it walks over the window). The judgement is applied as
  * `boxMembershipEdit` writes it. `MEMBERSHIP_FUZZ_RUNS` sets the number of shows (500 by default).
+ *
+ * Besides the two circles, a show may have a group placed over some circle members where they
+ * stand, with others walking in, and a drag may have a marcher Basic doesn't move (locked on the
+ * page: its move is refused, and it leaves a shape the rest move whole).
  */
 
 const RUNS = Number(process.env.MEMBERSHIP_FUZZ_RUNS ?? 500);
@@ -193,7 +197,7 @@ function applied(
     let out = marks
         .map((r) => refitted.get(r.id) ?? r)
         .filter((r) => r.members.length > 0);
-    for (const { box, change, own } of judgement.saves) {
+    for (const { box, change, refused, own } of judgement.saves) {
         const saved =
             change.type === "move"
                 ? movedBox(box, change.delta)
@@ -204,7 +208,9 @@ function applied(
                       change.left,
                   );
         const params = saved.params as StoredParams;
-        const members = [...saved.members].sort((a, b) => a.slot - b.slot);
+        const members = saved.members
+            .filter((m) => !refused.includes(m.marcherId))
+            .sort((a, b) => a.slot - b.slot);
         if (own)
             out = out.map((r) =>
                 r.id === box.recipe.id ? { ...r, params, members } : r,
@@ -234,7 +240,17 @@ function fuzz(runs: number, ride: MarkRide) {
     const D = { x: 30, y: 10 };
     const FAR = { x: 600, y: 600 };
     const broken: string[] = [];
-    const seen = { drags: 0, moved: 0, left: 0, relisted: 0, saved: 0 };
+    const seen = {
+        drags: 0,
+        moved: 0,
+        left: 0,
+        relisted: 0,
+        saved: 0,
+        /** Drags where a shape moved whole without a member Basic didn't move */
+        refused: 0,
+        /** Drags that reached a mark of the group over standing members */
+        grouped: 0,
+    };
     for (let run = 0; run < runs; run++) {
         const show = new Show(
             new Map(
@@ -268,11 +284,67 @@ function fuzz(runs: number, ride: MarkRide) {
                 members: [...p.members].sort((x, y) => x.slot - y.slot),
             });
         };
+        /**
+         * A group of its own at count `c` (a block's mark): `stay` listed where they stand there,
+         * `walk` walking in over `[start, c)` to spots of their own
+         */
+        const group = (
+            stay: readonly number[],
+            walk: readonly number[],
+            c: number,
+            start: number,
+        ) => {
+            const spots = [
+                ...stay.map((id) => ({ id, at: show.pos(id, c) })),
+                ...walk.map((id, n) => ({
+                    id,
+                    at: { x: 400 + 10 * n, y: 200 },
+                })),
+            ];
+            for (const id of walk)
+                show.rows.get(id)!.push({
+                    start,
+                    end: c,
+                    to: spots.find((x) => x.id === id)!.at,
+                });
+            const key = counter.next++;
+            const { ownMembers: _, ...like } = marks[0]!;
+            marks.push({
+                ...like,
+                kind: "block",
+                kindVersion: 1,
+                params: {
+                    center: { x: 100, y: 100 },
+                    rotation: 0,
+                    files: spots.length,
+                    across: 10,
+                    deep: 10,
+                    pattern: "grid",
+                    shortRank: "center",
+                    shortRankAt: "back",
+                    spots: spots.length,
+                },
+                id: key,
+                beat: c,
+                shapeKey: key,
+                members: spots.map(({ id: marcherId, at }, slot) => ({
+                    marcherId,
+                    slot,
+                    ...at,
+                })),
+            });
+            return spots.map((x) => x.id);
+        };
         const a = [0, 1, 2, 3, 4, 5, 6, 7];
         const b = [5, 6, 7, 8, 9, 10];
         const first = pick([0, 9, 17]);
         place(a, first, { x: 100, y: 100 }, Math.max(first - 8, 0));
         if (rnd() < 0.5) place(b, first + 16, { x: 300, y: 300 }, first + 8);
+        // A group over circle members standing still, with two others walking in
+        const groupAt = rnd() < 0.4 ? first + 24 : null;
+        const g = groupAt
+            ? group(some([0, 1, 2, 3, 4], 0.6), [11, 12], groupAt, groupAt - 8)
+            : [];
         const steps = 2 + Math.floor(rnd() * 5);
         for (let step = 0; step <= steps; step++) {
             const last = step === steps;
@@ -297,6 +369,20 @@ function fuzz(runs: number, ride: MarkRide) {
                 }
                 continue;
             }
+            if (!last && rnd() < 0.15) {
+                // A walk off its spot written with no upkeep: a member away from its shape
+                const id = pick([...a, ...b]);
+                const s0 = pick(pages.slice(0, 5));
+                if (
+                    !show.rows
+                        .get(id)!
+                        .some((r) => r.start < s0 + 8 && r.end > s0)
+                )
+                    show.drag(s0 + 8, s0, [
+                        { marcherId: id, x: 250 + 7 * step, y: 50 },
+                    ]);
+                continue;
+            }
             const B = pick(pages.slice(1));
             const S = pick([0, ...pages].filter((p) => p < B));
             const kind = pick([
@@ -305,8 +391,15 @@ function fuzz(runs: number, ride: MarkRide) {
                 "one",
                 "some",
                 "swap",
+                "rotate",
+                "onto",
             ] as const);
-            const group = pick([a, b, [...new Set([...a, ...b])]]);
+            const who0 = pick([
+                a,
+                b,
+                [...new Set([...a, ...b])],
+                ...(g.length > 0 ? [g] : []),
+            ]);
             const to = (id: number, p: XY) => ({
                 marcherId: id,
                 x: p.x,
@@ -317,20 +410,52 @@ function fuzz(runs: number, ride: MarkRide) {
                 !show.rows.get(id)!.some((r) => r.start < B && B < r.end);
             let moves: { marcherId: number; x: number; y: number }[];
             if (kind === "swap") {
-                const [p, q] = [pick(group), pick(group)];
+                const [p, q] = [pick(who0), pick(who0)];
                 if (p === q) continue;
                 moves = [to(p, show.pos(q, B)), to(q, show.pos(p, B))];
+            } else if (kind === "rotate") {
+                // Each onto the next one's spot, in one edit
+                const ids = who0.filter(free);
+                moves = ids.map((id, i) =>
+                    to(id, show.pos(ids[(i + 1) % ids.length]!, B)),
+                );
+            } else if (kind === "onto") {
+                // A member standing in a shape, dragged onto the spot of a member who is away
+                const box = pick(
+                    boxesAt({
+                        recipes: marks,
+                        beat: B,
+                        positionOf: (id) => show.pos(id, B),
+                    })
+                        .filter(inForceAt(B))
+                        .filter((x) => x.open.length > 0),
+                );
+                if (!box) continue;
+                const q = pick(box.open);
+                const away = new Set(box.open.map((o) => o.marcherId));
+                const here = box.recipe.members.filter(
+                    (m) => !away.has(m.marcherId),
+                );
+                if (here.length === 0) continue;
+                moves = [to(pick(here).marcherId, q)];
             } else {
                 const who =
                     kind === "whole"
-                        ? group
+                        ? who0
                         : kind === "one"
-                          ? [pick(group)]
-                          : some(group, 0.5);
+                          ? [pick(who0)]
+                          : some(who0, 0.5);
                 const d = pick([D, { x: -20, y: 15 }, FAR]);
                 moves = who.map((id) => to(id, plus(show.pos(id, B), d)));
             }
             moves = moves.filter((m) => free(m.marcherId));
+            // A marcher Basic doesn't move (locked on the page): its move is refused
+            const refused = new Map<number, XY>();
+            if (moves.length > 1 && rnd() < 0.2) {
+                const locked = pick(moves);
+                refused.set(locked.marcherId, { x: locked.x, y: locked.y });
+                moves = moves.filter((m) => m !== locked);
+            }
             // A bystander, in no shape
             if (rnd() < 0.3) moves.push(to(15, { x: 700 + step, y: 700 }));
             if (moves.length === 0) continue;
@@ -341,6 +466,7 @@ function fuzz(runs: number, ride: MarkRide) {
                 recipes: before,
                 beat: B,
                 landings,
+                refused,
                 before: (id: number, c: number) => was.pos(id, c),
                 ride,
             };
@@ -352,6 +478,12 @@ function fuzz(runs: number, ride: MarkRide) {
                 if (r.relisted.length) seen.relisted++;
             }
             seen.saved += res.saves.length;
+            if (res.verdicts.some((v) => v.refused.length > 0)) seen.refused++;
+            if (
+                g.length > 0 &&
+                res.refits.some((r) => r.recipe.kind === "block")
+            )
+                seen.grouped++;
             const ids0 = counter.next;
             marks = applied(before, res, B, () => counter.next++);
             const say = (what: string) =>
@@ -371,6 +503,35 @@ function fuzz(runs: number, ride: MarkRide) {
             const firstMoved = Math.min(
                 ...[...landings.values()].map((l) => l.at),
             );
+            const verdictOf = new Map(
+                res.verdicts.map((v) => [v.box.recipe.shapeKey, v]),
+            );
+            /** `id` was refused by Basic, and the rest moved `key`'s shape whole without it */
+            const leftByLock = (key: number, id: number) =>
+                !!verdictOf.get(key)?.refused.includes(id);
+            const inSomeShape = new Set(
+                res.verdicts.flatMap((v) =>
+                    v.box.recipe.members.map((m) => m.marcherId),
+                ),
+            );
+            const pulledFromSome = new Set(
+                res.verdicts.flatMap((v) =>
+                    v.change.type === "leave" ? v.change.left : [],
+                ),
+            );
+            /**
+             * Whether the playhead's verdict pulled `id` out of shape `key`: the verdict on that
+             * shape, when it lists `id` there; else any verdict pulling it out of a shape, or `id`
+             * being in no shape at the playhead
+             */
+            const pulledOut = (key: number, id: number) => {
+                const v = verdictOf.get(key);
+                if (v?.box.recipe.members.some((m) => m.marcherId === id))
+                    return (
+                        v.change.type === "leave" && v.change.left.includes(id)
+                    );
+                return pulledFromSome.has(id) || !inSomeShape.has(id);
+            };
             for (const old of before) {
                 const now = marks.find((m) => m.id === old.id);
                 const listed = new Set(
@@ -396,10 +557,17 @@ function fuzz(runs: number, ride: MarkRide) {
                         `mark @${old.beat} changed though the drag moved nobody there`,
                     );
                 for (const id of gone) {
-                    // 3. A marcher the drag didn't move leaving a mark
-                    if (!landings.has(id))
+                    // 3. A marcher the drag didn't move leaving a mark (one Basic didn't move
+                    // leaves the shape the rest moved whole)
+                    if (!landings.has(id) && !leftByLock(old.shapeKey, id))
                         say(
                             `marcher ${id} left @${old.beat} without being dragged`,
+                        );
+                    // 11. A dragged marcher leaving a mark its shape's verdict didn't pull it
+                    // out of (#1762 review: a trade pulls nobody out)
+                    if (landings.has(id) && !pulledOut(old.shapeKey, id))
+                        say(
+                            `marcher ${id} left @${old.beat} though no verdict pulled it out`,
                         );
                     // 4. A marcher that traveled with its shape leaving a mark
                     if (res.traveled.has(id))
@@ -426,6 +594,35 @@ function fuzz(runs: number, ride: MarkRide) {
             );
             for (const old of before) {
                 const now = marks.find((m) => m.id === old.id);
+                // 3. … or losing a spot it stands on: a marcher standing on its spot at the
+                // mark's count, where the drag didn't move it, still stands on the spot listed for
+                // it. The exceptions: rule 2(b)'s price (a mark of a shape moved whole, moving with
+                // more than half of those standing in it), and a marcher Basic didn't move leaving
+                // the shape the rest moved
+                const v = verdictOf.get(old.shapeKey);
+                for (const m of old.members) {
+                    const id = m.marcherId;
+                    const p = was.pos(id, old.beat);
+                    if (!onSpot(p, m) || !onSpot(show.pos(id, old.beat), p))
+                        continue;
+                    const n = now?.members.find((x) => x.marcherId === id);
+                    if (!n) {
+                        if (!leftByLock(old.shapeKey, id))
+                            say(
+                                `marcher ${id} stood on its spot @${old.beat}, unmoved, but its mark lost it`,
+                            );
+                        continue;
+                    }
+                    if (onSpot(p, n)) continue;
+                    const price =
+                        ride === "more than half" &&
+                        v?.change.type === "move" &&
+                        onSpot(minus(n, m), v.change.delta);
+                    if (!price)
+                        say(
+                            `marcher ${id} stood on its spot @${old.beat}, unmoved, but is off its spot now`,
+                        );
+                }
                 if (!now) continue;
                 // 6. A pulled marcher left listed off its spot where the drag moved it
                 for (const m of now.members)
@@ -505,6 +702,15 @@ function fuzz(runs: number, ride: MarkRide) {
                         );
                     });
                 if (movedWhole) {
+                    // Only a mark of a shape the playhead's verdict moved whole, by as much
+                    const v = verdictOf.get(old.shapeKey);
+                    if (
+                        v?.change.type !== "move" ||
+                        !onSpot(v.change.delta, shift)
+                    )
+                        say(
+                            `mark @${old.beat} of a shape the drag didn't move whole moved`,
+                        );
                     const standing = old.members.filter(
                         (m) =>
                             onSpot(was.pos(m.marcherId, old.beat), m) &&
@@ -551,20 +757,73 @@ function fuzz(runs: number, ride: MarkRide) {
                         `the mark added @${B} says what the mark before it already carried there`,
                     );
             }
+            // 12. Rule 1: a shape moves whole exactly when every member standing in it at the
+            // playhead was dragged (or asked to be, for a marcher Basic didn't move) the same way.
+            // At its own count, a member dragged onto the spot of a member the drag didn't move
+            // is pulled out
+            const asked = new Map<number, XY>([
+                ...[...landings].map(([id, l]) => [id, l.to] as const),
+                ...refused,
+            ]);
+            for (const { box, change } of res.verdicts) {
+                const away = new Set(box.open.map((o) => o.marcherId));
+                const here = box.recipe.members.filter(
+                    (m) => !away.has(m.marcherId),
+                );
+                const deltas = here.map((m) => {
+                    const p = asked.get(m.marcherId);
+                    return p && minus(p, m);
+                });
+                const together =
+                    here.length > 0 &&
+                    deltas.every(
+                        (d) =>
+                            !!d &&
+                            !onSpot(d, { x: 0, y: 0 }) &&
+                            onSpot(d, deltas[0]!),
+                    );
+                if (together !== (change.type === "move"))
+                    say(
+                        `shape ${box.recipe.shapeKey}: ${together ? "everyone standing in it moved the same way" : "not everyone standing in it moved the same way"}, but the verdict is ${change.type}`,
+                    );
+                if (box.carried === true || change.type === "move") continue;
+                for (const m of box.recipe.members) {
+                    const l = landings.get(m.marcherId);
+                    if (!l || !sameCount(l.at, B)) continue;
+                    const onto = box.recipe.members.find(
+                        (q) =>
+                            q !== m &&
+                            !landings.has(q.marcherId) &&
+                            onSpot(l.to, q),
+                    );
+                    if (
+                        onto &&
+                        !(
+                            change.type === "leave" &&
+                            change.left.includes(m.marcherId)
+                        )
+                    )
+                        say(
+                            `at its own count, marcher ${m.marcherId} was dragged onto ${onto.marcherId}'s spot but not pulled out`,
+                        );
+                }
+            }
             // 7. The playhead reads as the verdict
             const shown = boxesAt({
                 recipes: marks,
                 beat: B,
                 positionOf: after,
             }).filter(inForceAt(B));
-            for (const { box, change } of res.verdicts) {
+            for (const { box, change, refused: locked } of res.verdicts) {
                 const now = shown.find(
                     (x) => x.recipe.shapeKey === box.recipe.shapeKey,
                 );
                 const awayBefore = new Set(box.open.map((o) => o.marcherId));
                 const hereBefore = box.recipe.members
                     .map((m) => m.marcherId)
-                    .filter((id) => !awayBefore.has(id));
+                    .filter(
+                        (id) => !awayBefore.has(id) && !locked.includes(id),
+                    );
                 const listedNow = new Set(
                     now?.recipe.members.map((m) => m.marcherId),
                 );
@@ -579,8 +838,24 @@ function fuzz(runs: number, ride: MarkRide) {
                         say(
                             `shape ${box.recipe.shapeKey} moved whole but doesn't stand whole at the playhead`,
                         );
+                    if (locked.some((id) => listedNow.has(id)))
+                        say(
+                            `shape ${box.recipe.shapeKey} moved whole but still lists a marcher Basic didn't move`,
+                        );
                 } else if (change.type === "leave") {
-                    if (now && change.left.some((id) => listedNow.has(id)))
+                    // Not checked when the pull empties the shape's own mark there: a recipe left
+                    // with no member is deleted (ADR 0006), and its earlier mark carries on over
+                    // the playhead, as before this rule
+                    const emptied =
+                        box.carried !== true &&
+                        box.recipe.members.every((m) =>
+                            change.left.includes(m.marcherId),
+                        );
+                    if (
+                        now &&
+                        !emptied &&
+                        change.left.some((id) => listedNow.has(id))
+                    )
                         say("a pulled marcher is still listed at the playhead");
                     const stay = hereBefore.filter(
                         (id) => !change.left.includes(id),
@@ -628,8 +903,7 @@ describe("the membership rule's invariants over random shows", () => {
             expect(broken.slice(0, 20)).toEqual([]);
             // The shows reach every part of the rule
             expect(seen.drags).toBeGreaterThan(RUNS);
-            for (const n of [seen.moved, seen.left, seen.relisted, seen.saved])
-                expect(n).toBeGreaterThan(0);
+            for (const n of Object.values(seen)) expect(n).toBeGreaterThan(0);
             if (process.env.MEMBERSHIP_FUZZ_RUNS)
                 process.stdout.write(`${ride}: ${JSON.stringify(seen)}\n`);
         });
