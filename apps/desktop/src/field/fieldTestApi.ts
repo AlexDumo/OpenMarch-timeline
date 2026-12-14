@@ -175,6 +175,13 @@ export interface FieldTestApi {
     activeGesture(): FieldTestGesture | null;
     /** The id of the page the field shows, or null before one is shown. */
     pageId(): number | null;
+    /**
+     * Whether the field has drawn the show's marchers: its first fill from the
+     * timeline resolver once that's ready. Before it, `marchers()` is empty
+     * whatever the show holds; on a busy machine the resolver's first build can
+     * end seconds after the field and its view are up.
+     */
+    marchersDrawn?(): boolean;
     /** How the field draws on this machine. Only the new field has quality modes. */
     quality?(): FieldTestQuality;
     /**
