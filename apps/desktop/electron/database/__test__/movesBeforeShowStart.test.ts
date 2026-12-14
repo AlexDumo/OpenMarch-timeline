@@ -48,6 +48,23 @@ function file(): DatabaseSync {
     return db;
 }
 
+/** `file()` as 0032 and 0033 leave it: recipes stand at a count, and a page's own moves are labelled */
+function fileAtCount(): DatabaseSync {
+    const db = file();
+    db.exec(`
+        DROP TABLE timeline_shape_recipe_marchers;
+        DROP TABLE timeline_shape_recipes;
+        CREATE TABLE timeline_shape_recipes (
+            id INTEGER PRIMARY KEY, beat REAL NOT NULL, shape_key INTEGER NOT NULL, kind TEXT NOT NULL);
+        CREATE TABLE timeline_shape_recipe_marchers (
+            id INTEGER PRIMARY KEY, recipe_id INTEGER NOT NULL REFERENCES timeline_shape_recipes(id) ON DELETE CASCADE,
+            marcher_id INTEGER NOT NULL);
+        CREATE TABLE timeline_page_moves (
+            timeline_id INTEGER PRIMARY KEY REFERENCES timelines(id) ON DELETE CASCADE, page_id INTEGER);
+    `);
+    return db;
+}
+
 /** A move over `[start, end)` taking each marcher to its spot, one transition per marcher. */
 function addMove(
     db: DatabaseSync,
@@ -237,19 +254,7 @@ describe("dropMovesBeforeShowStart (fork #1764)", () => {
     });
 
     it("in a file whose recipes stand at a count (0032), deletes the shape marks such a move left after the starting spots, and its page-move label", () => {
-        db = file();
-        // 0032 and 0033: recipes stand at a count, and a page's own moves are labelled
-        db.exec(`
-            DROP TABLE timeline_shape_recipe_marchers;
-            DROP TABLE timeline_shape_recipes;
-            CREATE TABLE timeline_shape_recipes (
-                id INTEGER PRIMARY KEY, beat REAL NOT NULL, shape_key INTEGER NOT NULL, kind TEXT NOT NULL);
-            CREATE TABLE timeline_shape_recipe_marchers (
-                id INTEGER PRIMARY KEY, recipe_id INTEGER NOT NULL REFERENCES timeline_shape_recipes(id) ON DELETE CASCADE,
-                marcher_id INTEGER NOT NULL);
-            CREATE TABLE timeline_page_moves (
-                timeline_id INTEGER PRIMARY KEY REFERENCES timelines(id) ON DELETE CASCADE, page_id INTEGER);
-        `);
+        db = fileAtCount();
         addMove(db, 2, [0, 1], [[1, 300, 226]]);
         addMove(db, 3, [1, 17], [[1, 10, 10]]);
         // The early move's shape, put at its end by 0032; a shape on the starting spots; an order
@@ -273,6 +278,72 @@ describe("dropMovesBeforeShowStart (fork #1764)", () => {
         expect(
             rows(db, "timeline_page_moves").map((r) => r.timeline_id),
         ).toEqual([3]);
+    });
+
+    it("in a file whose recipes stand at a count, keeps every mark after the starting spots that lists none of the early moves' marchers where their moves end", () => {
+        db = fileAtCount();
+        // Marcher 4 moves over [0, 1) and marcher 3 over [0, 0.5); marcher 2 is Held over [0, 1);
+        // marchers 1 and 2 walk page 1
+        addMove(db, 2, [0, 1], [[4, 300, 226]]);
+        addMove(db, 4, [0, 0.5], [[3, 200, 226]]);
+        addMove(
+            db,
+            3,
+            [1, 17],
+            [
+                [1, 10, 10],
+                [2, 20, 10],
+            ],
+        );
+        db.exec(`
+            INSERT INTO timeline_held_marks (marcher_id, start_beat, end_beat) VALUES (2, 0, 1);
+            INSERT INTO timeline_shape_recipes (id, beat, shape_key, kind) VALUES
+                (1, 0, 1, 'circle'),
+                (2, 1, 2, 'circle'),
+                (3, 1, 3, 'ungrouped'),
+                (4, 0.5, 4, 'line'),
+                (5, 1, 5, 'line'),
+                (6, 0.5, 6, 'line'),
+                (7, 1, 7, 'ungrouped'),
+                (8, 0.5, 8, 'block'),
+                (9, 17, 1, 'circle');
+            INSERT INTO timeline_shape_recipe_marchers (recipe_id, marcher_id) VALUES
+                (1, 1), (1, 2),
+                (2, 1), (2, 2),
+                (3, 2),
+                (4, 1),
+                (5, 4), (5, 1),
+                (6, 3),
+                (7, 4),
+                (8, 4),
+                (9, 1), (9, 2);
+        `);
+
+        dropMovesBeforeShowStart(db);
+
+        // Gone: the marks at an early move's end listing its marcher (5 and 7 at 1 for marcher 4,
+        // 6 at 0.5 for marcher 3). Kept: the marks of marchers no early move moved (2, 3: marcher
+        // 2 is only Held there; 4), and marcher 4's mark at 0.5, where no move of its ends (8)
+        expect(rows(db, "timeline_shape_recipes").map((r) => r.id)).toEqual([
+            1, 2, 3, 4, 8, 9,
+        ]);
+        expect(
+            rows(db, "timeline_shape_recipe_marchers").map((r) => [
+                r.recipe_id,
+                r.marcher_id,
+            ]),
+        ).toEqual([
+            [1, 1],
+            [1, 2],
+            [2, 1],
+            [2, 2],
+            [3, 2],
+            [4, 1],
+            [8, 4],
+            [9, 1],
+            [9, 2],
+        ]);
+        expect(ranges(db, "timelines")).toEqual([[1, 17]]);
     });
 
     it("isn't pending in a file without the timeline tables (a page-model file)", () => {
