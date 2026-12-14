@@ -24,6 +24,8 @@ const tablesToCheck = [
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
+    // Its round trip below changes only this table (#1458)
+    schema.timeline_page_moves,
 ];
 
 /**
@@ -460,8 +462,11 @@ describeDbTests("timeline history", (it) => {
                 const placed = await destinations();
                 expect(placed).toHaveLength(seeded.length + 2);
 
-                // Delete it: its destinations go first, in the same edit (C-1)
-                await transactionWithHistory(db, "remove", async (tx) => {
+                // Re-place it: its destinations are deleted and new ones (ids 7 and 8) written in the
+                // same edit (I-T6). Before stored shapes went (ADR 0012 §8.8, #505) this edit
+                // switched the move to a shape; it still leaves the move in place, so the test ends
+                // with a change for `expectNumberOfChanges` to undo
+                await transactionWithHistory(db, "replace", async (tx) => {
                     await tx
                         .delete(schema.timeline_slot_destinations)
                         .where(
@@ -470,11 +475,17 @@ describeDbTests("timeline history", (it) => {
                                 3,
                             ),
                         );
-                    await tx
-                        .delete(schema.timeline_transitions)
-                        .where(eq(schema.timeline_transitions.id, 3));
+                    await tx.insert(schema.timeline_slot_destinations).values([
+                        { id: 7, transition_id: 3, slot_index: 0, x: 4, y: 0 },
+                        { id: 8, transition_id: 3, slot_index: 1, x: 6, y: 0 },
+                    ]);
                 });
-                expect(await destinations()).toEqual(seeded);
+                const replaced = await destinations();
+                expect(replaced.map((d) => d.id)).toEqual([
+                    ...seeded.map((d) => d.id),
+                    7,
+                    8,
+                ]);
 
                 // Undo the delete: the rows come back with their old ids, which are their row ids.
                 expect((await performUndo(db)).success).toBe(true);
@@ -487,7 +498,7 @@ describeDbTests("timeline history", (it) => {
                 expect((await performRedo(db)).success).toBe(true);
                 expect(await destinations()).toEqual(placed);
                 expect((await performRedo(db)).success).toBe(true);
-                expect(await destinations()).toEqual(seeded);
+                expect(await destinations()).toEqual(replaced);
 
                 await expectNumberOfChanges.test(db, 2, state);
             },

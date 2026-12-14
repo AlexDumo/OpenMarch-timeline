@@ -20,12 +20,21 @@ export const migrationsFolder = path.resolve(
     "../../electron/database/migrations",
 );
 
+/** The undo stack, which `finishTestConversion` keeps across 0033 */
+const KEPT_HISTORY_TABLES = ["history_undo", "history_redo", "history_stats"];
+
 /**
  * Finishes a test file's conversion the way convert on open does: applies the timeline-only
  * migrations (they drop the page-era tables) and sets `user_version` to 8. As the app's runner
  * does, it skips an `ADD COLUMN` the table already has: the page-era test file took the later
  * migrations' columns when it was built (`pageEraBlankPath`). Writes outside the history wrapper,
  * so undo never brings the tables back.
+ *
+ * Unlike convert on open, it keeps the undo stack. Migration 0033 clears undo and redo on every
+ * file it runs on (ADR 0012 §8.2 and §8.8, #1458 and #505), because steps saved by an older
+ * build name columns it drops. Here it runs straight after `convertPagesToTimeline` recorded the
+ * conversion as one undoable edit, which this build's triggers wrote, so that step stays: tests
+ * undo the conversion like any other edit, as they did before 0033.
  */
 export async function finishTestConversion(db: DbConnection): Promise<void> {
     const last = await db
@@ -55,6 +64,12 @@ export async function finishTestConversion(db: DbConnection): Promise<void> {
                 );
             for (const s of triggerStatements(new Set(), false).drop)
                 await tx.run(sql.raw(s));
+            for (const table of KEPT_HISTORY_TABLES)
+                await tx.run(
+                    sql.raw(
+                        `CREATE TEMP TABLE kept_${table} AS SELECT * FROM ${table}`,
+                    ),
+                );
             // As the migration service runs them: an ADD COLUMN the table already has is skipped.
             // 0026's already ran before the conversion (`CONVERTER_SCHEMA_MIGRATION_TAGS`), and the
             // page-era test file took the later migrations' columns when it was built
@@ -69,6 +84,15 @@ export async function finishTestConversion(db: DbConnection): Promise<void> {
                         )
                     ).has(added.column.toLowerCase());
                 if (!has) await tx.run(sql.raw(query));
+            }
+            for (const table of KEPT_HISTORY_TABLES) {
+                await tx.run(sql.raw(`DELETE FROM ${table}`));
+                await tx.run(
+                    sql.raw(
+                        `INSERT INTO ${table} SELECT * FROM temp.kept_${table}`,
+                    ),
+                );
+                await tx.run(sql.raw(`DROP TABLE temp.kept_${table}`));
             }
             const tables = await names(
                 "SELECT name FROM sqlite_schema WHERE type = 'table'",
