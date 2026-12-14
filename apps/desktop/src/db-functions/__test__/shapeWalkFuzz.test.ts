@@ -1670,6 +1670,10 @@ const showName = (show: Show) =>
           ? "circle at a move's end, the designer's mark where the walk lands"
           : "circle at a move's end";
 
+/** A sequence found failing in both shows with the circle at a move's end, replayed in each */
+const inBothShows = (seed: number, what: string, steps: readonly Step[]) =>
+    (["page", "home"] as const).map((show) => ({ seed, what, show, steps }));
+
 /**
  * Sequences the fuzz found on random seeds, replayed on every run as written (a seed finds a
  * different sequence once the steps change). Each is named by the seed that found it.
@@ -1793,6 +1797,97 @@ const FOUND: readonly {
             { kind: "home", member: 5, other: 2, swap: true },
         ],
     },
+    ...inBothShows(
+        1082492382,
+        "a walk to a count inside the page, then the circle turned where the next move ends (found on the bean's steps; the onto step after these left out)",
+        [
+            { kind: "counts", insert: true, at: -1, keep: true },
+            {
+                kind: "walk",
+                spots: -5,
+                next: false,
+                basic: true,
+                span: "inside",
+                at: 2,
+            },
+            { kind: "turn", angle: Math.PI / 6 },
+            { kind: "ungroup", later: false },
+            { kind: "draw", member: 9, next: false },
+            { kind: "reshape", interval: 12, move: false },
+            { kind: "members", more: true, interval: 40 },
+        ],
+    ),
+    ...inBothShows(
+        2114758982,
+        "the next page walked, this one walked to a count inside it, then the circle turned where the next move ends (found on the bean's steps)",
+        [
+            { kind: "drag", member: 8, dx: 0.5, dy: 0 },
+            { kind: "redo" },
+            { kind: "drag", member: 7, dx: 0, dy: 2 },
+            {
+                kind: "walk",
+                spots: 25,
+                next: true,
+                basic: false,
+                span: "page",
+                at: 5,
+            },
+            { kind: "drag", member: 1, dx: 4, dy: -6 },
+            {
+                kind: "walk",
+                spots: 25,
+                next: false,
+                basic: false,
+                span: "inside",
+                at: 5,
+            },
+            { kind: "turn", angle: Math.PI / 6 },
+        ],
+    ),
+    ...inBothShows(
+        825439303,
+        "the walk cut, then an Expert move inside its first part: the member leaves both parts (`ownMove`), never a second part off where it stands (`offStart` before)",
+        [
+            { kind: "cut", at: 3, next: false },
+            { kind: "inner", member: 0, next: false, draw: false },
+            { kind: "drag", member: 11, dx: 0.5, dy: 2 },
+        ],
+    ),
+    ...inBothShows(
+        -2014436906,
+        "an Expert move inside the next page's walk, drags where it ends, a cut, holds and a line, then the next page walked in Basic (`offStart` before `ownMove`)",
+        [
+            { kind: "inner", member: 6, next: true, draw: false },
+            {
+                kind: "canvasDrag",
+                member: 3,
+                where: "end",
+                dx: 0,
+                dy: -2,
+                basic: false,
+            },
+            { kind: "redo" },
+            { kind: "cut", at: 3, next: false },
+            { kind: "hold", count: 2, at: 5, next: true },
+            { kind: "line", member: 8, next: false },
+            {
+                kind: "canvasDrag",
+                member: 3,
+                where: "end",
+                dx: 0,
+                dy: 0,
+                basic: false,
+            },
+            {
+                kind: "walk",
+                spots: -5,
+                next: true,
+                basic: true,
+                span: "page",
+                at: 3,
+            },
+        ],
+    ),
 ];
 
 describeDbTests("Walks are true (property)", (it) => {
