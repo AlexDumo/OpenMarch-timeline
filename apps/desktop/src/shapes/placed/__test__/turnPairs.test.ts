@@ -318,6 +318,21 @@ describe("who rides", () => {
             }),
         ).toBeNull();
     });
+
+    it("a stop between two moves with lanes of their own stays, even one the edit wrote: no ride starts or ends there (fuzz seed -1567185676)", () => {
+        // A drawn path cut in two at count 10, then the move that rides
+        const spans = [span(8, 10), span(10, 12), span(12, 16)];
+        const walk = onWalk(spans);
+        const cut = (beat: number): [number, number] =>
+            beat === 10 ? [walk(10)[0] + 2, walk(10)[1]] : walk(beat);
+        const parts = run(spans, {
+            blocked: (id) => id !== 12,
+            at: cut,
+            wrote: (id) => id === 8,
+        })!;
+        expect(parts.map((p) => [p.start, p.end])).toEqual([[12, 16]]);
+        expect(parts[0]!.frame.turn).toBeCloseTo(QUARTER / 2, 12);
+    });
 });
 
 describe("a frame's parts", () => {

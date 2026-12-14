@@ -1764,6 +1764,18 @@ const FOUND: readonly {
         ],
     },
     {
+        seed: -1567185676,
+        what: "a member unlinked, a marcher deleted, the circle turned where the next move ends, then the walk's move cut in two: the turn after the walk is laid as the pass lays it",
+        show: "home",
+        steps: [
+            { kind: "unlink", link: 5 },
+            { kind: "hold", count: 2, at: 5, next: false },
+            { kind: "deleteMarcher", member: 10 },
+            { kind: "turn", angle: -Math.PI / 4 },
+            { kind: "cut", at: 2, next: false },
+        ],
+    },
+    {
         seed: 466745114,
         what: "a member's plain move from the window's start, over two pages, left over the walk",
         show: "page",
