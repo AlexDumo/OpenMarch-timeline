@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DbConnection, describeDbTests } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
@@ -371,6 +372,7 @@ describeDbTests("Remembered order in the show", (it) => {
                 const [x, y] = resolver().positionAt(id, PAGE2.end);
                 return { x, y };
             },
+            spansOf: (id) => resolverSpans(resolver(), id),
         });
         await moveMarchersInTarget({
             db,
