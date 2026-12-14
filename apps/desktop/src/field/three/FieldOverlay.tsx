@@ -1689,7 +1689,22 @@ const ShapeBody = memo(function ShapeBody({
                     unit={DOT_RADIUS * scale}
                 />
             ))}
-            {drawing.walks.map(({ from: a, to: b }, i) => {
+            {drawing.walks.map(({ from: a, to: b, via }, i) => {
+                // A rider's walk round its shape's turn (#355)
+                if (via && via.length > 0)
+                    return (
+                        <polyline
+                            key={i}
+                            points={[a, ...via, b]
+                                .map((p) => `${p.x},${p.y}`)
+                                .join(" ")}
+                            fill="none"
+                            stroke={walk}
+                            strokeWidth={WALK_WIDTH}
+                            strokeLinejoin="round"
+                            data-testid="fieldShapeTurnWalk"
+                        />
+                    );
                 return (
                     <line
                         key={i}
