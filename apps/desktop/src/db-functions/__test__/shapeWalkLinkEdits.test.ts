@@ -611,6 +611,73 @@ describeDbTests(
                 await expectPlaysAsStored(db);
             });
 
+        it("the designer turns the circle a quarter where the walk ends, its members moved onto its spots: no walk's last leg can end there, so each walks straight to its spot (`endOffWalk`), never a path playback bends (fuzz seed -106190714)", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const turned = {
+                ...circle,
+                rotation: circle.rotation - Math.PI / 2,
+            };
+            const at = circleSpots(turned, N);
+            const on = members.map((marcherId, i) => {
+                const slot = (i + 3) % N;
+                return { marcherId, slot, x: at[slot]!.x, y: at[slot]!.y };
+            });
+            // As the app writes an edit of the shape there: the members moved onto the turned
+            // circle's spots, and the mark saved with them
+            const did = await reported(() =>
+                moveMarchersInTarget({
+                    db,
+                    target: range(b),
+                    moves: on.map(({ marcherId, x, y }) => ({
+                        marcherId,
+                        x,
+                        y,
+                    })),
+                    keepUnchanged: true,
+                    afterWrite: async (tx, written) => {
+                        await saveShapeRecipeInTransaction({
+                            tx,
+                            beat: written,
+                            shapeKey,
+                            recipe: {
+                                kind: "circle",
+                                kindVersion: 2,
+                                params: {
+                                    ...turned,
+                                    spots: N,
+                                    drawnTurn: -Math.PI / 2,
+                                },
+                                orderMode: "keep",
+                                reverse: false,
+                            },
+                            members: on,
+                        });
+                    },
+                }),
+            );
+            expect(did.ended).toEqual(
+                members.map((marcherId) => ({
+                    shapeKey,
+                    marcherId,
+                    reason: "endOffWalk",
+                })),
+            );
+            expect(await links(db)).toHaveLength(0);
+            const r = await resolverOf(db);
+            for (const { marcherId, x, y } of on) {
+                await expectStraight(db, marcherId);
+                expect(
+                    near(r.positionAt(marcherId, b.end_beat), { x, y }),
+                ).toBe(true);
+            }
+            expect(await walksAreTrue(db)).toEqual([]);
+        });
+
         it("a mark the designer placed where the walk ends: a member added where the walk starts doesn't join, the report says why (`endMarkSet`), and the walkers keep their end spots", async ({
             db,
             marchersAndPages: _,

@@ -47,8 +47,9 @@
  * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it (before
  *   the walk, or at a count inside its move: `taken`), it's dragged off its spot where the walk
  *   starts or off its end spot, it stands on a spot another member walks from (`sharedSpot`: on a
- *   count the shape is only carried to, one walker to a spot), or a move of its own is set inside
- *   the walk (`ownMove`: a member with its own stop walks straight): its link and its path go, so
+ *   count the shape is only carried to, one walker to a spot), a move of its own is set inside
+ *   the walk (`ownMove`: a member with its own stop walks straight), or the walk can't reach an
+ *   end spot the designer set (`endOffWalk`): its link and its path go, so
  *   it walks straight; the others stay linked. A Basic edit of its row does the same while the
  *   edit runs (`dropWalkLanesInTransaction`), so that end isn't in the report.
  * - Otherwise the link row goes and the route stays as it is, so playback doesn't change: the
@@ -58,9 +59,10 @@
  * An edit never changes anything at or before its own start (#1460): a member held after the walk
  * keeps the end spot, which a later page's edit can't reach back to. Where the designer placed or
  * turned a mark of the shape at the walk's end, the end spots of the members it lists are that
- * mark's: the link leaves them where they are and the walk's last leg ends on them, as playback
- * bends it (the turning walk, P8, takes it from there); a member dragged off its spot in that mark
- * leaves, and a member added where the walk starts doesn't join (`endMarkSet`). The walk's own mark
+ * mark's: the link leaves them where they are and the walk's last leg ends on them (the turning
+ * walk, P8, takes it from there); a member dragged off its spot in that mark leaves, as does one
+ * whose last leg can't be put on it (`endOffWalk`: the shape turned or moved there far from where
+ * the walk lands), and a member added where the walk starts doesn't join (`endMarkSet`). The walk's own mark
  * there (written as members left or joined) follows the walk instead, listing only who stands on
  * its spots, one to a spot (`followEndMarksInTransaction`), and walking again there writes over it
  * (`changesInsideWalk`). A mark the designer placed there that is the start's loop with no turn
@@ -323,14 +325,22 @@ export type WalkEndReason =
      * inside the walk's move (an Expert move set there), so it has its own stop there
      */
     | "ownMove"
+    /**
+     * The designer's mark where the walk ends owns the member's end spot there, and the walk from
+     * where the member starts can't end on it (the shape turned or moved there far from where the
+     * walk lands, or the member starts on another spot than that mark has it end from): it walks
+     * straight to it
+     */
+    | "endOffWalk"
     /** Unlinked by hand (Unlink from shape): its path stays as it plays */
     | "unlinked";
 
 /**
  * Why a member **leaves** its walk (D6): taken out of the shape, taken by another shape, dragged
- * off at either end, standing on a spot that's another member's, or a move of its own set inside
- * the walk (a member with its own stop walks straight). Its link and its path go, so it walks
- * straight; any other end keeps the route as it plays (D4).
+ * off at either end, standing on a spot that's another member's, a move of its own set inside the
+ * walk (a member with its own stop walks straight), or an end spot the designer set that the walk
+ * can't reach. Its link and its path go, so it walks straight; any other end keeps the route as it
+ * plays (D4).
  */
 export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "notMember",
@@ -338,6 +348,7 @@ export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "offSpot",
     "sharedSpot",
     "ownMove",
+    "endOffWalk",
 ]);
 
 /**
@@ -1138,13 +1149,19 @@ export async function deriveSites(
         // The path starts where the member stands (on its spot, within `ON_SPOT`), and ends on
         // its end spot where that's on the walk's end too; or, where the designer's mark owns its
         // end spot, its last leg ends on it. Either way it plays as stored, never bent (EP-F)
+        const landing =
+            stored && (frozen || samePlace(stored, exactEnd(d.path)))
+                ? stored
+                : null;
         const path = onTheirSpots(
             d.path,
             positionAt(site.marcherId!, site.lane.start),
-            stored && (frozen || samePlace(stored, exactEnd(d.path)))
-                ? stored
-                : null,
+            landing,
         );
+        // An end spot of the designer's the last leg can't be put on (`onTheirSpots` keeps the
+        // path as it was): the member walks straight to it, rather than a path playback bends
+        if (frozen && landing && offItsSpot(exactEnd(path), landing))
+            return { ended: "endOffWalk" };
         return { ...d, path, endSpot: frozen ? null : stored };
     });
     // A part whose part before ends ends with it, in order along each cut walk
@@ -1276,6 +1293,14 @@ const linkKept = (
 /** How far a walk's path may be off its walker's spots and still play as stored */
 const ON_ITS_SPOTS = 1e-6;
 
+/** Whether `a` is further from `spot` than a path may be and still play as stored */
+function offItsSpot(
+    a: readonly number[],
+    spot: readonly [number, number],
+): boolean {
+    return Math.hypot(a[0]! - spot[0], a[1]! - spot[1]) > ON_ITS_SPOTS;
+}
+
 /** Where in a walk's move the playback check compares the path with what plays */
 const PLAYBACK_SAMPLES = [0.25, 0.5, 0.75] as const;
 
@@ -1363,7 +1388,7 @@ async function offTheirSpots(
         .all();
     const endOf = new Map(ends.map((e) => [`${e.transitionId}:${e.slot}`, e]));
     const off = (a: readonly number[], x: number, y: number) =>
-        Math.hypot(a[0]! - x, a[1]! - y) > ON_ITS_SPOTS;
+        offItsSpot(a, [x, y]);
     const out: UntrueWalk[] = [];
     for (const { site, path } of played) {
         const lane = site.lane!;

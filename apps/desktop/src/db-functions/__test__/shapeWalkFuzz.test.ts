@@ -2,7 +2,15 @@ import { expect } from "vitest";
 import * as fc from "fast-check";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
-import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
+import {
+    circleSpots,
+    outlineCircle,
+    type CircleParams,
+} from "@/shapes/circle/circleGeometry";
+import { boxTool } from "@/shapes/box/boxTool";
+import { filesBox } from "@/shapes/box/boxGeometry";
+import { withMode } from "@/shapes/distribute/modes";
+import type { ToolEnv } from "@/shapes/tool/toolKind";
 import { UNGROUPED_RECIPE } from "@/shapes/placed/ungroupShape";
 import { deleteCounts, insertCounts } from "@/tempo/tempoWrites";
 import { readShowTiming } from "@/timeline/showTiming";
@@ -87,7 +95,8 @@ import {
  * the move, over its whole page (a move cut in two, a walk to a count inside it), to a count
  * inside the page, over two pages, over a window four counts on from the page's (Expert), or over
  * exactly the first part of the walk's move cut in two or three (Expert). After each walk, its
- * paths play as written (`expectWalkPlays`).
+ * paths play as written (`expectWalkPlays`). The designer's mark where a walk ends (`endMark`, the
+ * bean's step) runs only in the sequences found (`FOUND`), so the seeds find what they did.
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -132,6 +141,17 @@ type Step =
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "walkPart"; at: number; again: boolean; spots: number }
     | { kind: "deleteMark" }
+    | {
+          kind: "endMark";
+          /**
+           * The designer's mark where the walk (or the next move) ends: the circle the walk starts
+           * on turned, moved or made bigger there, a box there, or the mark there deleted
+           */
+          form: "turn" | "move" | "grow" | "box" | "delete";
+          quarters: number;
+          next: boolean;
+          basic: boolean;
+      }
     | { kind: "turn"; angle: number }
     | { kind: "inner"; member: number; next: boolean; draw: boolean }
     | { kind: "line"; member: number; next: boolean }
@@ -420,6 +440,136 @@ const pointAtEnd = (move: {
     beat: move.end_beat,
     box: { start: move.start_beat, end: move.end_beat },
 });
+
+/** How the shape tools lay a box out, for a box where a walk ends */
+const env: ToolEnv = {
+    stepPx: 10,
+    snap: false,
+    pull: false,
+    constrain: false,
+    gridSnap: (p) => p,
+    hitRadius: 3,
+};
+
+/**
+ * The designer's own mark of the shape where move `move` ends (P8, the bean), as the app writes an
+ * edit of the shape there: the circle the move starts on turned, moved or made bigger, or a box,
+ * each member that stands on one of its spots there moved onto the same slot of the new form, and
+ * the mark saved over any mark of the shape there; or that mark deleted
+ */
+async function markMoveEnd(
+    db: DbConnection,
+    s: Extract<Step, { kind: "endMark" }>,
+    move: { start_beat: number; end_beat: number },
+    shapeKey: number,
+    members: readonly number[],
+): Promise<string | null> {
+    const beat = move.end_beat;
+    const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
+    const there = marks.find((m) => Math.abs(m.beat - beat) < 1e-9);
+    if (s.form === "delete") {
+        if (!there) return "no mark there";
+        await transactionWithHistory(db, "deleteShape", (tx) =>
+            deleteShapeRecipeInTransaction(tx, there.id),
+        );
+        return null;
+    }
+    const from = markInForce(marks, move.start_beat);
+    const loop = from && from.kind === "circle" ? loopOf(from) : null;
+    if (!loop) return "no circle where the move starts";
+    const n = loopSpots(loop);
+    const r = await resolverOf(db);
+    const on = members.flatMap((marcherId) => {
+        const [x, y] = r.positionAt(marcherId, beat);
+        for (let slot = 0; slot < n; slot++) {
+            const at = loopSpot(loop, slot)!;
+            if (Math.hypot(at.x - x, at.y - y) <= 0.01)
+                return [{ marcherId, slot }];
+        }
+        return [];
+    });
+    if (on.length === 0) return "no one on the circle there";
+    const { spots: _n, ...circle } = from!.params as CircleParams & {
+        spots: number;
+    };
+    void _n;
+    let recipe: Parameters<typeof saveShapeRecipeInTransaction>[0]["recipe"];
+    let at: readonly { x: number; y: number }[];
+    if (s.form === "box") {
+        const box = withMode(
+            boxTool,
+            filesBox(4, 30, 30, CENTER, 0),
+            n,
+            "outline",
+            env,
+        );
+        recipe = {
+            kind: boxTool.shape.id,
+            kindVersion: boxTool.shape.version,
+            params: { ...(box as object), spots: n },
+            orderMode: "keep",
+            reverse: false,
+        };
+        at = boxTool.shape.generate(box, n, {
+            stepPx: 10,
+            snapPoint: (p) => p,
+        });
+    } else {
+        const turn = s.form === "turn" ? (s.quarters * Math.PI) / 2 : 0;
+        const params = withDrawnTurn(
+            {
+                ...circle,
+                rotation: circle.rotation + turn,
+                ...(s.form === "move"
+                    ? {
+                          center: {
+                              x: circle.center.x + 20,
+                              y: circle.center.y - 10,
+                          },
+                      }
+                    : {}),
+                ...(s.form === "grow"
+                    ? { interval: circle.interval * 1.5 }
+                    : {}),
+            },
+            turn === 0 ? undefined : turn,
+        );
+        recipe = {
+            kind: "circle",
+            kindVersion: 2,
+            params: { ...params, spots: n },
+            orderMode: "keep",
+            reverse: false,
+        };
+        at = circleSpots(params, n);
+    }
+    await moveMarchersInTarget({
+        db,
+        target: s.basic ? pointAtEnd(move) : range(move),
+        moves: on.map(({ marcherId, slot }) => ({
+            marcherId,
+            x: at[slot]!.x,
+            y: at[slot]!.y,
+        })),
+        keepUnchanged: true,
+        afterWrite: async (tx, written) => {
+            await saveShapeRecipeInTransaction({
+                tx,
+                beat: written,
+                recipe,
+                shapeKey,
+                ...(there ? { replaces: there.id } : {}),
+                members: on.map(({ marcherId, slot }) => ({
+                    marcherId,
+                    slot,
+                    x: at[slot]!.x,
+                    y: at[slot]!.y,
+                })),
+            });
+        },
+    });
+    return null;
+}
 
 /** A line shape, for another shape taking some of the circle's members */
 const LINE = {
@@ -780,6 +930,16 @@ async function run(
                 });
                 return said;
             }
+            case "endMark": {
+                const skipped = await markMoveEnd(
+                    db,
+                    s,
+                    s.next ? next : walkMove,
+                    shapeKey,
+                    members,
+                );
+                return skipped ? `${said} (${skipped})` : said;
+            }
             case "deleteMark":
                 if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
                 await transactionWithHistory(db, "deleteShape", (tx) =>
@@ -932,7 +1092,9 @@ async function run(
                     window: { start: window.start_beat, end: window.end_beat },
                     walkers: new Set([
                         ...done.walking.map((w) => w.marcherId),
-                        ...done.straight.map((w) => w.marcherId),
+                        ...done.straight
+                            .filter((w) => !LEFT_OUT.has(w.reason))
+                            .map((w) => w.marcherId),
                     ]),
                 };
                 return `${said} (${done.walking.length} walking)`;
@@ -983,9 +1145,24 @@ let lastWalk: {
     readonly before: BeforeWalk;
     readonly basic: boolean;
     readonly window: { readonly start: number; readonly end: number };
-    /** Who it edited: those walking and those it walks straight */
+    /**
+     * Who it set: those walking and those it walks straight, but not those it left out where it
+     * starts (`LEFT_OUT`), who walk as they did
+     */
     readonly walkers: ReadonlySet<number>;
 } | null = null;
+
+/**
+ * Why a walk leaves a member out where it starts: off its spot, on a spot another walks from,
+ * listed by another shape inside the window, or taken on past its end by a follow-the-leader line.
+ * The walk doesn't touch them: their rows and holds stay as they were (D6)
+ */
+const LEFT_OUT: ReadonlySet<string> = new Set([
+    "offSpot",
+    "sharedSpot",
+    "taken",
+    "inLine",
+]);
 
 /** What a walk must leave as it was, read before it (`expectWalkPlays`) */
 interface BeforeWalk {
@@ -1556,6 +1733,50 @@ const FOUND: readonly {
                 span: "move",
                 at: 2,
             },
+        ],
+    },
+    {
+        seed: 3,
+        what: "a walk over two pages leaves a member off its spot as it was, its hold inside the window too",
+        show: "home",
+        steps: [
+            { kind: "home", member: 11, other: 5, swap: false },
+            { kind: "hold", count: 1, at: 2, next: true },
+            {
+                kind: "walk",
+                spots: 25,
+                next: false,
+                basic: true,
+                span: "two",
+                at: 2,
+            },
+            { kind: "drag", member: 9, dx: 0.5, dy: 2 },
+            { kind: "members", more: false, interval: 24 },
+            { kind: "line", member: 6, next: false },
+            { kind: "walkPart", at: 3, again: false, spots: 5 },
+        ],
+    },
+    {
+        seed: -106190714,
+        what: "the designer's mark turned where the walk ends, a Basic drag where the next move ends, then two members trading starting spots (found on the bean's steps)",
+        show: "home",
+        steps: [
+            {
+                kind: "endMark",
+                form: "turn",
+                quarters: -1,
+                next: false,
+                basic: false,
+            },
+            {
+                kind: "carriedDrag",
+                member: 0,
+                next: true,
+                dx: 4,
+                dy: 0,
+                basic: true,
+            },
+            { kind: "home", member: 5, other: 2, swap: true },
         ],
     },
 ];
