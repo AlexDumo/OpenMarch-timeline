@@ -1163,22 +1163,40 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   order, so a ring names who is missing. A ring's status (§9.1) is still worked out against its
   member's own spot in the mark, so a member who walked off a spot someone else then took still
   says **left**. The stored mark is unchanged; this is how the shape is read at that count.
-- **Drags:** on a page the shape is only carried onto, a member dragged onto another member's spot
-  fills it and stays in the shape. An edit that only moves members onto each other's spots there
-  writes nothing; only a member left on no spot leaves, and the copy that saves lists the others
-  where they landed. (One drag moves every selected marcher the same way, so swapping two members
-  by hand takes two drags: the first leaves a member on a filled spot, and it leaves.) A drag is
-  judged on the whole edit, though it writes Held members to the moves arriving at their holds,
-  and those Held from their starting spots to count 0, in separate steps. At the drag's count
-  everyone it wrote stands where they were dragged, so a whole shape dragged with some members
-  Held moves whole. Who is in a shape is read from every recipe listing its members, so a member a
-  later shape took stays taken, whoever was dragged. Starting spots a drag moves (the start flag
-  at 0) are judged against the shapes at count 0 as they stand there, on their own listing: count
-  0 keeps one recipe per shape, and members whose starting spots moved leave it there. The drag's
-  count is judged too, even when everyone dragged is Held from their starting spots and nothing
-  is written there, so the result never depends on who else is selected; a shape only carried
-  there from count 0, with none of its dragged members written there, changes at count 0 alone.
-  Both counts are judged once per edit, from the recipes as they were before it.
+- **Drags (one rule, amended 2026-12-13, `membership-rule.md`):** a drag is read once, where it
+  was made, and that reading is saved on every count where the drag moved those marchers, and
+  nowhere else (`dragJudge.ts`, written by `boxMembershipEdit`).
+  1. **One verdict per shape, at the playhead.** The shape's mark in force there, read as above,
+     with each dragged marcher on its new spot: everyone standing in it moved the same way (it
+     **moved**); some stand on none of its spots (they were **pulled out**, their spots kept as
+     holes); or some stand on each other's spots (they **traded**, which reads whole). A mark its
+     shape has since replaced gets no verdict.
+  2. **Every mark the drag reached is re-fitted at its own count.** A dragged marcher **lands** at
+     the count its new spot starts at: the playhead; its hold's start, when the start flag is
+     before the hold and the whole hold moves; 0 for a starting spot. It stands there until the
+     end of its standing span at the playhead before the edit, and a mark listing it at a count
+     in that span is **reached**. In each reached mark: (a) a dragged marcher that didn't travel
+     with its shape and stands on none of the mark's spots leaves it; (b) if more than half of the
+     marchers standing in it traveled with their shape (`MARK_MOVES_WITH`; "all" is the other
+     option), the mark moves with them, holes, frame and turn kept, so the turn upkeep lays the
+     turn again; (c) otherwise dragged marchers now standing on each other's spots are listed
+     there. Nobody else is taken off a list or given another spot, and nobody leaves a shape
+     because the shape moved. Reached marks are updated in place.
+  3. **If the playhead still doesn't show the verdict, it is saved there**: over the shape's own
+     mark when it has one there, else as a new mark of the shape with each member where it stands
+     and no turn copied. The result is checked, never predicted.
+
+  So nothing at or before the edit's start changes (#1460): every landing is after the start
+  flag, except starting spots moved with the flag at 0. A shape dragged whole stays one mark on
+  every count it was carried through, count 0 included. Members an edit moves onto each other's
+  spots stay in the shape, relisted, at its own count as on a carried one. One drag moves every
+  selected marcher the same way, so swapping two members by hand still takes two drags: the first
+  leaves a member on a filled spot, and it leaves. Who is in a shape is read from every recipe
+  listing its members, so a member a later shape took stays taken. The whole edit is judged once,
+  from the recipes as they were before it, though it writes Held members to the moves arriving at
+  their holds and those Held from their starting spots to count 0, in separate steps. Basic's
+  locked members aren't dragged, so they count as members who stayed. An isolated move's edit is
+  judged at the move's end, how long its members stand read from the show itself.
 - **The first edit** at a carried count (the floating editor, Remove from shape, a drag that
   moves the shape) saves the page's own mark with each member on the spot it stands on, so nobody
   is sent back to the earlier mark's spot. When the save falls back onto the earlier mark itself
@@ -1209,6 +1227,13 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   whole drag with Held members in two steps; a drag of starting spots under a count-0 shape; and a parity test
   that `boxesAt` reads back exactly what it did before when everyone stands on their own spot or on
   none.
+- `membershipRule.test.ts` (§9.3, Drags): every row of `membership-rule.md`'s matrix by its model
+  id, on the database through the drag write, each checking one mark per shape per count and that
+  one undo and one redo restore the marks exactly; then a move cutting into a standing span, a
+  higher layer's move at the playhead, an isolated move's edit and Basic's locks.
+  `membershipRuleFuzz.test.ts`: the rule's ten invariants over random shows, for both options of
+  rule 2(b). `membershipRuleCost.test.ts`: 200 members by 20 marks, all Held, dragged whole from
+  before the hold, moves every mark in place and adds none.
 - Browser scenarios: Basic mid-page position then a shape at the flag lists everyone; in Expert,
   a shape whose members arrive in two moves is selected from its mark, edited, and refused while
   one move is isolated.
