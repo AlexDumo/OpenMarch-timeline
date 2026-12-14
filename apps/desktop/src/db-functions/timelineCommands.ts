@@ -27,7 +27,10 @@ import {
     type DatabaseTimeline,
 } from "./timelines";
 import { createTimelineTransitionsInTransaction } from "./timelineTransitions";
-import { refuseMoveRoutesForPath } from "./timelineRoutes";
+import {
+    refuseMoveRoutesForPath,
+    ridersAsPathsInTransaction,
+} from "./timelineRoutes";
 import { ensureCountsInTransaction } from "./endlessCounts";
 import { marcherLabels, readMoveWords } from "./timelineMoveNames";
 import { text } from "@/timeline/timelineText";
@@ -621,6 +624,12 @@ export const setMovePath = async ({
             await refuseMoveRoutesForPath(tx, timelineId);
             // AP-T5: a trail goes only by Remove trail
             await refuseTrailsInMoves(tx, [timelineId], "removeTrailFirst");
+            // A turning shape's riders walk the style chosen, as paths drawn in their place
+            const riders = await ridersAsPathsInTransaction(
+                tx,
+                timelineId,
+                style === "arc" ? bulge : null,
+            );
             // Read in the edit: what changes is judged on the committed paths
             const rows = await moveTransitions(tx, timelineId);
             const changed: ModifiedTimelineTransitionArgs[] = rows
@@ -634,12 +643,12 @@ export const setMovePath = async ({
                     pathStyle: style,
                     pathParams: style === "arc" ? { bulge } : null,
                 }));
-            if (changed.length === 0) return NO_EDIT;
+            if (changed.length === 0) return riders > 0 ? riders : NO_EDIT;
             await updateTimelineTransitionsInTransaction({
                 tx,
                 modifiedTransitions: changed,
             });
-            return changed.length;
+            return Math.max(changed.length, riders);
         },
     );
 };

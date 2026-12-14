@@ -119,6 +119,8 @@ import {
 } from "./pathPenStore";
 import { drawingOf, ownLineDrawingOf } from "./pathPenMode";
 import { useOrderHoverProps } from "./marcherOrderStore";
+import { WalkFollowLabel } from "./WalkFollowLabel";
+import type { WalkFollow } from "./pathTarget";
 import {
     besideArc,
     besideArcReason,
@@ -259,7 +261,8 @@ function OwnPathsBar({
     marchers: readonly XY[];
     propsAt: readonly (readonly XY[])[];
 }) {
-    const walk = usePathPenStore((s) => s.walk !== null);
+    // The selected own paths are one walk round a shape (P7): its trail actions
+    const walkShown = usePathPenStore((s) => s.walk !== null);
     const ref = useRef<HTMLDivElement>(null);
     // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
     useEffect(() => {
@@ -269,6 +272,7 @@ function OwnPathsBar({
     const size = useBarSize(ref);
     const view = useFieldViewStore();
     const shapeBar = useShapeEditorRect((s) => s.rect);
+    const walk = sharedWalkOf(lines);
     const outline = useMemo(
         () =>
             lines.flatMap((line) => {
@@ -310,6 +314,12 @@ function OwnPathsBar({
                     count: lines.length,
                 })}
             </span>
+            {walk && (
+                <>
+                    <Divider />
+                    <WalkFollowLabel walk={walk} />
+                </>
+            )}
             <Divider />
             <IconButton
                 label={tolgee.t(
@@ -323,7 +333,7 @@ function OwnPathsBar({
                 <PenNibIcon size={14} />
                 {tolgee.t("pathways.editor.drawPath", "Draw path")}
             </IconButton>
-            {walk && <WalkTrailControls />}
+            {walkShown && <WalkTrailControls />}
         </div>
     );
 }
@@ -360,6 +370,22 @@ function WalkTrailControls() {
             </IconButton>
         </>
     );
+}
+
+/**
+ * The walk round a shape every one of `lines` is (#1208): the same shape, from the same count, so
+ * the bar names it once and Unlink from shape takes them all; null when they aren't all one walk
+ */
+function sharedWalkOf(lines: readonly OwnLine[]): WalkFollow | null {
+    const first = lines[0]?.target.walk;
+    if (!first) return null;
+    return lines.every(
+        (line) =>
+            line.target.walk?.shapeKey === first.shapeKey &&
+            line.target.walk.start === first.start,
+    )
+        ? first
+        : null;
 }
 
 const NO_MARCHERS: readonly XY[] = [];
@@ -998,6 +1024,12 @@ function PathEditorBar({
                                     "Reverse leader",
                                 )}
                             </IconButton>
+                        </>
+                    )}
+                    {stored && session.target.walk && (
+                        <>
+                            <Divider />
+                            <WalkFollowLabel walk={session.target.walk} />
                         </>
                     )}
                     {stored && !walk && (

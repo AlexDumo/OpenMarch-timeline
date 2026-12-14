@@ -41,7 +41,10 @@ import {
     refuseRoutesInMoves,
     routeRefusal,
 } from "./timelineRoutes";
-import { lanesOfTransitions } from "./timelineLanes";
+import {
+    dropRiderLanesInTransaction,
+    drawnLanesOfTransitions,
+} from "./timelineLanes";
 
 /**
  * Splitting a move and merging moves back (docs/timeline/ui.md UI-25, project owner 2026-10-16).
@@ -148,8 +151,10 @@ const refuseLanesMovingWhole = async (
     timelineId: number,
     whole: readonly number[],
 ): Promise<void> => {
-    if ((await lanesOfTransitions(tx, whole)).length > 0)
+    if ((await drawnLanesOfTransitions(tx, whole)).length > 0)
         refuse(routeRefusal.notYet(await moveNameOf(tx, timelineId)));
+    // A turning shape's riders go first; the upkeep lays them again (#355)
+    await dropRiderLanesInTransaction(tx, { transitionIds: whole });
 };
 
 /** Moves transitions to timeline `timelineId`, as they are (same range, C-11). */

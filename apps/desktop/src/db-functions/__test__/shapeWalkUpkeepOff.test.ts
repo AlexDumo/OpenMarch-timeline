@@ -1,20 +1,30 @@
 import { expect, vi } from "vitest";
 import { describeDbTests } from "@/test/base";
-import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
-import { transactionWithHistory } from "../history";
-import { saveShapeRecipeInTransaction } from "../shapeRecipes";
+import { outlineCircle } from "@/shapes/circle/circleGeometry";
 import { walksAreTrue } from "../shapeWalkUpkeep";
-import { CENTER, moves, N, placeCircle, walk } from "./shapeWalkShow";
+import {
+    CENTER,
+    dragAsCanvas,
+    editCircle,
+    moves,
+    N,
+    placeCircle,
+    walk,
+} from "./shapeWalkShow";
 
 /**
  * Negative control for the walks-are-true invariant (`shapeWalkFuzz.test.ts`): with the upkeep
- * switched off, an edit of the shape's mark leaves every walk stale, and `walksAreTrue` says so.
+ * switched off, an edit of the shape's mark leaves every walk stale, a walker's end spot dragged
+ * off as the canvas drags it (a mark of the shape saved where the walk ends) leaves it linked but
+ * off its walk, and `walksAreTrue` says so.
  */
 vi.mock("../shapeWalkUpkeep", async (original) => ({
     ...(await original<typeof import("../shapeWalkUpkeep")>()),
     keepLinkedWalksTrueInTransaction: async () => ({
         rewritten: [],
-        linksEnded: [],
+        endsMoved: [],
+        joined: [],
+        ended: [],
     }),
 }));
 
@@ -26,34 +36,30 @@ describeDbTests("Walks are true, with the upkeep off", (it) => {
         const { shapeKey, members } = await placeCircle(db);
         await walk(db, shapeKey, 3);
         expect(await walksAreTrue(db)).toEqual([]);
-        const wider = outlineCircle(CENTER, 48, 0);
-        const at = circleSpots(wider, N);
-        // The mark stands at the end of the first move (`placeCircle`)
-        const beat = (await moves(db)).a.end_beat;
-        await transactionWithHistory(db, "editShape", (tx) =>
-            saveShapeRecipeInTransaction({
-                tx,
-                beat,
-                recipe: {
-                    kind: "circle",
-                    kindVersion: 2,
-                    params: { ...wider, spots: N },
-                    orderMode: "keep",
-                    reverse: false,
-                },
-                members: members.map((marcherId, i) => ({
-                    marcherId,
-                    slot: i,
-                    x: at[i]!.x,
-                    y: at[i]!.y,
-                })),
-                replaces: shapeKey,
-            }),
-        );
+        // The circle twice as wide where it's placed, its members moved onto it
+        await editCircle(db, shapeKey, members, outlineCircle(CENTER, 48, 0));
         const untrue = await walksAreTrue(db);
         expect(untrue).toHaveLength(N);
         expect(new Set(untrue.map((u) => u.problem))).toEqual(
             new Set(["stale"]),
         );
+    });
+
+    it("a walker's end spot dragged off as the canvas drags it, still linked, is off its walk", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        const { b } = await moves(db);
+        await dragAsCanvas(
+            db,
+            { kind: "range", start: b.start_beat, end: b.end_beat },
+            b.end_beat,
+            [{ marcherId: members[0]!, x: 600, y: 300 }],
+        );
+        expect(
+            (await walksAreTrue(db)).map((u) => [u.marcherId, u.problem]),
+        ).toEqual([[members[0], "stale"]]);
     });
 });

@@ -1975,6 +1975,11 @@
         "category": "path",
         "bindings": []
     },
+    "unlinkFromShape": {
+        "label": "Unlink from shape",
+        "category": "path",
+        "bindings": []
+    },
     "reverseTrail": {
         "label": "Reverse leader",
         "category": "path",
@@ -2067,6 +2072,11 @@
     },
     "shapeMatchPreviousPage": {
         "label": "Make shape match previous page",
+        "category": "shape",
+        "bindings": []
+    },
+    "shapeWalkRound": {
+        "label": "Walk round shape",
         "category": "shape",
         "bindings": []
     },

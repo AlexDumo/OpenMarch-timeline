@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reportFromStatements } from "@/db-functions/historyReport";
-import { pageFlags } from "@/timeline/timelinePlayhead";
+import { pageAtPlayhead, pageFlags } from "@/timeline/timelinePlayhead";
 import { pagesCovered, playheadPlace } from "../tools/contextTools";
 import {
     issueContextToken,
@@ -95,6 +95,36 @@ describe("the time selection as pages and counts", () => {
             page_id: null,
             count: null,
         });
+    });
+});
+
+describe("the playhead in a count-in before page 1", () => {
+    it("is home, as pageAtPlayhead has it", () => {
+        // Home, then page "2" on beats 5–8 (box 5 to 9): beats 2 to 5 are the count-in
+        const home = { id: 100, name: "1", counts: 0, order: 0 };
+        const countInPages = [
+            { ...home, beats: [{ index: 0 }] },
+            {
+                id: 101,
+                name: "2",
+                counts: 4,
+                order: 1,
+                beats: [5, 6, 7, 8].map((index) => ({ index })),
+            },
+        ];
+        const countInFlags = pageFlags(countInPages);
+        for (const beat of [1, 2, 3, 5]) {
+            expect(playheadPlace(beat, countInFlags)).toMatchObject({
+                page_id: 100,
+                count: 0,
+            });
+            expect(pageAtPlayhead(countInPages, beat)?.id).toBe(100);
+        }
+        expect(playheadPlace(6, countInFlags)).toMatchObject({
+            page_id: 101,
+            count: 1,
+        });
+        expect(pageAtPlayhead(countInPages, 6)?.id).toBe(101);
     });
 });
 

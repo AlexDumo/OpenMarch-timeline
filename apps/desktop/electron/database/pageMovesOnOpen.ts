@@ -43,6 +43,9 @@ export interface GuessRows {
  * old guess picks.
  *
  * 1. The page box's timeline (UI-25): the oldest timeline over exactly a page's box.
+ *    After a count-in (page 1 starting later than beat 1), also the oldest timeline over
+ *    `[1, page 1's flag)`: until fork #1757 was fixed, page 1's box was drawn from home's flag,
+ *    so a drag with page 1 selected made its move over that window.
  * 2. The page delete's test (`isPageMove` before #1458): a timeline with at least one transition,
  *    each lying inside the same page's box, with every assignment at layer 0 covering its whole
  *    transition. This also picks Basic's moves over part of a page. (The old test skipped moves
@@ -63,6 +66,14 @@ export function guessPageMoves(
             .filter((l) => l.start === box.start && l.end === box.end)
             .sort((a, b) => a.id - b.id)[0];
         if (oldest) labels.set(oldest.id, box.id);
+    }
+    // 1b. Page 1's move over the count-in too, where page 1's box was drawn before fork #1757
+    const first = boxes[0];
+    if (first && first.start > 1) {
+        const oldest = timelines
+            .filter((l) => l.start === 1 && l.end === first.end)
+            .sort((a, b) => a.id - b.id)[0];
+        if (oldest) labels.set(oldest.id, first.id);
     }
     // 2. Layer-0 moves inside a box
     const rowsOf = new Map<number, GuessRows["assignments"][number][]>();

@@ -6,6 +6,7 @@ import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
 import { UNGROUPED_RECIPE } from "@/shapes/placed/ungroupShape";
 import { deleteCounts, insertCounts } from "@/tempo/tempoWrites";
 import { readShowTiming } from "@/timeline/showTiming";
+import { readPageGrid } from "../timelinePageGrid";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { deleteMarchers } from "../marcher";
 import { deletePagesWithMoves } from "../pageDelete";
@@ -13,7 +14,8 @@ import {
     deleteShapeRecipeInTransaction,
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
-import { walksAreTrue } from "../shapeWalkUpkeep";
+import { loopOf, markInForce, marksOf, walksAreTrue } from "../shapeWalkUpkeep";
+import { loopSpot, loopSpots } from "@/shapes/geometry/loopWalk";
 import {
     moveMarchersInTarget,
     type TimelineEditTarget,
@@ -21,9 +23,12 @@ import {
 import { resizeTimeline } from "../timelineResize";
 import { drawRoute } from "../timelineRoutes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
-import { walkShapeRound } from "../timelineShapeWalk";
+import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
 import {
     CENTER,
+    dragAsCanvas,
+    editCircle,
+    links,
     moves,
     N,
     placeCircle,
@@ -48,11 +53,14 @@ import {
  * page that only carries the shape (where the walk lands, or the page after; in Expert or Basic,
  * which ends a walker's walk); two members
  * trading starting spots; the mark's circle made wider or narrower (with and without its members
- * moving onto it); the walk's move or the next made longer or shorter; counts added or taken out
+ * moving onto it); a member added to it or taken out where it's placed (P6); Unlink from shape on
+ * one member's walk; the walk's move or the next made longer or shorter; counts added or taken out
  * around the walk; a path drawn over a member's walk; cuts in the walk (and in its parts); the
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
  * mark deleted; a page deleted; a member deleted; and the walk done again from the mark or from
- * the next page's carried shape, in Expert or Basic.
+ * the next page's carried shape, in Expert or Basic, over the move, over its whole page (a move
+ * cut in two, a walk to a count inside it) or to a count inside the page. After each walk, its
+ * paths play as written (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -76,17 +84,36 @@ type Step =
           dy: number;
           basic: boolean;
       }
+    | {
+          kind: "canvasDrag";
+          member: number;
+          where: "mark" | "home" | "end" | "next";
+          dx: number;
+          dy: number;
+          basic: boolean;
+      }
     | { kind: "counts"; insert: boolean; at: number; keep: boolean }
     | { kind: "ungroup"; later: boolean }
     | { kind: "takeover"; count: number; later: boolean }
     | { kind: "deletePage"; order: number }
     | { kind: "deleteMarcher"; member: number }
     | { kind: "reshape"; interval: number; move: boolean }
+    | { kind: "members"; more: boolean; interval: number }
+    | { kind: "unlink"; link: number }
     | { kind: "retime"; by: number; next: boolean }
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
-    | { kind: "walk"; spots: number; next: boolean; basic: boolean }
+    | {
+          kind: "walk";
+          spots: number;
+          next: boolean;
+          basic: boolean;
+          /** Over the move, over its whole page (a cut move too), or to a count inside the page */
+          span: "move" | "page" | "inside";
+          /** The count inside the page, from its start, for `inside` */
+          at: number;
+      }
     | { kind: "undo" }
     | { kind: "redo" };
 
@@ -134,6 +161,37 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("members" as const),
+            more: fc.boolean(),
+            interval: fc.constantFrom(16, 24, 40),
+        }),
+    },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("canvasDrag" as const),
+            member,
+            where: fc.constantFrom(
+                "mark" as const,
+                "home" as const,
+                "end" as const,
+                "next" as const,
+            ),
+            dx: fc.constantFrom(0, 0.5, 3),
+            dy: fc.constantFrom(0, -2),
+            basic: fc.boolean(),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("unlink" as const),
+            link: fc.integer({ min: 0, max: 2 * N }),
+        }),
+    },
     {
         weight: 2,
         arbitrary: fc.record({
@@ -193,12 +251,18 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         }),
     },
     {
-        weight: 2,
+        weight: 4,
         arbitrary: fc.record({
             kind: fc.constant("walk" as const),
             spots: fc.constantFrom(-5, -1, 2, 7, N, 2 * N + 1),
             next: fc.boolean(),
             basic: fc.boolean(),
+            span: fc.constantFrom(
+                "move" as const,
+                "page" as const,
+                "inside" as const,
+            ),
+            at: fc.constantFrom(2, 3, 5),
         }),
     },
     { weight: 2, arbitrary: fc.constant({ kind: "undo" as const }) },
@@ -294,6 +358,7 @@ async function run(
     s: Step,
     shapeKey: number,
     members: readonly number[],
+    extra: number,
     floor: number,
 ): Promise<string> {
     const { markTarget, markBeat, walkMove, next } = await showMoves(db, show);
@@ -329,6 +394,26 @@ async function run(
                               ]
                             : [{ marcherId: m, x: mx + 2, y: my }],
                 });
+                return said;
+            }
+            case "canvasDrag": {
+                // As the field drags: the drag's own shape bookkeeping (a member dragged off
+                // leaves; at a count the shape is only carried to, a mark of it is saved there)
+                const move = s.where === "next" ? next : walkMove;
+                const [target, beat]: [TimelineEditTarget, number] =
+                    s.where === "mark"
+                        ? [markTarget, markBeat]
+                        : s.where === "home"
+                          ? [{ kind: "home" }, 0]
+                          : [
+                                s.basic ? pointAtEnd(move) : range(move),
+                                move.end_beat,
+                            ];
+                const m = members[s.member]!;
+                const [x, y] = (await resolverOf(db)).positionAt(m, beat);
+                await dragAsCanvas(db, target, beat, [
+                    { marcherId: m, x: x + s.dx, y: y + s.dy },
+                ]);
                 return said;
             }
             case "carriedDrag": {
@@ -391,6 +476,25 @@ async function run(
                     await transactionWithHistory(db, "editShape", (tx) =>
                         save(tx),
                     );
+                return said;
+            }
+            case "members": {
+                // The circle edited where it's placed with one more member, or one fewer
+                if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
+                await editCircle(
+                    db,
+                    shapeKey,
+                    s.more ? [...members, extra] : members.slice(1),
+                    outlineCircle(CENTER, s.interval, 0),
+                    markTarget,
+                );
+                return said;
+            }
+            case "unlink": {
+                const rows = await links(db);
+                if (rows.length === 0) return `${said} (no links)`;
+                const routeId = rows[s.link % rows.length]!.route_id;
+                await unlinkShapeWalks({ db, routeIds: [routeId] });
                 return said;
             }
             case "retime": {
@@ -522,12 +626,51 @@ async function run(
                 return said;
             case "walk": {
                 const move = s.next ? next : walkMove;
+                // The page the move starts on, whole or to a count inside it
+                const page = (await readPageGrid(db)).pages.find(
+                    (p) =>
+                        p.id !== 0 &&
+                        p.start <= move.start_beat &&
+                        move.start_beat < p.end,
+                );
+                const window =
+                    s.span === "move" || !page
+                        ? {
+                              start_beat: move.start_beat,
+                              end_beat: move.end_beat,
+                          }
+                        : {
+                              start_beat: page.start,
+                              end_beat:
+                                  s.span === "page"
+                                      ? page.end
+                                      : Math.min(page.start + s.at, page.end),
+                          };
+                const target: TimelineEditTarget = !s.basic
+                    ? range(window)
+                    : page && s.span !== "move"
+                      ? {
+                            kind: "point",
+                            beat: window.end_beat,
+                            box: { start: page.start, end: page.end },
+                        }
+                      : pointAtEnd(move);
+                const onSpot = await standingOnSpots(
+                    db,
+                    shapeKey,
+                    members,
+                    window.start_beat,
+                );
                 const done = await walkShapeRound({
                     db,
-                    target: s.basic ? pointAtEnd(move) : range(move),
+                    target,
                     shapeKey,
                     spots: s.spots,
                 });
+                lastWalk = {
+                    routes: new Set(done.walking.map((w) => w.routeId)),
+                    onSpot,
+                };
                 return `${said} (${done.walking.length} walking)`;
             }
             case "undo":
@@ -542,6 +685,57 @@ async function run(
     } catch (error) {
         return `${said} (refused: ${(error as Error).message.slice(0, 80)})`;
     }
+}
+
+/** The walk the last step wrote, if it was one, for its playback check */
+let lastWalk: {
+    readonly routes: ReadonlySet<number>;
+    readonly onSpot: ReadonlySet<number>;
+} | null = null;
+
+/** Which of `members` stand exactly on a spot of the shape's loop at `beat` */
+async function standingOnSpots(
+    db: DbConnection,
+    shapeKey: number,
+    members: readonly number[],
+    beat: number,
+): Promise<Set<number>> {
+    const out = new Set<number>();
+    const mark = markInForce(
+        (await marksOf(db, [shapeKey])).get(shapeKey) ?? [],
+        beat,
+    );
+    const loop = mark ? loopOf(mark) : null;
+    if (!loop) return out;
+    const r = await resolverOf(db);
+    for (const m of members) {
+        const [x, y] = r.positionAt(m, beat);
+        for (let k = 0; k < loopSpots(loop); k++) {
+            const at = loopSpot(loop, k)!;
+            if (Math.hypot(at.x - x, at.y - y) <= 1e-6) out.add(m);
+        }
+    }
+    return out;
+}
+
+/**
+ * The walk the last step wrote plays as written: each path ends on its walker's end spot, and
+ * starts where its walker stood when it stood on one of the shape's spots (one off every spot
+ * walks from its listed spot, and playback bends the start onto it: the link's next step, P6)
+ */
+async function expectWalkPlays(db: DbConnection, what: string) {
+    const walked = lastWalk;
+    lastWalk = null;
+    if (!walked || walked.routes.size === 0) return;
+    const off = (await walksAreTrue(db, { playback: true })).filter(
+        (u) =>
+            walked.routes.has(u.routeId) &&
+            (u.problem === "offEnd" ||
+                (u.problem === "offStart" &&
+                    u.marcherId !== null &&
+                    walked.onSpot.has(u.marcherId))),
+    );
+    expect(off, `${what}: a walk that doesn't play as written`).toEqual([]);
 }
 
 /** The show `show` set up: the circle placed and walked 3 spots round */
@@ -569,6 +763,7 @@ describeDbTests("Walks are true (property)", (it) => {
             { timeout: Math.max(60_000, RUNS * 30_000) },
             async ({ db, marchersAndPages: _ }) => {
                 const { shapeKey, members, walking } = await setUp(db, show);
+                const extra = (await resolverOf(db)).marcherIds()[N]!;
                 expect(walking).toBe(N);
                 expect(spots).toHaveLength(N);
                 expect(await walksAreTrue(db)).toEqual([]);
@@ -588,6 +783,7 @@ describeDbTests("Walks are true (property)", (it) => {
                                             s,
                                             shapeKey,
                                             members,
+                                            extra,
                                             startGroups,
                                         ),
                                     );
@@ -595,6 +791,10 @@ describeDbTests("Walks are true (property)", (it) => {
                                         await walksAreTrue(db),
                                         `after ${done.join(", ")}`,
                                     ).toEqual([]);
+                                    await expectWalkPlays(
+                                        db,
+                                        `after ${done.join(", ")}`,
+                                    );
                                 }
                                 const end = await tables(db);
                                 let undone = 0;

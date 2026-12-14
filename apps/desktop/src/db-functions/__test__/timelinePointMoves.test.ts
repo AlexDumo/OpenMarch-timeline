@@ -1,5 +1,5 @@
 import { describe, expect } from "vitest";
-import { getTableName, sql } from "drizzle-orm";
+import { asc, getTableName, sql } from "drizzle-orm";
 import { createResolver, type Resolver } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
@@ -15,6 +15,15 @@ import {
 import { transactionWithHistory } from "../history";
 import { readBasicRows } from "../basicRows";
 import { pointsInBox } from "@/timeline/basicSimple";
+import { pageFlags } from "@/timeline/timelinePlayhead";
+import { fromDatabasePages } from "@/global/classes/Page";
+import { fromDatabaseBeat } from "@/global/classes/Beat";
+import { getBeats } from "../beat";
+import { getPages } from "../page";
+import { readPageGrid } from "../timelinePageGrid";
+import { useBasicLocksStore } from "@/timeline/basicLocks";
+import { planCanvasEdit } from "@/timeline/timelineCoordinateWrites";
+import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 
 keepFixturesInPageMode(
     "its tests build their own timeline state: a show made in timeline mode",
@@ -989,5 +998,126 @@ describeDbTests("Basic point writes: Expert moves", (it) => {
                 [b, C],
             ]),
         ).rejects.toBeInstanceOf(TimelineEditRefusedError);
+    });
+});
+
+describeDbTests("Basic point writes: a count-in before page 1", (it) => {
+    /** The page boxes the UI hands to Basic (`pageFlags` over the renderer's pages). */
+    const uiBoxes = async (db: DbConnection): Promise<Box[]> => {
+        const beats = (await getBeats({ db })).map((b, i) =>
+            fromDatabaseBeat(b, i),
+        );
+        const pages = fromDatabasePages({
+            databasePages: await getPages({ db }),
+            allMeasures: [],
+            allBeats: beats,
+            lastPageCounts: (await db.query.utility.findFirst())!
+                .last_page_counts,
+        });
+        return pageFlags(pages).flatMap((f) => (f.range ? [f.range] : []));
+    };
+
+    /** Page 1 starts on beat 5, so beats 2 to 5 are a count-in with no page box */
+    const countInShow = async (db: DbConnection) => {
+        const beats = await db
+            .select({ id: schema.beats.id })
+            .from(schema.beats)
+            .orderBy(asc(schema.beats.position))
+            .all();
+        await db
+            .update(schema.pages)
+            .set({ start_beat: beats[5]!.id })
+            .where(sql`${schema.pages.start_beat} = ${beats[1]!.id}`);
+        return await madeInTimelineMode(db);
+    };
+
+    it("Basic in the count-in moves the starting spots, leaving a marcher with an Expert move there alone", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b } = await countInShow(db);
+        // An Expert move inside the count-in
+        await range(db, b, 2, 4, B);
+        const boxes = await uiBoxes(db);
+        useBasicLocksStore.getState().set(await readBasicRows(db), boxes);
+        try {
+            const plan = planCanvasEdit(
+                {
+                    selection: { kind: "range", start: 0, end: 3 },
+                    isolation: null,
+                    pageBoxes: boxes,
+                },
+                true,
+            );
+            expect(plan).toMatchObject({
+                ok: true,
+                target: { kind: "home", countIn: true },
+            });
+            if (!plan.ok) return;
+            const homeOfB = (await resolverOf(db)).positionAt(b, 0);
+            await moveMarchersAndOfferFollowUp({
+                database: db,
+                target: plan.target,
+                moves: [
+                    { marcherId: a, x: A[0], y: A[1] },
+                    { marcherId: b, x: C[0], y: C[1] },
+                ],
+                quiet: true,
+            });
+            const resolver = await resolverOf(db);
+            expect(resolver.positionAt(a, 0)).toEqual(A);
+            expect(resolver.positionAt(a, 3)).toEqual(A);
+            expect(resolver.positionAt(b, 0)).toEqual(homeOfB);
+            // Only the locked marcher: refused with Basic's lock message
+            await expect(
+                moveMarchersAndOfferFollowUp({
+                    database: db,
+                    target: plan.target,
+                    moves: [{ marcherId: b, x: C[0], y: C[1] }],
+                    quiet: true,
+                }),
+            ).rejects.toMatchObject({
+                refusal: "notSimple",
+                key: "timeline.basic.locked",
+                marcherIds: [b],
+            });
+        } finally {
+            useBasicLocksStore.getState().set(null, []);
+        }
+    });
+
+    it("page 1's box starts at its own first count, as the page grid has it, and Basic edits it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        // Page 1 starts on beat 5, so beats 1 to 4 are a count-in with no page
+        const beats = await db
+            .select({ id: schema.beats.id })
+            .from(schema.beats)
+            .orderBy(asc(schema.beats.position))
+            .all();
+        await db
+            .update(schema.pages)
+            .set({ start_beat: beats[5]!.id })
+            .where(sql`${schema.pages.start_beat} = ${beats[1]!.id}`);
+        const { a } = await madeInTimelineMode(db);
+
+        const grid = await db.transaction((tx) => readPageGrid(tx));
+        const page1 = { start: grid.pages[1]!.start, end: grid.pages[1]!.end };
+        expect(page1).toEqual({ start: 5, end: 9 });
+        const boxes = await uiBoxes(db);
+        expect(boxes[0]).toEqual(page1);
+        expect(boxes).toEqual(
+            grid.pages.slice(1).map((p) => ({ start: p.start, end: p.end })),
+        );
+
+        // The box from home's flag, which the UI used to give, isn't a page's box
+        await expect(
+            point(db, 9, [[a, C]], { box: { start: 1, end: 9 } }),
+        ).rejects.toThrow("[1, 9) isn't a page's box");
+        // Basic on page 1's flag, with the box the UI gives it
+        await point(db, 9, [[a, C]], { box: boxes[0]! });
+        expect((await resolverOf(db)).positionAt(a, 9)).toEqual(C);
+        expect(await violations(db)).toEqual([]);
     });
 });

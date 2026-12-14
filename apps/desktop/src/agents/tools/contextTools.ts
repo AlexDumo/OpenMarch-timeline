@@ -25,7 +25,11 @@ import {
     type TimelineEditSelection,
 } from "@/stores/TimelineSelectionStore";
 import { readShowTiming } from "@/timeline/showTiming";
-import { pageFlags, type PageFlag } from "@/timeline/timelinePlayhead";
+import {
+    countInOf,
+    pageFlags,
+    type PageFlag,
+} from "@/timeline/timelinePlayhead";
 import { currentContextSnapshot, issueContextToken } from "../contextToken";
 import { playbackStateSchema, readPlaybackState } from "./sessionTools";
 import {
@@ -124,13 +128,17 @@ export function pagesCovered(
     return covered;
 }
 
-/** Where the playhead is: its page and count (a flag counts as the end of its page) */
+/**
+ * Where the playhead is: its page and count (a flag counts as the end of its page). Home at beat 0
+ * and in a count-in before page 1 (`countInOf`), as `pageAtPlayhead` has it.
+ */
 export function playheadPlace(
     beat: number,
     flags: readonly PageFlag<TimingPage>[],
 ): PlayheadPlace {
     const first = flags[0];
-    if (beat <= 0 && first)
+    const countIn = countInOf(flags.flatMap((f) => (f.range ? [f.range] : [])));
+    if ((beat <= 0 || (countIn && beat <= countIn.end)) && first)
         return {
             beat,
             page_id: first.page.id,

@@ -485,6 +485,7 @@ describeDbTests("usePathPenActions: the slide (bean council D7, P7)", (it) => {
                 members: [{ marcherId: m1, slot: 0, at: { x: A[0], y: A[1] } }],
                 shapeKey: 1,
                 stored: 0,
+                offSpot: [],
             },
             track: loopTrack(loop)!,
             spots: 0,

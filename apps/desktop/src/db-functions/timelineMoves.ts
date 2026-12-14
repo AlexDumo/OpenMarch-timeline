@@ -54,6 +54,7 @@ import {
     type HeldHomeEdit,
 } from "./timelineHeldMarks";
 import { arrivalRowSql } from "./timelineHeldArrival";
+import { dropWalkLanesInTransaction } from "./shapeWalkUpkeep";
 import {
     arrivalHoldsLostInTransaction,
     readHeldArrivalsBefore,
@@ -395,7 +396,14 @@ export const moveMarchersOnPage = async ({
  * the timeline over an edit window `[start, end)`, which the move creates and joins as needed.
  */
 export type TimelineEditTarget =
-    | { readonly kind: "home" }
+    | {
+          readonly kind: "home";
+          /**
+           * Basic in the count-in before page 1 (`countInOf`), which is home's: the homes, as at
+           * home, but marchers with a move in the count-in are locked (`withoutLockedMarchers`)
+           */
+          readonly countIn?: boolean;
+      }
     | {
           readonly kind: "timeline";
           readonly timelineId: number;
@@ -1352,8 +1360,11 @@ async function arrivalRowsAt(
  * move together (holds decision 4). Adds what it wrote to `result`.
  *
  * With `basic`, the arrival must be one Basic edits: simple on the page box it ends (Basic's lock,
- * `heldArrivalLock`), else the edit is refused (`notSimple`), naming the marchers. With
- * `keepUnchanged`, a marcher left where it is is still written (a shape's members).
+ * `heldArrivalLock`), else the edit is refused (`notSimple`), naming the marchers. A walk round a
+ * shape isn't a drawn path to Basic, so its walkers are edited too, and each one edited leaves its
+ * walk (`dropWalkLanesInTransaction`), as a Basic edit of a walker's own row does: it walks
+ * straight to its new end spot, and holds there. With `keepUnchanged`, a marcher left where it is
+ * is still written (a shape's members).
  */
 async function moveHeldArrivalsInTransaction(
     tx: DbTransaction,
@@ -1376,6 +1387,14 @@ async function moveHeldArrivalsInTransaction(
             moves,
             skipUnchanged: !keepUnchanged,
         });
+        if (basic)
+            await dropWalkLanesInTransaction(
+                tx,
+                written.slots.map((slot) => ({
+                    transitionId: slot.transitionId,
+                    slotIndex: slot.slotIndex,
+                })),
+            );
         result.slots.push(...written.slots);
     }
 }
@@ -1474,6 +1493,7 @@ export const moveMarchersInTarget = async ({
     keepLaterPages = false,
     keepUnchanged = false,
     onStart,
+    beforeWrite,
     afterWrite,
 }: {
     db: DbConnection;
@@ -1503,6 +1523,15 @@ export const moveMarchersInTarget = async ({
      */
     onStart?: () => void;
     /**
+     * Called inside the edit just before it writes, with the moves it will write (locked items
+     * left out), so a writer can clear what the edit replaces in the same undo step (a walk round
+     * a shape clears its members' rows inside its window, `walkShapeRound`)
+     */
+    beforeWrite?: (
+        tx: DbTransaction,
+        moves: readonly TimelineMarcherMove[],
+    ) => Promise<void>;
+    /**
      * Called inside the edit after the positions are written, once per move they went to
      * (`AfterWrite`), so app data about them (a shape recipe, which stands at a count, ADR 0006)
      * is part of the same undo step. Resolving to `false` every time says it wrote nothing, so an
@@ -1517,6 +1546,7 @@ export const moveMarchersInTarget = async ({
             // Locked items aren't edited: only an unlock lets them move (props epic step 2)
             const moves = await withoutLockedMovesInTransaction(tx, allMoves);
             if (moves.length === 0) throw new NothingWritten(emptyMoveResult());
+            await beforeWrite?.(tx, moves);
             return await editInTarget(tx, moves);
         });
     } catch (e) {

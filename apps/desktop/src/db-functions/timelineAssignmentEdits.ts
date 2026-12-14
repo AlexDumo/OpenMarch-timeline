@@ -26,7 +26,8 @@ import {
 import { placeholderLayer } from "./timelineLayers";
 import { text } from "@/timeline/timelineText";
 import {
-    lanesOfTransitions,
+    dropRiderLanesInTransaction,
+    drawnLanesOfTransitions,
     sweepOrphanRoutesInTransaction,
 } from "./timelineLanes";
 
@@ -39,8 +40,10 @@ const refuseLanedTransition = async (
     tx: DbTransaction,
     transitionId: number,
 ) => {
-    if ((await lanesOfTransitions(tx, [transitionId])).length > 0)
+    if ((await drawnLanesOfTransitions(tx, [transitionId])).length > 0)
         refuse(text.t("timeline.refusals.route.cantKeep"));
+    // A turning shape's riders go first; the upkeep lays them again (#355)
+    await dropRiderLanesInTransaction(tx, { transitionIds: [transitionId] });
 };
 
 /**

@@ -845,7 +845,7 @@ const PageBoxLabel = memo(function PageBoxLabel({
     ) : null;
 });
 
-/** The ruler's page boxes in show order, each with its range (UI-9: previous flag to its own) */
+/** The ruler's page boxes in show order, each with its range (UI-9: its first count to its flag) */
 const pageBoxesOf = (
     pages: readonly TimelinePageMarker[],
     beatCount: number,
@@ -996,7 +996,7 @@ export const TimelineRuler = memo(function TimelineRuler({
         scrubRestoreBeat,
     );
     const initialPage = pages.find((page) => page.isInitial);
-    // UI-9: the initial box is home; a page box is its range, previous flag to its own flag.
+    // UI-9: the initial box is home; a page box is its range, its first count to its own flag.
     // Worked out once per change of the pages, not for each box on every render.
     const flagBoxes = useMemo(
         () => pageBoxesOf(pages, beatCount),

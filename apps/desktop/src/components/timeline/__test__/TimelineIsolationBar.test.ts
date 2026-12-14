@@ -135,6 +135,61 @@ describe("the field line after playing on stops (UI-17)", () => {
     });
 });
 
+describe("a count-in before page 1", () => {
+    // Page 1 starts on beat 5: beats 2 to 5 are the count-in, home's
+    const COUNT_IN = [
+        page(0, "0", [0]),
+        page(1, "1", [5, 6, 7, 8]),
+        page(2, "2", [9, 10, 11, 12, 13, 14, 15, 16]),
+    ];
+
+    it("names windows from home in pages, as without a count-in", () => {
+        for (const start of [0, 1, 3, 5])
+            expect(isolatedTimelineName({ start, end: 9 }, COUNT_IN)).toBe(
+                "Page 1's move",
+            );
+        expect(isolatedTimelineName({ start: 0, end: 17 }, COUNT_IN)).toBe(
+            "Pages 1–2",
+        );
+        expect(isolatedTimelineName({ start: 0, end: 7 }, COUNT_IN)).toBe(
+            "Page 1, counts 1–2",
+        );
+        expect(isolatedTimelineName({ start: 0, end: 13 }, COUNT_IN)).toBe(
+            "Page 1 count 1 to page 2 count 4",
+        );
+    });
+
+    it("names a window inside the count-in, or a beat there, home", () => {
+        expect(isolatedTimelineName({ start: 0, end: 3 }, COUNT_IN)).toBe(
+            "Home",
+        );
+        expect(isolatedTimelineName({ start: 2, end: 5 }, COUNT_IN)).toBe(
+            "Home",
+        );
+        expect(isolatedTimelineName({ start: 3, end: 3 }, COUNT_IN)).toBe(
+            "Home",
+        );
+    });
+
+    it("Basic's field line doesn't offer a page there: a drop edits home", () => {
+        const plan = planCanvasEdit(
+            {
+                selection: { kind: "range", start: 0, end: 3 },
+                isolation: null,
+                pageBoxes: [
+                    { start: 5, end: 9, name: "1" },
+                    { start: 9, end: 17, name: "2" },
+                ],
+            },
+            true,
+        );
+        expect(plan).toMatchObject({ ok: true, target: { kind: "home" } });
+        expect(editingWords(plan, "home positions")).toBe(
+            "Editing home positions",
+        );
+    });
+});
+
 describe("the field line past the last flag in Basic (UI-19)", () => {
     const BOXES = [
         { start: 1, end: 9, name: "1" },
@@ -148,7 +203,6 @@ describe("the field line past the last flag in Basic (UI-19)", () => {
                 pageBoxes: BOXES,
             },
             basic,
-            false,
         );
 
     it("says how to edit there, since a drop is refused, with or without a stop note", () => {

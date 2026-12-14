@@ -4,7 +4,7 @@ import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
 import { createMarchers } from "../marcher";
-import { performUndo, transactionWithHistory } from "../history";
+import { performUndo } from "../history";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import {
     keepLinkedWalksTrueInTransaction,
@@ -188,34 +188,51 @@ describeDbTests("What walks cost (benchmark)", (it) => {
                     (
                         await timed(() =>
                             db.transaction((tx) =>
-                                keepLinkedWalksTrueInTransaction(tx, -1),
+                                keepLinkedWalksTrueInTransaction(tx),
                             ),
                         )
                     )[1],
                 );
 
-            // The circle made wider on its own page, nobody moving: every walk worked out again
-            const mark = (await db
-                .select()
-                .from(schema.timeline_shape_recipes)
-                .where(eq(schema.timeline_shape_recipes.shape_key, shapeKey))
-                .get())!;
+            // The circle made wider on its own page, its members moved onto the new spots as the
+            // app moves them, in one edit: every walk worked out again, none ended
+            const wider = circleSpots(outlineCircle(CENTER, 5, 0), M);
             const [, reshape] = await timed(() =>
-                transactionWithHistory(db, "editShape", (tx) =>
-                    saveShapeRecipeInTransaction({
-                        tx,
-                        beat: mark.beat,
-                        recipe: recipe(5),
-                        members: members.map((marcherId, i) => ({
-                            marcherId,
-                            slot: i,
-                            x: at[i]!.x,
-                            y: at[i]!.y,
-                        })),
-                        replaces: shapeKey,
-                    }),
-                ),
+                moveMarchersInTarget({
+                    db,
+                    target: {
+                        kind: "range",
+                        start: a!.start_beat,
+                        end: a!.end_beat,
+                    },
+                    moves: members.map((marcherId, i) => ({
+                        marcherId,
+                        x: wider[i]!.x,
+                        y: wider[i]!.y,
+                    })),
+                    keepUnchanged: true,
+                    afterWrite: async (tx, beat) => {
+                        await saveShapeRecipeInTransaction({
+                            tx,
+                            beat,
+                            recipe: recipe(5),
+                            members: members.map((marcherId, i) => ({
+                                marcherId,
+                                slot: i,
+                                x: wider[i]!.x,
+                                y: wider[i]!.y,
+                            })),
+                            replaces: shapeKey,
+                        });
+                    },
+                }),
             );
+            expect(
+                await db
+                    .select({ routeId: schema.timeline_route_sources.route_id })
+                    .from(schema.timeline_route_sources)
+                    .all(),
+            ).toHaveLength(M * PAGES);
             const reshapeUndo = await lastUndoBytes(db);
             expect(await walksAreTrue(db)).toEqual([]);
             const [, undo] = await timed(() => performUndo(db));

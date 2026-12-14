@@ -1802,6 +1802,16 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
         ignoreRepeat: true,
     },
+    // Unlink from shape (bean council D6, #1208): the selected marchers' walks round a shape stop
+    // following it, their paths kept as they play. The path bar's label menu and the palette. No key
+    unlinkFromShape: {
+        labelKey: "actions.path.unlinkFromShape",
+        keywordsKey: "actions.path.unlinkFromShapeKeywords",
+        category: "path",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
+    },
     reverseTrail: {
         labelKey: "actions.path.reverse",
         keywordsKey: "actions.path.followKeywords",
