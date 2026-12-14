@@ -294,7 +294,8 @@ export type FieldTestShapeOverlay = {
     spots: { x: number; y: number }[];
     /**
      * From each marcher to its spot; empty during a gesture, but for the walks of the members
-     * that ride a turning move into or out of the shape's mark (#355), which run through `via`.
+     * that ride a turning move into or out of the shape's mark (#355), or walk round the shape
+     * from it (#1208), which run through `via`.
      */
     walks: {
         from: { x: number; y: number };
