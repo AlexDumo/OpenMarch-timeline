@@ -234,9 +234,15 @@ export interface LoggedSpot {
 
 /**
  * The moves whose end spot an edit wrote, by slot (`slotKey`), from its changes to spots: a spot
- * moved, or a new one that isn't where a spot the edit took away stood (a rebuilt row keeps its
- * stops). A spot moved to where a spot of the same move the edit took away stood is a slot moved
- * down when a marcher left (slot compaction), not a stop written.
+ * moved, or a new one that isn't where a spot the edit took away or moved stood (a rebuilt row
+ * keeps its stops). A spot moved to where a spot of the same move the edit took away stood is a
+ * slot moved down when a marcher left (slot compaction), not a stop written.
+ *
+ * A rebuilt row's old spot can go either way: deleted with its row, or written over when the
+ * marchers left behind on its move move down into its slot. A walk cut out of a group's move does
+ * the second (#1796): the members' pieces get new rows ending where the group's move ended, while
+ * the group's slots they held take other marchers' spots. Those pieces' stops are the old move's,
+ * not set by hand, so a turn the move rides still rides through them.
  */
 export function stopsWrittenAmong(
     changes: readonly {
@@ -247,20 +253,22 @@ export function stopsWrittenAmong(
     const gone = changes.flatMap(({ before, after }) =>
         before && !after ? [before] : [],
     );
-    const stoodThere = (spot: LoggedSpot, sameMove: boolean) =>
-        gone.some(
-            (g) =>
-                g.x === spot.x &&
-                g.y === spot.y &&
-                (!sameMove || g.transition === spot.transition),
-        );
+    const left = changes.flatMap(({ before, after }) =>
+        before && (!after || before.x !== after.x || before.y !== after.y)
+            ? [before]
+            : [],
+    );
+    const at = (spot: LoggedSpot) => (g: LoggedSpot) =>
+        g.x === spot.x && g.y === spot.y;
     const written = new Set<string>();
     for (const { before, after } of changes) {
         if (!after) continue;
         const moved = before
             ? (before.x !== after.x || before.y !== after.y) &&
-              !stoodThere(after, true)
-            : !stoodThere(after, false);
+              !gone.some(
+                  (g) => at(after)(g) && g.transition === after.transition,
+              )
+            : !left.some(at(after));
         if (moved) written.add(slotKey(after.transition, after.slot));
     }
     return written;

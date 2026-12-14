@@ -1400,4 +1400,22 @@ describe("the stops an edit wrote", () => {
             ]),
         ).toEqual(new Set([slotKey(8, 0), slotKey(9, 0), slotKey(11, 1)]));
     });
+
+    test("a member's piece cut out of a group's move keeps the stop the group's move had, though its slot took another marcher's spot rather than going (#1796)", () => {
+        expect(
+            stopsWrittenAmong([
+                // The members leave the group's move: their slots take the spots of the
+                // marchers left on it, whose own slots go
+                { before: spot(2, 0, 10, 20), after: spot(2, 0, 90, 90) },
+                { before: spot(2, 5, 90, 90), after: null },
+                { before: spot(2, 1, 30, 40), after: spot(2, 1, 95, 90) },
+                { before: spot(2, 6, 95, 90), after: null },
+                // Their pieces end where the group's move ended
+                { before: null, after: spot(31, 0, 10, 20) },
+                { before: null, after: spot(32, 0, 30, 40) },
+                // A new stop of the edit's own, elsewhere
+                { before: null, after: spot(33, 0, 50, 50) },
+            ]),
+        ).toEqual(new Set([slotKey(33, 0)]));
+    });
 });

@@ -898,6 +898,107 @@ describeDbTests(
                 expect(await walksAreTrue(db)).toEqual([]);
             });
 
+        for (const basic of [false, true])
+            it(`a turn where the next move ends, that move walked to a count inside its page, then this one${basic ? " in Basic" : ""}: the members' moves left between the walks still ride the turn (#1796)`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { shapeKey } = await placeCircle(db);
+                await walk(db, shapeKey, 3);
+                const { a, b, c } = await moves(db);
+                // The circle turned where the next move ends, each member on its slot of the
+                // walk's start
+                const there = (await markAt(db, shapeKey, a.end_beat))!;
+                const turn = Math.PI / 6;
+                const params = outlineCircle(CENTER, 24, turn);
+                const at = circleSpots(params, N);
+                const listed = there.members.map(({ marcherId, slot }) => ({
+                    marcherId,
+                    slot,
+                    x: at[slot]!.x,
+                    y: at[slot]!.y,
+                }));
+                await moveMarchersInTarget({
+                    db,
+                    target: range(c),
+                    moves: listed,
+                    keepUnchanged: true,
+                    afterWrite: async (tx, beat) => {
+                        await saveShapeRecipeInTransaction({
+                            tx,
+                            beat,
+                            shapeKey,
+                            recipe: {
+                                kind: "circle",
+                                kindVersion: 2,
+                                params: {
+                                    ...params,
+                                    spots: N,
+                                    drawnTurn: turn,
+                                },
+                                orderMode: "keep",
+                                reverse: false,
+                            },
+                            members: listed,
+                        });
+                    },
+                });
+                const riders = async () =>
+                    (await links(db)).filter(
+                        (l) => JSON.parse(l.data!).role === "blend",
+                    ).length;
+                // The next move walked back one spot over its first 3 counts: the rest of it
+                // rides the turn
+                await walkShapeRound({
+                    db,
+                    target: {
+                        kind: "range",
+                        start: c.start_beat,
+                        end: c.start_beat + 3,
+                    },
+                    shapeKey,
+                    spots: -1,
+                });
+                expect(await riders()).toBe(N);
+                const before = await shapeTurnState(db);
+
+                // This move walked on two spots over its first 5 counts. Its members leave the
+                // group's move, which hands their slots to the marchers left on it: the pieces
+                // left to them until the next walk end where the group's move ended, which isn't a
+                // stop set by hand, so they ride the turn from there too
+                const window = {
+                    start_beat: b.start_beat,
+                    end_beat: b.start_beat + 5,
+                };
+                await walkShapeRound({
+                    db,
+                    target: basic
+                        ? {
+                              kind: "point",
+                              beat: window.end_beat,
+                              box: { start: b.start_beat, end: b.end_beat },
+                          }
+                        : range(window),
+                    shapeKey,
+                    spots: 2,
+                });
+                expect(await shapeTurnsOutOfTrue(db, before)).toEqual({
+                    lay: 0,
+                    end: 0,
+                });
+                // Each member rides its piece of this move and the next move's rest
+                expect(await riders()).toBe(2 * N);
+                expect(await walksAreTrue(db)).toEqual([]);
+                // and stands on its spot of the turned circle where the turn ends
+                const end = (await markAt(db, shapeKey, c.end_beat))!;
+                const r = await resolverOf(db);
+                for (const { marcherId, x, y } of end.members)
+                    expect(
+                        near(r.positionAt(marcherId, c.end_beat), { x, y }),
+                    ).toBe(true);
+                await expectPlaysAsStored(db);
+            });
+
         for (const window of ["page", "two pages"] as const)
             it(`another shape taking members inside the walk's window (${window}): they're left out, reported taken, and do as they did; that shape's marks and turn are untouched`, async ({
                 db,

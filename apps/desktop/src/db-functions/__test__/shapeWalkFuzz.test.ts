@@ -2194,6 +2194,31 @@ const FOUND: readonly {
             { kind: "reshape", interval: 32, move: true },
         ],
     },
+    ...[true, false].flatMap((basic) =>
+        inBothShows(
+            20261213,
+            `the circle turned where the next move ends, the next move walked to a count inside its page, then this one${basic ? " in Basic" : ""}: the turn's riders stay true (#1796)`,
+            [
+                { kind: "turn", angle: Math.PI / 6 },
+                {
+                    kind: "walk",
+                    spots: -1,
+                    next: true,
+                    basic: false,
+                    span: "inside",
+                    at: 3,
+                },
+                {
+                    kind: "walk",
+                    spots: 2,
+                    next: false,
+                    basic,
+                    span: "inside",
+                    at: 5,
+                },
+            ],
+        ),
+    ),
     // Found in review, not by a seed: the walk's own mark at a cut went stale when the circle
     // where the walk starts was edited, so the next edit ended every part (`markInside`)
     ...inBothShows(
