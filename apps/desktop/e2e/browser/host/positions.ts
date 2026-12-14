@@ -8,6 +8,7 @@ import * as schema from "@om-electron/database/migrations/schema";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageEndBeat } from "@/timeline/pageEndBeat";
+import { timeAtBeat } from "@/timeline/timeMap";
 import type { DbConnection } from "@/db-functions/types";
 
 /**
@@ -66,6 +67,28 @@ export async function savedPositions(
             const [x, y] = resolver.positionAt(id, endBeat);
             return { id, x, y };
         });
+}
+
+/**
+ * Every marcher's position at count `beat` of the show (a real-valued beat, as the resolver
+ * plays it), and the show time that count plays at, in seconds: where a video frame at that time
+ * draws them.
+ */
+export async function positionsAtBeat(
+    query: ShowQuery,
+    beat: number,
+): Promise<{ seconds: number; positions: Position[] }> {
+    const { beats } = await readShowTiming(showDb(query));
+    const resolver = await showResolver(query);
+    return {
+        seconds: timeAtBeat(beats, beat),
+        positions: [...resolver.marcherIds()]
+            .sort((a, b) => a - b)
+            .map((id) => {
+                const [x, y] = resolver.positionAt(id, beat);
+                return { id, x, y };
+            }),
+    };
 }
 
 /** The grid coordinate rounding measures on: steps in field units, and center front. */
