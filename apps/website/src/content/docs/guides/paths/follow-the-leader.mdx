@@ -173,8 +173,8 @@ Some things don't slide:
 - On the page where the shape is placed, its marchers only reach it at the end of the page, so there's nothing to slide yet. With one of them selected, <Ui k="actions.path.follow" plain /> says to go to the next page.
 - With only some of the shape's marchers selected, <Ui k="actions.path.follow" plain /> drags a trail out of them as a line.
 - It's off while a move is isolated.
-- A marcher who is in a follow-the-leader line with other marchers during the page keeps their place in the line and walks straight to their spot.
-- In Basic, when one of the shape's marchers uses Expert moves on the page, the slide is refused until you switch to Expert, as any edit in Basic is.
+- A marcher who is in a follow-the-leader line with other marchers during the page keeps their place in the line. They follow the line during the line's counts, then walk straight to their spot. The marchers behind them in the line follow their new course, so their paths change, but they end where they did. If the line goes on past the end of the page, that marcher doesn't slide and stays with the line.
+- In Basic, if any of the shape's marchers uses Expert moves on the page, the slide doesn't happen. Switch to Expert first.
 
 ## Set which end of a line leads
 

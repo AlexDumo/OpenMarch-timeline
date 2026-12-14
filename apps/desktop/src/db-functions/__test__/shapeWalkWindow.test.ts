@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import type { XY } from "@openmarch/core";
+import { TICKS_PER_BEAT, type XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
 import { performUndo, transactionWithHistory } from "../history";
@@ -9,8 +9,13 @@ import { readHeldMarks } from "../timelineHeldArrival";
 import { holdOverWindow } from "../timelineHoldOverWindow";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { drawRoute } from "../timelineRoutes";
-import { walkShapeRound } from "../timelineShapeWalk";
+import { slideShapeRound, walkShapeRound } from "../timelineShapeWalk";
 import { followTrailInTransaction } from "../timelineTrails";
+import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
+import { readBasicRows } from "../basicRows";
+import { lockedMarchersByPage } from "@/timeline/basicSimple";
+import { exactPathFromSamples } from "@/pathways/recordedPath";
+import { writeTake } from "@/pathways/recordTakeWrite";
 import {
     CENTER,
     expectRoundTheCircle,
@@ -20,6 +25,7 @@ import {
     placeCircle,
     resolverOf,
     spots,
+    tables,
 } from "./shapeWalkShow";
 
 /**
@@ -82,6 +88,21 @@ async function heldTo13(db: DbConnection, members: readonly number[]) {
     });
     expect(held.held).toHaveLength(N);
 }
+
+/** Who Basic's locks show locked on page box `box` (`lockedMarchersByPage`, as the canvas reads it) */
+async function lockedOn(db: DbConnection, box: { start: number; end: number }) {
+    const rows = await readBasicRows(db);
+    const holds = (await readHeldMarks(db)).map((h) => ({
+        marcherId: h.marcherId,
+        start: h.start,
+        end: h.end,
+    }));
+    return [...(lockedMarchersByPage(rows, [box], holds).get(0)?.keys() ?? [])];
+}
+
+/** The undo steps so far */
+const undoSteps = async (db: DbConnection) =>
+    (await db.select().from(schema.history_undo).all()).length;
 
 /** The move over exactly `[start, end]` */
 async function moveOver(db: DbConnection, start: number, end: number) {
@@ -156,6 +177,268 @@ describeDbTests("Walking again over a window", (it) => {
         expect(again.walking).toHaveLength(N);
         expectRoundTheCircle(await resolverOf(db), members, range(9, 17), 5);
         expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+    });
+
+    it("in Basic, an Expert move set inside an earlier walk still locks its walker, as the locks show: walking again and sliding back to 0 are refused", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const page = { start: 9, end: 17 };
+        await walkShapeRound({ db, target: pageEnd(page), shapeKey, spots: 3 });
+        const m = members[1]!;
+        await moveMarchersInTarget({
+            db,
+            target: range(11, 15),
+            moves: [{ marcherId: m, x: CENTER.x, y: CENTER.y }],
+        });
+        // The canvas shows it locked there
+        expect(await lockedOn(db, page)).toEqual([m]);
+        const before = await tables(db);
+        const steps = await undoSteps(db);
+        for (const write of [
+            () =>
+                walkShapeRound({
+                    db,
+                    target: pageEnd(page),
+                    shapeKey,
+                    spots: 5,
+                }),
+            () =>
+                slideShapeRound({
+                    db,
+                    target: pageEnd(page),
+                    shapeKey,
+                    spots: 0,
+                }),
+        ]) {
+            const error = await write().catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(TimelineEditRefusedError);
+            expect((error as TimelineEditRefusedError).refusal).toBe(
+                "notSimple",
+            );
+            expect((error as TimelineEditRefusedError).marcherIds).toEqual([m]);
+            // Nothing written, its move inside the walk included, and no undo step
+            expect(await tables(db)).toEqual(before);
+            expect(await undoSteps(db)).toBe(steps);
+        }
+    });
+
+    it("every later part of an earlier walk cut in two whose part before the window took walks straight: no stale arc, and Basic can edit its page", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walkShapeRound({ db, target: range(9, 25), shapeKey, spots: 3 });
+        await splitTimelineAtBeat({
+            db,
+            timelineId: (await moveOver(db, 9, 25)).id,
+            beat: 21,
+        });
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+        const end25 = await at(db, members, 25);
+        const again = await walkShapeRound({
+            db,
+            target: range(9, 17),
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.walking).toHaveLength(N);
+        const r = await resolverOf(db);
+        expectRoundTheCircle(r, members, range(9, 17), 5);
+        // [17, 21] and [21, 25] both walk straight, to the same end spots
+        members.forEach((member, i) => {
+            const to = { x: end25[i]![0], y: end25[i]![1] };
+            expect(near(r.positionAt(member, 25), to)).toBe(true);
+            const p21 = r.positionAt(member, 21);
+            expect(
+                near(
+                    r.positionAt(member, 23),
+                    mid({ x: p21[0], y: p21[1] }, to),
+                ),
+            ).toBe(true);
+        });
+        expect(await unlinkedExactRoutes(db)).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+        // No path left there, so Basic can edit the page after
+        expect(await lockedOn(db, { start: 17, end: 25 })).toEqual([]);
+    });
+
+    it("a Record take over exactly the first part of a walk cut in two leaves the part after it walking straight: no stale arc", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walkShapeRound({ db, target: range(9, 25), shapeKey, spots: 3 });
+        await splitTimelineAtBeat({
+            db,
+            timelineId: (await moveOver(db, 9, 25)).id,
+            beat: 21,
+        });
+        const end25 = await at(db, members, 25);
+        const r9 = await resolverOf(db);
+        const ticks = 12 * TICKS_PER_BEAT;
+        const takes = members.map((marcherId) => {
+            const [x, y] = r9.positionAt(marcherId, 9);
+            const to = { x: x + 30, y: y + 10 };
+            const samples = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
+                tick: t * ticks,
+                x: x + 30 * t,
+                y: y + 10 * t + 20 * Math.sin(t * Math.PI),
+            }));
+            return {
+                marcherId,
+                to,
+                path: exactPathFromSamples(samples, ticks, 0.1125)!,
+            };
+        });
+        const written = await writeTake({
+            database: db,
+            start: 9,
+            end: 21,
+            paths: takes.map(({ marcherId, path }) => ({ marcherId, path })),
+            moves: takes.map(({ marcherId, to }) => ({ marcherId, ...to })),
+        });
+        expect(written.saved).toHaveLength(N);
+        const r = await resolverOf(db);
+        // [21, 25] walks straight from the take's end to the same end spot
+        takes.forEach(({ marcherId, to }, i) => {
+            const end = { x: end25[i]![0], y: end25[i]![1] };
+            expect(near(r.positionAt(marcherId, 25), end)).toBe(true);
+            expect(near(r.positionAt(marcherId, 23), mid(to, end))).toBe(true);
+        });
+        // The only paths no walk names are the takes, on [9, 21]
+        const A = schema.timeline_assignments;
+        const L = schema.timeline_lanes;
+        const lanes = await db.select().from(L).all();
+        const rows = await db.select().from(A).all();
+        const spans = (await unlinkedExactRoutes(db)).map((route) => {
+            const lane = lanes.find((l) => l.route_id === route.id)!;
+            const row = rows.find(
+                (a) =>
+                    a.transition_id === lane.transition_id &&
+                    a.slot_index === lane.slot_index,
+            )!;
+            return [row.start_beat, row.end_beat];
+        });
+        expect(spans).toEqual(members.map(() => [9, 21]));
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+    });
+
+    it("walking again over exactly the first part of an earlier walk cut in three replaces it, and the parts after it walk straight: no stale arc", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walkShapeRound({ db, target: range(9, 17), shapeKey, spots: 3 });
+        await splitTimelineAtBeat({
+            db,
+            timelineId: (await moveOver(db, 9, 17)).id,
+            beat: 11,
+        });
+        await splitTimelineAtBeat({
+            db,
+            timelineId: (await moveOver(db, 11, 17)).id,
+            beat: 13,
+        });
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+        const [end13, end17] = [
+            await at(db, members, 13),
+            await at(db, members, 17),
+        ];
+        const again = await walkShapeRound({
+            db,
+            target: range(9, 11),
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.walking).toHaveLength(N);
+        const r = await resolverOf(db);
+        expectRoundTheCircle(r, members, range(9, 11), 5);
+        // [11, 13] and [13, 17] walk straight, to the same ends
+        members.forEach((member, i) => {
+            const p11 = r.positionAt(member, 11);
+            const to13 = { x: end13[i]![0], y: end13[i]![1] };
+            expect(
+                near(
+                    r.positionAt(member, 12),
+                    mid({ x: p11[0], y: p11[1] }, to13),
+                ),
+            ).toBe(true);
+            expect(
+                near(r.positionAt(member, 17), {
+                    x: end17[i]![0],
+                    y: end17[i]![1],
+                }),
+            ).toBe(true);
+        });
+        expect(await unlinkedExactRoutes(db)).toEqual([]);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+    });
+
+    it("a walker whose follow-the-leader line with others runs on past the window's end isn't walked: it goes on with the line", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const m = members[2]!;
+        const everyone = (await resolverOf(db)).marcherIds();
+        const [leader, third] = everyone.filter((id) => !members.includes(id));
+        await moveMarchersInTarget({
+            db,
+            target: range(15, 19),
+            moves: [
+                { marcherId: leader!, x: CENTER.x + 40, y: CENTER.y },
+                { marcherId: m, x: CENTER.x + 36, y: CENTER.y },
+                { marcherId: third!, x: CENTER.x + 32, y: CENTER.y },
+            ],
+        });
+        const lineMove = (await moveOver(db, 15, 19)).id;
+        await transactionWithHistory(db, "followTrail", (tx) =>
+            followTrailInTransaction({
+                tx,
+                timelineId: lineMove,
+                marcherIds: [leader!, m, third!],
+                points: [],
+                line: [third!, m, leader!],
+            }),
+        );
+        const A = schema.timeline_assignments;
+        const rowsOf = async (id: number) =>
+            await db.select().from(A).where(eq(A.marcher_id, id)).all();
+        const rowsBefore = await rowsOf(m);
+        const beats = [9, 11, 13, 15, 16, 17, 18, 19, 21];
+        const playedBy = async () => {
+            const r = await resolverOf(db);
+            return beats.map((b) => r.positionAt(m, b));
+        };
+        const played = await playedBy();
+        const walked = await walkShapeRound({
+            db,
+            target: range(9, 17),
+            shapeKey,
+            spots: 3,
+        });
+        expect(walked.straight).toEqual([{ marcherId: m, reason: "inLine" }]);
+        expect(walked.walking).toHaveLength(N - 1);
+        // Nothing of its changed: it plays as before
+        expect(await rowsOf(m)).toEqual(rowsBefore);
+        for (const [k, p] of (await playedBy()).entries())
+            expect(near(p, { x: played[k]![0], y: played[k]![1] })).toBe(true);
+        expect(await walksAreTrue(db, { playing: true })).toEqual([]);
+    });
+
+    it("undo after walking again over a window that took the walkers out of a shared move restores every table", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await heldTo13(db, members);
+        await walkShapeRound({ db, target: range(13, 21), shapeKey, spots: 3 });
+        const before = await tables(db);
+        await walkShapeRound({ db, target: range(9, 17), shapeKey, spots: 5 });
+        await performUndo(db);
+        expect(await tables(db)).toEqual(before);
     });
 
     it("a walker in a follow-the-leader line with others keeps its place in it and walks straight to its spot; the leader plays as before", async ({
