@@ -22,6 +22,7 @@ import { readPageGrid } from "./timelineRipple";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitions";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
 import { leaveShapesAtCountInTransaction } from "./shapeRecipes";
+import { dropWalkLanesInTransaction } from "./shapeWalkUpkeep";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import {
     isPageBox,
@@ -410,7 +411,8 @@ const planPoint = async (
 };
 
 /**
- * Writes `plan`: slot destinations first, then the deleted rows (with their
+ * Writes `plan`: the walks round a shape of the rows it changes end first (they walk straight,
+ * `dropWalkLanesInTransaction`), then slot destinations, then the deleted rows (with their
  * one-slot transitions and emptied timelines, as `clearOwnPageMoves`), then the new moves, each
  * in the page's own move over its range. Deleting before adding keeps every layer free of
  * overlaps at each statement (I-A3); the new rows go on a free layer and the edit's end works out
@@ -424,6 +426,15 @@ const writePlan = async (
         homes: [],
         slots: [],
     };
+    await dropWalkLanesInTransaction(
+        tx,
+        [...plan.setDestinations.map(({ row }) => row), ...plan.removed].map(
+            (row) => ({
+                transitionId: row.transitionId,
+                slotIndex: row.slotIndex,
+            }),
+        ),
+    );
     for (const { row, point } of plan.setDestinations) {
         await updateTimelineSlotDestinationInTransaction({
             tx,

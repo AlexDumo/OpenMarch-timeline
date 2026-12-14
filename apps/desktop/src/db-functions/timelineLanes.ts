@@ -375,6 +375,22 @@ export async function deleteRouteSourcesInTransaction(
         );
 }
 
+/**
+ * Ends the walks round a shape (`recipe` links, `timelineShapeWalk.ts`) that any of `routeIds`
+ * held: the route stays as it is, its walk the marcher's own from now on. For an edit that makes
+ * a route something the shape's walk no longer describes (a path drawn or written over it, a cut).
+ */
+export async function deleteRecipeLinksInTransaction(
+    tx: DbTransaction,
+    routeIds: readonly number[],
+): Promise<void> {
+    if (routeIds.length === 0) return;
+    const S = schema.timeline_route_sources;
+    await tx
+        .delete(S)
+        .where(and(eq(S.kind, "recipe"), inArray(S.route_id, [...routeIds])));
+}
+
 /** Raises the file's version to `version`; never lowers it. */
 async function raiseFileVersion(
     tx: DbTransaction,
