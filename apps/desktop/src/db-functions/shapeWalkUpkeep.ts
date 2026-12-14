@@ -47,6 +47,7 @@ import {
 } from "drizzle-orm";
 import {
     createResolver,
+    exactEnd,
     retimeExactPath,
     splitExactPath,
     TICKS_PER_BEAT,
@@ -768,21 +769,34 @@ const samePath = (raw: string | null | undefined, path: ExactPath): boolean => {
 // The invariant: walks are true
 // ---------------------------------------------------------------------------
 
-/** A link whose stored path isn't the walk it says */
+/** A link whose stored path isn't the walk it says, or doesn't play as one */
 export interface UntrueWalk {
     readonly routeId: number;
     readonly marcherId: number | null;
-    /** What's wrong: the walk it says can't be worked out, or the stored path isn't it */
-    readonly problem: WalkEndReason | "stale";
+    /**
+     * What's wrong: the walk it says can't be worked out, the stored path isn't it, or (with the
+     * playback check) the path doesn't start where its walker stands at its start (`offStart`) or
+     * doesn't end on its end spot (`offEnd`), so playback bends its ends onto them (EP-F)
+     */
+    readonly problem: WalkEndReason | "stale" | "offStart" | "offEnd";
 }
+
+/** How far a walk's path may be off its walker's spots and still play as stored */
+const ON_ITS_SPOTS = 1e-6;
 
 /**
  * **Walks are true** (D3): every walk link's stored path is the walk it says, worked out again
  * from the rows. Empty when they all are; the history fuzzer checks it after every edit, undo and
  * redo.
+ *
+ * With `playback`, each stored path is checked against how it plays too: it starts where its
+ * walker stands at its move's start (the resolver's) and ends on its row's end spot. Only checked
+ * on request: a member dragged off its spot, or a walk's end spot moved by an Expert edit, plays
+ * a bent walk until the link's next step (P6) decides what follows the shape.
  */
 export async function walksAreTrue(
     db: DbConnection | DbTransaction,
+    { playback = false }: { playback?: boolean } = {},
 ): Promise<UntrueWalk[]> {
     const sites = await readWalkSites(db);
     const derived = await deriveSites(db, sites);
@@ -791,6 +805,7 @@ export async function walksAreTrue(
         sites.map((s) => s.routeId),
     );
     const out: UntrueWalk[] = [];
+    const played: { site: WalkSite; path: ExactPath }[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
         if ("ended" in d)
@@ -805,7 +820,54 @@ export async function walksAreTrue(
                 marcherId: site.marcherId,
                 problem: "stale",
             });
+        else played.push({ site, path: d.path });
     });
+    if (playback && played.length > 0)
+        out.push(...(await offTheirSpots(db, played)));
+    return out;
+}
+
+/** The walks of `played` whose paths don't start where their walkers stand, or end off their end spots */
+async function offTheirSpots(
+    db: DbConnection | DbTransaction,
+    played: readonly { site: WalkSite; path: ExactPath }[],
+): Promise<UntrueWalk[]> {
+    const resolver = createResolver((await readTimelineTables(db)).snapshot);
+    const D = schema.timeline_slot_destinations;
+    const ends = await db
+        .select({
+            transitionId: D.transition_id,
+            slot: D.slot_index,
+            x: D.x,
+            y: D.y,
+        })
+        .from(D)
+        .where(
+            inArray(D.transition_id, [
+                ...new Set(played.map(({ site }) => site.lane!.transitionId)),
+            ]),
+        )
+        .all();
+    const endOf = new Map(ends.map((e) => [`${e.transitionId}:${e.slot}`, e]));
+    const off = (a: readonly number[], x: number, y: number) =>
+        Math.hypot(a[0]! - x, a[1]! - y) > ON_ITS_SPOTS;
+    const out: UntrueWalk[] = [];
+    for (const { site, path } of played) {
+        const lane = site.lane!;
+        const [x, y] = resolver.positionAt(site.marcherId!, lane.start);
+        const end = endOf.get(`${lane.transitionId}:${lane.slot}`);
+        const problem = off(path.from, x, y)
+            ? "offStart"
+            : !end || off(exactEnd(path), end.x, end.y)
+              ? "offEnd"
+              : null;
+        if (problem)
+            out.push({
+                routeId: site.routeId,
+                marcherId: site.marcherId,
+                problem,
+            });
+    }
     return out;
 }
 

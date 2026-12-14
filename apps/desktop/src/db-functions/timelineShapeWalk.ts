@@ -21,6 +21,7 @@ import { sameBeat } from "./shapeRecipes";
 import {
     claimedBy,
     deriveSites,
+    dropWalkLanesInTransaction,
     linkData,
     loopOf,
     markInForce,
@@ -39,6 +40,8 @@ import {
     type TimelineMoveResult,
 } from "./timelineMoves";
 import { refuse } from "./timelineErrors";
+import { clearOwnPageMoves } from "./timelineMoveHelpers";
+import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import { text } from "@/timeline/timelineText";
 
 /** What writing a walk did */
@@ -53,24 +56,28 @@ export interface ShapeWalkWritten {
 }
 
 /**
- * Writes the walks round shape `shapeKey` of `marcherIds` over the moves that bring them to count
- * `endBeat`, `spots` spots round its loop each, with their links: one exact path per member on its
- * own lane (`setExactPathsInTransaction`, one resolver for them all) and a `recipe` link on its
- * route. The members' end spots are the caller's to write first (`walkShapeRound`). A member whose
- * walk can't be made walks straight to its spot, as before: no move of its own ending there that
- * it starts, its move not starting at or after the shape's mark, not in the shape there, or one
- * the path writer would refuse on the row picked here (a shared spot, follow-the-leader, taken
- * over at its start), which the path is written on, never another of its rows in the move.
+ * Writes the walks round shape `shapeKey` of `marcherIds` over `[startBeat, endBeat]`, `spots`
+ * spots round its loop each, with their links: one exact path per member on its own lane
+ * (`setExactPathsInTransaction`, one resolver for them all) and a `recipe` link on its route. The
+ * members' end spots are the caller's to write first, dealt from where they stand at `startBeat`
+ * (`walkShapeRound`). A member whose walk can't be made walks straight to its spot, as before: no
+ * move of its own over the whole window that it starts (the row playing at `endBeat` must start
+ * at `startBeat`, where its end spot was dealt from), its move not starting at or after the
+ * shape's mark, not in the shape there, or one the path writer would refuse on the row picked here
+ * (a shared spot, follow-the-leader, taken over at its start), which the path is written on, never
+ * another of its rows in the move.
  */
 export async function writeShapeWalksInTransaction({
     tx,
     shapeKey,
+    startBeat,
     endBeat,
     spots,
     marcherIds,
 }: {
     tx: DbTransaction;
     shapeKey: number;
+    startBeat: number;
     endBeat: number;
     spots: number;
     marcherIds: readonly number[];
@@ -113,8 +120,13 @@ export async function writeShapeWalksInTransaction({
                     b.row.layer - a.row.layer ||
                     b.row.start_beat - a.row.start_beat,
             )[0];
-        // A walk is a whole move: the member starts it, from the move's start
-        if (!mine || mine.row.start_beat !== mine.transition.start_beat) {
+        // A walk is a whole move over the window: the member starts it, from the move's start,
+        // where its end spot was dealt from
+        if (
+            !mine ||
+            mine.row.start_beat !== mine.transition.start_beat ||
+            !sameBeat(mine.row.start_beat, startBeat)
+        ) {
             straight.push({ marcherId, reason: "notWholeMove" });
             continue;
         }
@@ -198,6 +210,10 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
  * window's end (`moveMarchersInTarget`, every member set, the ones landing where they stood too),
  * then its walk and link (`writeShapeWalksInTransaction`).
  *
+ * Walking again replaces what the members do inside the window: their rows and holds there go
+ * first (`clearWalkWindowInTransaction`: an earlier walk's parts, a cut, a count set inside), so
+ * each plays one fresh walk over the whole window, dealt from its start.
+ *
  * Refused (`E-ARGS`, nothing written): a target that isn't a window, a page or a count; no mark of
  * the shape at or before the window's start; a mark of it inside the window (the shape changes
  * there: a walk goes round a shape as it stands); a shape with no loop; or `spots` 0 or past
@@ -266,10 +282,17 @@ export async function walkShapeRound({
         target,
         moves,
         keepUnchanged: true,
+        beforeWrite: (tx, moving) =>
+            clearWalkWindowInTransaction(tx, {
+                start,
+                end,
+                marcherIds: moving.map((m) => m.marcherId),
+            }),
         afterWrite: async (tx, beat, ids) => {
             const these = await writeShapeWalksInTransaction({
                 tx,
                 shapeKey,
+                startBeat: start,
                 endBeat: beat,
                 spots,
                 marcherIds: ids.filter((id) => memberIds.has(id)),
@@ -282,4 +305,66 @@ export async function walkShapeRound({
         },
     });
     return { ...written, moves: result };
+}
+
+/**
+ * Clears what a walk over `[start, end]` replaces for `marcherIds` (`walkShapeRound`): each of
+ * their rows lying inside the window but not over all of it goes, with any walk on it (an earlier
+ * walk's parts, a move cut in two, a count set inside the page), and so does each of their holds
+ * starting inside it, a hold running past the window's end keeping its part after. The window's
+ * move is then theirs to write whole. A row over exactly the window stays: the edit sets it in
+ * place. What they do before and after the window is left alone, so they start from the same spot.
+ */
+export async function clearWalkWindowInTransaction(
+    tx: DbTransaction,
+    {
+        start,
+        end,
+        marcherIds,
+    }: { start: number; end: number; marcherIds: readonly number[] },
+): Promise<void> {
+    const ids = [...new Set(marcherIds)];
+    if (ids.length === 0 || !(end > start)) return;
+    const A = schema.timeline_assignments;
+    const inside = (
+        await tx
+            .select()
+            .from(A)
+            .where(
+                and(
+                    inArray(A.marcher_id, ids),
+                    sql`${A.start_beat} >= ${start - 1e-9}`,
+                    sql`${A.end_beat} <= ${end + 1e-9}`,
+                ),
+            )
+            .all()
+    ).filter(
+        (row) =>
+            !(sameBeat(row.start_beat, start) && sameBeat(row.end_beat, end)),
+    );
+    if (inside.length > 0) {
+        await dropWalkLanesInTransaction(
+            tx,
+            inside.map((row) => ({
+                transitionId: row.transition_id,
+                slotIndex: row.slot_index,
+            })),
+        );
+        await clearOwnPageMoves(tx, inside, {
+            tidyShared: true,
+            dropLeavers: [...new Set(inside.map((row) => row.marcher_id))],
+        });
+    }
+    if (!(await hasHeldMarksTable(tx))) return;
+    const H = schema.timeline_held_marks;
+    for (const mark of await readHeldMarks(tx, ids)) {
+        if (!(mark.start > start + 1e-9 && mark.start < end - 1e-9)) continue;
+        if (mark.end <= end + 1e-9 || !Number.isInteger(end))
+            await tx.delete(H).where(eq(H.id, mark.id));
+        else
+            await tx
+                .update(H)
+                .set({ start_beat: end })
+                .where(eq(H.id, mark.id));
+    }
 }

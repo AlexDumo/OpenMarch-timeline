@@ -1474,6 +1474,7 @@ export const moveMarchersInTarget = async ({
     keepLaterPages = false,
     keepUnchanged = false,
     onStart,
+    beforeWrite,
     afterWrite,
 }: {
     db: DbConnection;
@@ -1503,6 +1504,15 @@ export const moveMarchersInTarget = async ({
      */
     onStart?: () => void;
     /**
+     * Called inside the edit just before it writes, with the moves it will write (locked items
+     * left out), so a writer can clear what the edit replaces in the same undo step (a walk round
+     * a shape clears its members' rows inside its window, `walkShapeRound`)
+     */
+    beforeWrite?: (
+        tx: DbTransaction,
+        moves: readonly TimelineMarcherMove[],
+    ) => Promise<void>;
+    /**
      * Called inside the edit after the positions are written, once per move they went to
      * (`AfterWrite`), so app data about them (a shape recipe, which stands at a count, ADR 0006)
      * is part of the same undo step. Resolving to `false` every time says it wrote nothing, so an
@@ -1517,6 +1527,7 @@ export const moveMarchersInTarget = async ({
             // Locked items aren't edited: only an unlock lets them move (props epic step 2)
             const moves = await withoutLockedMovesInTransaction(tx, allMoves);
             if (moves.length === 0) throw new NothingWritten(emptyMoveResult());
+            await beforeWrite?.(tx, moves);
             return await editInTarget(tx, moves);
         });
     } catch (e) {
