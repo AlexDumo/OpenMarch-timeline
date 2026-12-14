@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { FieldProperties, Resolver } from "@openmarch/core";
+import { FieldProperties, type Resolver } from "@openmarch/core";
+import { schema } from "@/global/database/db";
 import { encodeId, encodeIds } from "@/agents/agentIds";
 import {
     readAllShapeRecipes,
@@ -13,7 +14,10 @@ import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
 import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
-import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
+import {
+    editingPositionAt,
+    type IsolationPlan,
+} from "@/timeline/timelineIsolationPlan";
 import { arcTool } from "@/shapes/arc/arcTool";
 import {
     arcEnds,
@@ -85,6 +89,17 @@ export const stepPointSchema = z
     .strict();
 
 export type StepPoint = z.infer<typeof stepPointSchema>;
+
+/** Reads the open show's `FieldProperties`, or null if the field isn't set up yet. */
+export async function readFieldProperties(
+    conn: DbConnection | DbTransaction,
+): Promise<FieldProperties | null> {
+    const row = await conn
+        .select({ json_data: schema.field_properties.json_data })
+        .from(schema.field_properties)
+        .get();
+    return row ? new FieldProperties(JSON.parse(row.json_data)) : null;
+}
 
 /** Round a coordinate or measurement in steps/degrees cleanly without float noise */
 export const roundSteps = (value: number): number =>
@@ -207,6 +222,8 @@ export function placedShapesFromSnapshot(
     recipes: readonly StoredShapeRecipe[],
     beat: number,
     resolver: Pick<Resolver, "positionAt">,
+    /** An isolated move's plan to read its members from; left out, the one being edited */
+    isolation?: IsolationPlan | null,
 ): PlacedBox[] {
     if (recipes.length === 0) return [];
     return boxesAt({
@@ -214,7 +231,7 @@ export function placedShapesFromSnapshot(
         beat,
         positionOf: (id) => {
             try {
-                const [x, y] = editingPositionAt(resolver, id, beat);
+                const [x, y] = editingPositionAt(resolver, id, beat, isolation);
                 return { x, y };
             } catch {
                 return undefined;
@@ -301,7 +318,7 @@ function describeArcParams(
 }
 
 /** A placed shape's parameters in steps and degrees, matching the names `place_shape` / `edit_shape` take */
-function describeShapeParams(
+export function describeShapeParams(
     box: PlacedBox,
     field: FieldProperties,
 ): Record<string, unknown> {
@@ -357,7 +374,10 @@ function describeShapeParams(
         center: toStepPoint(field, p.center),
         width_steps: roundSteps((2 * frame.halfWidth) / step),
         depth_steps: roundSteps((2 * frame.halfDepth) / step),
-        spacing_steps: interval === null ? null : roundSteps(interval / step),
+        // A group with no gap between members has no spacing to show or pass back
+        ...(interval === null
+            ? {}
+            : { spacing_steps: roundSteps(interval / step) }),
         rotation_degrees: roundSteps(rotationDegrees(p.rotation)),
     };
 }
