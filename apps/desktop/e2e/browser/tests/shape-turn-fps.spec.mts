@@ -50,6 +50,8 @@ const BAND: SeedPosition[] = Array.from({ length: 200 }, (_, i) => [
 
 test.use({
     appSettings: { optOutAnalytics: true, editorMode: "basic" },
+    // The live walks are drawn with the pathways on, as the straight walks are
+    uiSettings: { shapeWalks: true },
     seedSql: [
         ...seedShowSql({
             beats: 44,

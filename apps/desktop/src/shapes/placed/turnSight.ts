@@ -3,7 +3,6 @@ import {
     frameMotion,
     TICKS_PER_BEAT,
     type ExactPlayer,
-    type FrameMotion,
     type Resolver,
     type RouteFrame,
     type SpanInfo,
@@ -12,6 +11,7 @@ import {
 import { ORDER_MARK_KINDS } from "@/db-functions/shapeRecipes";
 import type { ShapeWalkLink } from "@/db-functions/shapeWalkUpkeep";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
+import { moveStart } from "../field/previewContext";
 import {
     getTimelineHost,
     resolverSpans,
@@ -39,8 +39,8 @@ import { recipeCount, sameCount } from "./recipeCount";
 import {
     moveRun,
     riderAt,
-    riderLine,
     runProgress,
+    walkLine,
     shapeBetween,
     loopLegLines,
     loopWalkVia,
@@ -48,10 +48,13 @@ import {
     type ShapeBetween,
 } from "./turnMotion";
 import {
+    riderRun,
     sameSlotMembers,
     shareOfTurn,
     turnFrameBetween,
+    type RiderPart,
     type TurnMark,
+    type TurnTransition,
 } from "./turnPairs";
 
 /**
@@ -65,7 +68,9 @@ import {
  *   selected as ever, with its handles.
  * - **Live walks.** While a mark's handle is dragged, the walks of the members who ride a turning
  *   move into or out of that mark, and of those who walk round the shape from it, worked out from
- *   the mark as dragged, in memory (`turnWalks`).
+ *   the mark as dragged, in memory (`turnWalks`). The walks into the mark are those inside the
+ *   edit window, as Preview plays them: on a turn cut at a count, from where each rider stands
+ *   part way round.
  *
  * Who rides is read as the turn upkeep lays it (`shapeTurnUpkeep.ts`, `riderRun`): a member
  * listed at the same slot in both marks, walking one unbroken run of founding moves between them,
@@ -87,6 +92,8 @@ export interface TurnReads {
     walk(transitionId: number, slot: number): ShapeWalkLink | null;
     /** The frame (R-21) the lane on a slot of a move is walked in, null for none */
     frame(transitionId: number, slot: number): RouteFrame | null;
+    /** A move's counts, and whether it follows the leader, as the turn upkeep reads them */
+    transition(transitionId: number): TurnTransition | undefined;
 }
 
 /** A shape's marks (no order marks), in count order */
@@ -371,6 +378,7 @@ export function turnWalks({
     count,
     recipes = usePlacedBoxStore.getState().recipes,
     reads = storeReads(),
+    windowStart = moveStart(),
 }: {
     box: PlacedBox;
     params: unknown;
@@ -379,6 +387,8 @@ export function turnWalks({
     count: number;
     recipes?: readonly PlacedRecipe[];
     reads?: TurnReads | null;
+    /** Where the edit window starts (the start flag, or the isolated move's start); null for none */
+    windowStart?: number | null;
 }): { into: TurnWalk[]; out: TurnWalk[] } {
     const none = { into: [], out: [] };
     if (!reads) return none;
@@ -415,22 +425,23 @@ export function turnWalks({
     };
     const at = new Map(spots.map((s) => [s.marcherId, { x: s.x, y: s.y }]));
     const before = beforeRecipe && turnMarkOf(beforeRecipe);
-    let after = afterRecipe && turnMarkOf(afterRecipe);
-    // A mark added between two keeps its own turn, and the next one the rest (D5)
-    if (!own && before && after) {
-        const shared = shareOfTurn(before, edited, after);
-        if (shared)
-            after = {
-                ...after,
-                params: withDrawnTurn(after.params, shared.after),
-            };
-    }
+    const after =
+        afterRecipe && nextMark(before, edited, turnMarkOf(afterRecipe), own);
     return {
+        // Inside the edit window, as Preview plays it: from where each one stands where it starts
         into: before
-            ? walksBetween(before, edited, reads, (id, run) => ({
-                  from: reads.positionAt(id, run.start),
-                  to: at.get(id),
-              }))
+            ? walksBetween(
+                  before,
+                  edited,
+                  reads,
+                  (id, run) => ({
+                      from: reads.positionAt(id, run.start),
+                      to: at.get(id),
+                  }),
+                  windowStart === null
+                      ? undefined
+                      : { start: windowStart, end: count },
+              )
             : [],
         out: [
             ...(after
@@ -442,6 +453,22 @@ export function turnWalks({
             ...round,
         ],
     };
+}
+
+/**
+ * The shape's next mark `after` the one being edited: as it is, or with the rest of the turn when
+ * the edit adds a mark between two (D5: the added one keeps its own turn)
+ */
+function nextMark(
+    before: TurnMark | undefined,
+    edited: TurnMark,
+    after: TurnMark,
+    own: boolean,
+): TurnMark {
+    const shared = !own && before && shareOfTurn(before, edited, after);
+    return shared
+        ? { ...after, params: withDrawnTurn(after.params, shared.after) }
+        : after;
 }
 
 /**
@@ -466,6 +493,8 @@ function walksRound({
     until: number | undefined;
     reads: TurnReads;
 }): TurnWalk[] {
+    // TODO(P8, the bean): walk routes get frames; walk each round the loop in its route's frame
+    // here too, as the outline mid-walk already reads them (`walkThrough`)
     const loop = box.kind.loop?.(params, box.spots);
     if (!loop) return [];
     const was = box.kind.loop?.(box.params, box.spots) ?? null;
@@ -534,7 +563,12 @@ function slotAt(loop: KindLoop, at: XY): number | null {
     return null;
 }
 
-/** The riders' walks of the move from mark `a` to mark `b`, from and to where `ends` puts them */
+/**
+ * The riders' walks of the move from mark `a` to mark `b`, each as the turn upkeep lays it
+ * (`riderRun`: who rides, and each of its moves' part of the turn), from and to where `ends` puts
+ * the member at its run's start and end. With `within` (the edit window), only the counts inside
+ * it: a rider part way through a turn cut at a count there starts where it stands, mid-turn.
+ */
 function walksBetween(
     a: TurnMark,
     b: TurnMark,
@@ -543,51 +577,95 @@ function walksBetween(
         marcherId: number,
         run: { start: number; end: number },
     ) => { from: XY | undefined; to: XY | undefined },
+    within?: { start: number; end: number },
 ): TurnWalk[] {
     const frame = turnFrameBetween(a, b);
     if (!frame) return [];
-    const motion = frameMotion(frame);
     const walks: TurnWalk[] = [];
     for (const id of sameSlotMembers(a, b)) {
         const spans = reads.spans(id);
         const run = moveRun(spans, a.beat, b.beat);
-        if (!run || !rides(spans, run, reads)) continue;
+        if (!run) continue;
         const { from, to } = ends(id, run);
-        if (from && to) walks.push(walkOf(id, motion, from, to));
+        if (!from || !to) continue;
+        const parts = riderRun({
+            marcherId: id,
+            from: a.beat,
+            to: b.beat,
+            frame,
+            spans,
+            transition: reads.transition,
+            // A lane that isn't a turn's: a drawn path, a group path, a walk round a shape
+            blocked: (transitionId, slot) =>
+                reads.lane(transitionId, slot) === "own",
+            at: (beat) =>
+                fieldXY(
+                    sameCount(beat, run.start)
+                        ? from
+                        : sameCount(beat, run.end)
+                          ? to
+                          : reads.positionAt(id, beat),
+                ),
+            linked: (transitionId, slot) =>
+                reads.lane(transitionId, slot) === "turn",
+        });
+        const walk = parts && partsWalk(id, parts, run, frame.turn, within);
+        if (walk) walks.push(walk);
     }
     return walks;
 }
 
-/** Whether a member rides its run: none of its moves there has a lane of its own that isn't a turn's */
-function rides(
-    spans: readonly SpanInfo[],
-    run: { start: number; end: number },
-    reads: TurnReads,
-): boolean {
-    return spans.every(
-        (s) =>
-            s.kind === "hold" ||
-            s.end <= run.start + 1e-9 ||
-            s.start >= run.end - 1e-9 ||
-            s.transitionId == null ||
-            s.slot == null ||
-            reads.lane(s.transitionId, s.slot) !== "own",
-    );
-}
+const fieldXY = (p: XY): [number, number] => [p.x, p.y];
 
-function walkOf(
+/**
+ * Member `marcherId`'s walk over the moves it rides (`parts`, one run's, in order), inside the
+ * counts `within` when given. At each count it stands where its move's route puts it (its part of
+ * the turn, from the move's start to its end), as played. Null when it doesn't walk there, or a
+ * move there isn't one it rides (a lane of its own), which leaves it drawn straight.
+ */
+function partsWalk(
     marcherId: number,
-    motion: FrameMotion,
-    from: XY,
-    to: XY,
-): TurnWalk {
-    const line = riderLine(motion, from, to);
+    parts: readonly RiderPart[],
+    run: { start: number; end: number },
+    turn: number,
+    within: { start: number; end: number } | undefined,
+): TurnWalk | null {
+    const lo = Math.max(run.start, within?.start ?? run.start);
+    const hi = Math.min(run.end, within?.end ?? run.end);
+    if (!(hi - lo > 1e-9)) return null;
+    const used = parts
+        .filter((part) => part.end > lo + 1e-9 && part.start < hi - 1e-9)
+        .map((part) => ({
+            part,
+            motion: frameMotion(part.frame),
+            A: { x: part.from[0], y: part.from[1] },
+            B: { x: part.to[0], y: part.to[1] },
+        }));
+    // Every count from `lo` to `hi` on a move it rides
+    let reach = lo;
+    for (const { part } of used) {
+        if (part.start > reach + 1e-9) return null;
+        reach = part.end;
+    }
+    if (reach < hi - 1e-9) return null;
+    const at = (p: number): XY => {
+        const beat = lo + Math.min(1, Math.max(0, p)) * (hi - lo);
+        const here =
+            used.find(({ part }) => beat <= part.end + 1e-9) ?? used.at(-1)!;
+        return riderAt(
+            here.motion,
+            here.A,
+            here.B,
+            (beat - here.part.start) / (here.part.end - here.part.start),
+        );
+    };
+    const line = walkLine(at, (turn * (hi - lo)) / (run.end - run.start));
     return {
         marcherId,
-        from,
-        to,
+        from: line[0]!,
+        to: line.at(-1)!,
         via: line.slice(1, -1),
-        at: (p) => riderAt(motion, from, to, p),
+        at,
     };
 }
 
@@ -702,5 +780,15 @@ export function readsOf(
         },
         frame: (transitionId, slot) =>
             lanes.get(`${transitionId}:${slot}`)?.frame ?? null,
+        transition: (transitionId) => {
+            const t = snapshot.transitions[transitionId];
+            return (
+                t && {
+                    start: t.start,
+                    end: t.end,
+                    followsLeader: t.style === "follow_the_leader",
+                }
+            );
+        },
     };
 }

@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
 import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
+import { addPageFlag } from "@/db-functions/pageFlags";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { queryClient } from "@/global/queryClient";
@@ -461,6 +462,64 @@ describeDbTests("seeing a turning shape", (it) => {
                 expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
             }
     });
+    it("split page part way through the turn: the later page's riders walk from where they stand mid-turn, as Preview plays them", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, shape } = await placedOnPage2(db, BOX);
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            rotation_degrees: 90,
+        });
+        // Split page at page 3's count 4: a flag at 21, the move cut there
+        await addPageFlag({ db, beat: 21, splitMoves: true });
+        await timelineResolverSettled();
+        await registerField(db, 25);
+        const resolver = useTimelineResolverStore.getState().resolver!;
+        const recipes = await readAllShapeRecipes(db);
+        const [box] = await readPlacedShapesAt(db, 25, resolver);
+        const walksFrom = (windowStart: number) =>
+            turnWalks({
+                box: box!,
+                params: box!.params,
+                spots: box!.recipe.members,
+                count: 25,
+                recipes,
+                windowStart,
+            }).into;
+
+        // The later page, 21 to 25: from where each rider stands at its flag, part way round,
+        // not from its spot on page 2
+        const later = walksFrom(21);
+        expect(later.map((w) => w.marcherId).sort()).toEqual(IDS);
+        for (const walk of later) {
+            const start = positionAt(walk.marcherId, 21);
+            expect(Math.abs(walk.from.x - start.x)).toBeLessThan(EXACT);
+            expect(Math.abs(walk.from.y - start.y)).toBeLessThan(EXACT);
+            const onPage2 = positionAt(walk.marcherId, 17);
+            expect(
+                Math.hypot(walk.from.x - onPage2.x, walk.from.y - onPage2.y),
+            ).toBeGreaterThan(1);
+            expect(walk.via.length).toBeGreaterThan(0);
+            for (const beat of [21, 21.5, 22.75, 24, 24.875, 25]) {
+                const got = walk.at((beat - 21) / 4);
+                const want = positionAt(walk.marcherId, beat);
+                expect(Math.abs(got.x - want.x)).toBeLessThan(EXACT);
+                expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
+            }
+        }
+
+        // A window from page 2's flag takes in both halves: the whole turn
+        for (const walk of walksFrom(17))
+            for (const beat of INSIDE) {
+                const got = walk.at((beat - 17) / 8);
+                const want = positionAt(walk.marcherId, beat);
+                expect(Math.abs(got.x - want.x)).toBeLessThan(EXACT);
+                expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
+            }
+    });
+
     it("walked round: mid-walk it's the shape where the walk started, every walker on it", async ({
         db,
         marchersAndPages: _,
@@ -691,6 +750,7 @@ describe("a walk round a shape, read as played", () => {
         spans: () => spans,
         positionAt: () => ({ x: 0, y: 0 }),
         lane: () => "own",
+        transition: () => undefined,
         walk: (t) => links.get(t) ?? null,
         frame: (t) => frames.get(t) ?? null,
     });

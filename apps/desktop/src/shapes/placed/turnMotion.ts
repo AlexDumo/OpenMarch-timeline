@@ -55,16 +55,20 @@ export function riderAt(motion: FrameMotion, A: XY, B: XY, p: number): XY {
  * and points between at most {@link SEGMENT_TURN} of turn apart
  */
 export function riderLine(motion: FrameMotion, A: XY, B: XY): XY[] {
+    return walkLine((p) => riderAt(motion, A, B, p), motion.frame.turn);
+}
+
+/**
+ * A walk that turns by `turn` (radians) as a line to draw, from where `at` puts it at progress 0
+ * to 1: its ends, and points between at most {@link SEGMENT_TURN} of turn apart
+ */
+export function walkLine(at: (p: number) => XY, turn: number): XY[] {
     const n = Math.min(
         MAX_SEGMENTS,
-        Math.max(
-            MIN_SEGMENTS,
-            Math.ceil(Math.abs(motion.frame.turn) / SEGMENT_TURN),
-        ),
+        Math.max(MIN_SEGMENTS, Math.ceil(Math.abs(turn) / SEGMENT_TURN)),
     );
-    const line: XY[] = [A];
-    for (let i = 1; i < n; i++) line.push(riderAt(motion, A, B, i / n));
-    line.push(B);
+    const line: XY[] = [];
+    for (let i = 0; i <= n; i++) line.push(at(i / n));
     return line;
 }
 

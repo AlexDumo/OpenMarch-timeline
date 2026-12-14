@@ -222,18 +222,20 @@ const drawingOf = memoDrawing(
             // While a gesture goes, where the marchers will stand, and who
             spots: targets,
             ...into,
-            // The walks of the members who ride a turn into or out of this mark, live (#355)
-            walks: changing
-                ? withTurnWalks(
-                      into?.walks ?? [],
-                      turnWalks({
-                          box: live.box,
-                          params: live.params,
-                          spots: targets,
-                          count: editedCount(live.box),
-                      }),
-                  )
-                : (into?.walks ?? []),
+            // The walks of the members who ride a turn into or out of this mark, live (#355), with
+            // the Pathways toggle as the straight walks are
+            walks:
+                changing && walks
+                    ? withTurnWalks(
+                          into?.walks ?? [],
+                          turnWalks({
+                              box: live.box,
+                              params: live.params,
+                              spots: targets,
+                              count: editedCount(live.box),
+                          }),
+                      )
+                    : (into?.walks ?? []),
             labels:
                 targets.length <= SPOT_LABEL_LIMIT
                     ? targets.map((t) => ({
