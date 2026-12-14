@@ -138,6 +138,21 @@ const SIX_FT = { fly: 1.37, header: 0.9 };
 const SWING = { fly: 66 * 0.0254, header: 44 * 0.0254 };
 
 /** A pole that turned and traveled: nothing lined up, every term in play. `reach` is how far, m. */
+/** `drive` with a performer 1.75 m tall standing where a six-foot mirror-image silk's middle would be, 0.9 m up them. */
+function standingIn(drive: SilkDriveInput): SilkDriveInput {
+    const p = [0, 0, 0];
+    silkPoint(
+        0.5,
+        0.5,
+        { ...SIX_FT, mirror: -1, wavePhase: 0, bellyPhase: 0, drive },
+        p,
+    );
+    return {
+        ...drive,
+        body: [...p.map((x, k) => x + 0.9 * drive.down[k]), 1.75],
+    };
+}
+
 function tumbling(seed: number, header: number, reach = 0.25): SilkDriveInput {
     let x = seed;
     const r = () => {
@@ -275,6 +290,40 @@ const CASES: Case[] = [
         bellyPhase: 0.4,
     },
     {
+        name: "hanging into its performer's body, the legs and the trunk",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 14,
+        drive: { ...silkRestDrive(0.9), body: [0.5, -1.2, 0.06, 1.75] },
+        wavePhase: 2.9,
+        bellyPhase: 0.7,
+    },
+    {
+        name: "a mirror image tumbling against its performer",
+        size: SIX_FT,
+        mirror: -1,
+        cut: 0,
+        silk: 15,
+        drive: standingIn({ ...tumbling(11, 0.9), down: [0.6, -0.8, 0] }),
+        wavePhase: 0.9,
+        bellyPhase: 3.8,
+    },
+    {
+        name: "laid out for a figure: level, fanned about a leaning pole",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 16,
+        drive: {
+            ...silkRestDrive(0.9, [0.3, -0.9, 0.316]),
+            hang: [0.72, 0, -0.69],
+            fan: 1.4,
+        },
+        wavePhase: 2.1,
+        bellyPhase: 5.2,
+    },
+    {
         name: "the swing cut's mirror image, tumbling, in the third row",
         size: SWING,
         mirror: -1,
@@ -377,6 +426,8 @@ describe("the silk's shader, run", () => {
             // the floats the shader was given
             const d = readSilkDrive(drives, c.silk * SILK_DRIVE_FLOATS);
             const cut = c.cut ? profiles[c.cut] : undefined;
+            // points the performer's body moved: a case with a body has some
+            let moved = 0;
             for (const u of US)
                 for (const v of VS) {
                     const o = k * 9;
@@ -388,6 +439,29 @@ describe("the silk's shader, run", () => {
                         p,
                         normal,
                     );
+                    if (c.drive.body) {
+                        const free = [0, 0, 0];
+                        silkPoint(
+                            u,
+                            v,
+                            {
+                                ...c.size,
+                                mirror: c.mirror,
+                                cut,
+                                ...d,
+                                drive: { ...d.drive, body: undefined },
+                            },
+                            free,
+                        );
+                        if (
+                            Math.hypot(
+                                free[0] - p[0],
+                                free[1] - p[1],
+                                free[2] - p[2],
+                            ) > 0.01
+                        )
+                            moved++;
+                    }
                     const off = Math.hypot(
                         got[o] - p[0],
                         got[o + 1] - p[1],
@@ -429,6 +503,8 @@ describe("the silk's shader, run", () => {
                     );
                     k++;
                 }
+            if (c.drive.body)
+                expect(moved, `${c.name}: points moved`).toBeGreaterThan(3);
         }
         expect(k).toBe(CASES.length * US.length * VS.length);
         // not vacuous: the cases differ, and the silk moved off the flat grid

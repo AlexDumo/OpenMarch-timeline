@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
     SILK_DRIVE_FLOATS,
     SILK_DRIVE_TEXELS,
+    SILK_FIGURE_FAN,
     SILK_READ_SECONDS,
     pastHornEvent,
     readSilkDrive,
     silkDrive,
     silkDriveShader,
     silkLagCounts,
+    silkSpread,
     writeSilkDrive,
 } from "../silkDrive";
 import {
@@ -199,9 +201,67 @@ describe("silkDrive", () => {
     });
 });
 
+describe("the body a silk goes around", () => {
+    it("stands at the performer's feet, in the silk's frame, as tall as it is told", () => {
+        // the silk frame 0.4 m to the performer's side and 1.5 m up, leaning 0.3 rad
+        const now = frame(0.3, [0.4, 1.5, 0.1]);
+        const d = silkDrive(...read(() => now), H, 0, 0, 0, 1, 1.75);
+        const b = d.body!;
+        expect(b[3]).toBe(1.75);
+        // back in the performer's space it is their origin
+        for (let r = 0; r < 3; r++)
+            expect(
+                now[r] * b[0] +
+                    now[4 + r] * b[1] +
+                    now[8 + r] * b[2] +
+                    now[12 + r],
+            ).toBeCloseTo(0, 9);
+        // no height given, or nothing to read: no body
+        expect(silkDrive(...read(() => now), H).body![3]).toBe(0);
+        const nan = frame(0).map(() => NaN);
+        expect(
+            Array.from(silkDrive(nan, [], H, 0, 0, 0, 1, 1.75).body!),
+        ).toEqual([0, 0, 0, 0]);
+    });
+});
+
+describe("silkSpread", () => {
+    it("lays a leaning pole's silk out level, square to the pole, away from the performer", () => {
+        for (const [lean, at] of [
+            [0.3, [0.4, 1.5, 0.1]],
+            [-0.5, [-0.3, 1.4, 0.2]],
+            [1.2, [0.2, 1.1, -0.3]],
+        ] as const) {
+            const now = frame(lean, [...at], 0.7);
+            const d = silkDrive(...read(() => now), H, 0, 0, 0, 1, 1.75);
+            expect(d.fan).toBe(0);
+            silkSpread(d, H);
+            expect(d.fan).toBe(SILK_FIGURE_FAN);
+            const hang = d.hang!;
+            expect(Math.hypot(hang[0], hang[1], hang[2])).toBeCloseTo(1, 9);
+            // level, and square to the pole
+            expect(
+                hang[0] * d.down[0] + hang[1] * d.down[1] + hang[2] * d.down[2],
+            ).toBeCloseTo(0, 9);
+            expect(hang[1]).toBeCloseTo(0, 9);
+            // away: from the feet toward the hoist's middle
+            const b = d.body!;
+            expect(
+                hang[0] * -b[0] + hang[1] * (-H / 2 - b[1]) + hang[2] * -b[2],
+            ).toBeGreaterThan(0);
+        }
+    });
+
+    it("lays an upright pole's silk out level along its fly", () => {
+        const d = silkDrive(...read(() => frame(0)), H);
+        silkSpread(d, H);
+        close(d.hang!, [1, 0, 0]);
+    });
+});
+
 describe("the drive texture", () => {
-    it("holds a drive and its phases in eleven texels, and reads them back", () => {
-        expect(SILK_DRIVE_TEXELS).toBe(11);
+    it("holds a drive and its phases in twelve texels, and reads them back", () => {
+        expect(SILK_DRIVE_TEXELS).toBe(12);
         const d: SilkDriveInput = {
             tops: [0, 1, 2, 3, 4].map((j) => [100 + j, 110 + j, 120 + j]),
             bottoms: [0, 1, 2, 3, 4].map((j) => [200 + j, 210 + j, 220 + j]),
@@ -209,6 +269,8 @@ describe("the drive texture", () => {
             drift: [16, 17, 18],
             height: 21,
             hang: [22, 23, 24],
+            body: [25, 26, 27, 28],
+            fan: 29,
         };
         const data = new Float32Array(SILK_DRIVE_FLOATS * 3);
         writeSilkDrive(data, SILK_DRIVE_FLOATS, d, 19, 20);
@@ -225,15 +287,15 @@ describe("the drive texture", () => {
             new Array(SILK_DRIVE_FLOATS).fill(0),
         );
         // texel by texel, as the shader unpacks them
-        expect(Array.from(data.subarray(44, 88))).toEqual([
+        expect(Array.from(data.subarray(48, 96))).toEqual([
             // the tops, with the drift and the phases
             100, 110, 120, 16, 101, 111, 121, 17, 102, 112, 122, 18, 103, 113,
             123, 19, 104, 114, 124, 20,
             // the bottoms, with the way down and the height
             200, 210, 220, 13, 201, 211, 221, 14, 202, 212, 222, 15, 203, 213,
-            223, 21, 204, 214, 224, 0,
-            // the hang
-            22, 23, 24, 0,
+            223, 21, 204, 214, 224, 29,
+            // the hang, and the body with its height
+            22, 23, 24, 0, 25, 26, 27, 28,
         ]);
         // a silk with no ground under it is given one far below, and one with no hang of its
         // own the hang from its pole as it stands: a mirror image's out of its other face
@@ -245,8 +307,11 @@ describe("the drive texture", () => {
             expect(data[40 + k]).toBeCloseTo(hang[k], 6);
         writeSilkDrive(data, 0, bare, 0, 0, -1);
         expect(data[42]).toBeCloseTo(-hang[2], 6);
+        // and no body
+        expect(Array.from(data.subarray(44, 48))).toEqual([0, 0, 0, 0]);
         const glsl = silkDriveShader(256);
-        expect(glsl).toContain("(silk % 256) * 11");
+        expect(glsl).toContain("(silk % 256) * 12");
+        expect(glsl).toContain("d.body = texelFetch(");
         expect(glsl).toContain("d.top[j] = a.xyz;");
         expect(glsl).toContain("phases = vec2(top[3], top[4]);");
     });
