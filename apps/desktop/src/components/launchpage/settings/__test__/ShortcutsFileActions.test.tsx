@@ -89,6 +89,43 @@ describe("ShortcutsFileActions", () => {
     const opens = (text: string, name = "from-school.json") =>
         openShortcutsFile.mockResolvedValue({ status: "opened", name, text });
 
+    it("says why an export failed in plain words, not a system code", async () => {
+        saveShortcutsFile.mockResolvedValue({
+            status: "failed",
+            reason: "EACCES",
+        });
+        render(<ShortcutSettings />, { wrapper: Providers });
+
+        fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+
+        expect(
+            await screen.findByText("Couldn't export the shortcuts"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "OpenMarch doesn't have permission to use that location. Choose another folder.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("EACCES")).not.toBeInTheDocument();
+    });
+
+    it("gives a generic sentence for an import failure it has no words for", async () => {
+        openShortcutsFile.mockResolvedValue({
+            status: "failed",
+            reason: "E_OTHER",
+        });
+        render(<ShortcutSettings />, { wrapper: Providers });
+
+        fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+
+        expect(
+            await screen.findByText(
+                "Something went wrong with the file. Try again, or choose another location.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("E_OTHER")).not.toBeInTheDocument();
+    });
+
     it("exports the changed shortcuts, which read back as the same set", async () => {
         act(() => {
             useShortcutOverridesStore

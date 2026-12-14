@@ -11,6 +11,7 @@ import {
     Button,
 } from "@openmarch/ui";
 import { currentShortcutOS } from "@/shortcuts/platform";
+import { fileErrorKey } from "@/shortcuts/shortcutsFileErrors";
 import { OS_NAMES } from "@/shortcuts/reserved";
 import {
     parseShortcutsFile,
@@ -45,9 +46,12 @@ export default function ShortcutsFileActions({
     const [pending, setPending] = useState<ShortcutsImport | null>(null);
     const os = currentShortcutOS();
 
-    /** A failure toast, with the system's error code (never a path) under it when there is one */
+    /** A failure toast, with the reason in plain words under it when there is one (never a path) */
     const failed = (key: string, reason?: string) =>
-        toast.error(t(key), reason ? { description: reason } : undefined);
+        toast.error(
+            t(key),
+            reason ? { description: t(fileErrorKey(reason)) } : undefined,
+        );
 
     const exportFile = async () => {
         setBusy(true);

@@ -16,6 +16,11 @@ import {
     subscribeFieldLayers,
 } from "@/components/canvas/fieldLayers";
 import { webChannel } from "@/utilities/webBuild";
+import { isPlaywrightSession } from "@/utilities/playwrightSession";
+
+// Scenario-only: lets a browser test raise a toast with a button while a modal is open
+if (isPlaywrightSession())
+    (window as unknown as { __testToast?: typeof toast }).__testToast = toast;
 
 const GAP = 8;
 /** Toasts' distance from the window's edges */
@@ -166,6 +171,10 @@ export function useTapToDismiss(enabled: boolean) {
  * layer, so toasts inside it stayed under a sheet over the app (the web editor's Settings) however
  * high their z-index.
  *
+ * A modal's outside-press handling leaves toasts alone (`ignoreToasterInteraction` in the shared
+ * Dialog and the Settings sheet), and the toaster sets `pointer-events: auto` against the `none`
+ * Radix puts on `<body>` while a modal is open, so a toast's button works over a modal.
+ *
  * What this changes (fork #1497): toasts now draw above every modal and its overlay — dialogs,
  * sheets and their dimmed backdrops — in the editor, on the launch page and in the Settings window,
  * where before a modal covered any toast raised while it was open.
@@ -185,7 +194,14 @@ export default function Toaster() {
             visibleToasts={6}
             offset={edges}
             mobileOffset={edges}
-            style={{ "--width": "320px" } as React.CSSProperties}
+            // Radix sets `pointer-events: none` on <body> while a modal is open, and the toaster
+            // (now in <body>) inherits it, leaving a toast's button visible but dead
+            style={
+                {
+                    "--width": "320px",
+                    pointerEvents: "auto",
+                } as React.CSSProperties
+            }
             {...(isTouch
                 ? {
                       position: overlayOpen
