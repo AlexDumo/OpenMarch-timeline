@@ -418,6 +418,8 @@ describe("WelcomeFlow", () => {
         expect(slideTitles).toEqual([
             "The timeline",
             "Shapes",
+            "Follow the leader",
+            "Copy and paste formations",
             "The 3D View",
             "Props",
             "Edit music",
@@ -511,7 +513,7 @@ describe("WelcomeFlow", () => {
         fireEvent.keyDown(window, { key: "ArrowRight" });
         await screen.findByTestId("whats-new-slide-shapes");
         fireEvent.keyDown(window, { key: "ArrowRight" });
-        await screen.findByTestId("whats-new-slide-view3d");
+        await screen.findByTestId("whats-new-slide-follow");
         fireEvent.keyDown(window, { key: "ArrowLeft" });
         await screen.findByTestId("whats-new-slide-shapes");
         // Modified arrows are left alone.

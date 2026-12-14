@@ -10,11 +10,14 @@ import propsVideo from "@/assets/welcome/whats-new/props.mp4";
 import propsPoster from "@/assets/welcome/whats-new/props.webp";
 import tempoVideo from "@/assets/welcome/whats-new/tempo.mp4";
 import tempoPoster from "@/assets/welcome/whats-new/tempo.webp";
-import pathwaysPoster from "@/assets/welcome/whats-new/pathways.webp";
+import followVideo from "@/assets/welcome/whats-new/follow.mp4";
+import followPoster from "@/assets/welcome/whats-new/follow.webp";
+import copyVideo from "@/assets/welcome/whats-new/copy.mp4";
+import copyPoster from "@/assets/welcome/whats-new/copy.webp";
 import { siteUrl } from "@/global/siteUrl";
 
 /** Features with a slide written before they reached main. */
-export type UpcomingFeature = "tempoMode" | "pathways";
+export type UpcomingFeature = "tempoMode";
 
 /**
  * Which upcoming features are on main. A slide that `requires` one stays hidden until its
@@ -23,8 +26,6 @@ export type UpcomingFeature = "tempoMode" | "pathways";
  */
 export const SHIPPED_FEATURES: Record<UpcomingFeature, boolean> = {
     tempoMode: true,
-    // Turn on when fork PR #674 (pathways: the Path pen) merges.
-    pathways: false,
 };
 
 /**
@@ -68,11 +69,11 @@ const slide = (
 export const ALL_WHATS_NEW_SLIDES: readonly WhatsNewSlide[] = [
     slide("timeline", { video: timelineVideo, poster: timelinePoster }),
     slide("shapes", { video: shapesVideo, poster: shapesPoster }),
+    slide("follow", { video: followVideo, poster: followPoster }),
+    slide("copy", { video: copyVideo, poster: copyPoster }),
     slide("view3d", { video: view3dVideo, poster: view3dPoster }),
     slide("props", { video: propsVideo, poster: propsPoster }),
     slide("tempo", { video: tempoVideo, poster: tempoPoster }, "tempoMode"),
-    // Placeholder poster; record pathways.mp4 when #674 lands.
-    slide("pathways", { poster: pathwaysPoster }, "pathways"),
 ];
 
 /** The slides to show: those whose feature is on main, or all of them when previewing. */

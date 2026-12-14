@@ -11,6 +11,7 @@ sidebar:
 
 import Media from "@/components/docs/Media.astro";
 import Kbd from "@/components/docs/Kbd.astro";
+import Ui from "@/components/docs/Ui.astro";
 
 OpenMarch 0.2 changes how drill is written: pages now sit on a timeline, marchers can move on their own schedule within and across pages, and the field has proper shape tools. Shows from 0.1.7 open in 0.2 after a one-time conversion; [Coming from OpenMarch 0.1](/guides/start/coming-from-0-1/) explains what changes.
 
@@ -36,6 +37,29 @@ Draw a box, circle, line, curve or arc on the field and place the selected march
 <Media
   id="shapes-draw-box"
   alt="B is pressed and a drag beside a row of trumpets draws a 4 × 3 box of spots. Selecting Place moves the trumpets onto the spots."
+/>
+
+## Follow the leader
+
+Drag a trail out of the end of a line, and the whole line follows its leader along it, each marcher turning where the one ahead turned. You can also ripple a line into its next form and choose which end leads. See [Follow the leader](/guides/paths/follow-the-leader/).
+
+<Media
+  id="whats-new-follow"
+  alt="A show playing on the field: two long lines of marchers follow their leaders around an oval between the 40s, each marcher turning where the one ahead of it turned, while the rest of the band moves around them."
+/>
+
+## Copy and paste formations
+
+Copy where a group of marchers stands, or a whole shape, and paste it onto other marchers. <Ui k="actions.edit.pasteMirrored" /> puts its mirror image on the other side of the field, across the 50 or any line you choose. See [Copy a formation onto other marchers](/guides/shapes/copy-and-paste/).
+
+<Media
+  id="shapes-paste"
+  alt="A box of twelve marchers, three rows of four, has been copied. A row of eight other marchers is selected. Paste shows the box laid out for eight, two rows of four, as an open shape centered on the row, and selecting Place moves the eight onto its spots."
+/>
+
+<Media
+  id="shapes-paste-mirrored"
+  alt="A section of marchers copied and pasted mirrored: its mirror image appears on the other side of the 50, with a pink mirror point and a dashed pink line through it named On 50 at the top of the field. Under the paste, the floating editor shows Mirror with Side to side selected, Front to back and Both, then Recalculate and Place."
 />
 
 ## Edit music
@@ -64,7 +88,7 @@ Draw props on the field, size and turn them, and move them on the timeline like 
 ## Beyond the desktop
 
 - The web editor runs OpenMarch in a browser, and keeps your shows in the browser's own storage.
-- On a tablet, fingers and a pen write drill, in a layout made for touch: [Use OpenMarch on a tablet](/guides/workspace/on-a-tablet/).
+- On a tablet, fingers and a pen write drill, in a layout made for touch. Tablet support is in preview: [Use OpenMarch on a tablet](/guides/workspace/on-a-tablet/).
 - Video export makes a video of the show from the field.
 
 See [Install OpenMarch](/guides/start/install/) and [Export a video](/guides/files/export-video/).
