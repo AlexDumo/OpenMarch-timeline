@@ -23,9 +23,12 @@ import {
 import { resizeTimeline } from "../timelineResize";
 import { drawRoute } from "../timelineRoutes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
-import { walkShapeRound } from "../timelineShapeWalk";
+import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
 import {
     CENTER,
+    dragAsCanvas,
+    editCircle,
+    links,
     moves,
     N,
     placeCircle,
@@ -50,7 +53,8 @@ import {
  * page that only carries the shape (where the walk lands, or the page after; in Expert or Basic,
  * which ends a walker's walk); two members
  * trading starting spots; the mark's circle made wider or narrower (with and without its members
- * moving onto it); the walk's move or the next made longer or shorter; counts added or taken out
+ * moving onto it); a member added to it or taken out where it's placed (P6); Unlink from shape on
+ * one member's walk; the walk's move or the next made longer or shorter; counts added or taken out
  * around the walk; a path drawn over a member's walk; cuts in the walk (and in its parts); the
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
  * mark deleted; a page deleted; a member deleted; and the walk done again from the mark or from
@@ -80,12 +84,22 @@ type Step =
           dy: number;
           basic: boolean;
       }
+    | {
+          kind: "canvasDrag";
+          member: number;
+          where: "mark" | "home" | "end" | "next";
+          dx: number;
+          dy: number;
+          basic: boolean;
+      }
     | { kind: "counts"; insert: boolean; at: number; keep: boolean }
     | { kind: "ungroup"; later: boolean }
     | { kind: "takeover"; count: number; later: boolean }
     | { kind: "deletePage"; order: number }
     | { kind: "deleteMarcher"; member: number }
     | { kind: "reshape"; interval: number; move: boolean }
+    | { kind: "members"; more: boolean; interval: number }
+    | { kind: "unlink"; link: number }
     | { kind: "retime"; by: number; next: boolean }
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
@@ -147,6 +161,37 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("members" as const),
+            more: fc.boolean(),
+            interval: fc.constantFrom(16, 24, 40),
+        }),
+    },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("canvasDrag" as const),
+            member,
+            where: fc.constantFrom(
+                "mark" as const,
+                "home" as const,
+                "end" as const,
+                "next" as const,
+            ),
+            dx: fc.constantFrom(0, 0.5, 3),
+            dy: fc.constantFrom(0, -2),
+            basic: fc.boolean(),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("unlink" as const),
+            link: fc.integer({ min: 0, max: 2 * N }),
+        }),
+    },
     {
         weight: 2,
         arbitrary: fc.record({
@@ -313,6 +358,7 @@ async function run(
     s: Step,
     shapeKey: number,
     members: readonly number[],
+    extra: number,
     floor: number,
 ): Promise<string> {
     const { markTarget, markBeat, walkMove, next } = await showMoves(db, show);
@@ -348,6 +394,26 @@ async function run(
                               ]
                             : [{ marcherId: m, x: mx + 2, y: my }],
                 });
+                return said;
+            }
+            case "canvasDrag": {
+                // As the field drags: the drag's own shape bookkeeping (a member dragged off
+                // leaves; at a count the shape is only carried to, a mark of it is saved there)
+                const move = s.where === "next" ? next : walkMove;
+                const [target, beat]: [TimelineEditTarget, number] =
+                    s.where === "mark"
+                        ? [markTarget, markBeat]
+                        : s.where === "home"
+                          ? [{ kind: "home" }, 0]
+                          : [
+                                s.basic ? pointAtEnd(move) : range(move),
+                                move.end_beat,
+                            ];
+                const m = members[s.member]!;
+                const [x, y] = (await resolverOf(db)).positionAt(m, beat);
+                await dragAsCanvas(db, target, beat, [
+                    { marcherId: m, x: x + s.dx, y: y + s.dy },
+                ]);
                 return said;
             }
             case "carriedDrag": {
@@ -410,6 +476,25 @@ async function run(
                     await transactionWithHistory(db, "editShape", (tx) =>
                         save(tx),
                     );
+                return said;
+            }
+            case "members": {
+                // The circle edited where it's placed with one more member, or one fewer
+                if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
+                await editCircle(
+                    db,
+                    shapeKey,
+                    s.more ? [...members, extra] : members.slice(1),
+                    outlineCircle(CENTER, s.interval, 0),
+                    markTarget,
+                );
+                return said;
+            }
+            case "unlink": {
+                const rows = await links(db);
+                if (rows.length === 0) return `${said} (no links)`;
+                const routeId = rows[s.link % rows.length]!.route_id;
+                await unlinkShapeWalks({ db, routeIds: [routeId] });
                 return said;
             }
             case "retime": {
@@ -678,6 +763,7 @@ describeDbTests("Walks are true (property)", (it) => {
             { timeout: Math.max(60_000, RUNS * 30_000) },
             async ({ db, marchersAndPages: _ }) => {
                 const { shapeKey, members, walking } = await setUp(db, show);
+                const extra = (await resolverOf(db)).marcherIds()[N]!;
                 expect(walking).toBe(N);
                 expect(spots).toHaveLength(N);
                 expect(await walksAreTrue(db)).toEqual([]);
@@ -697,6 +783,7 @@ describeDbTests("Walks are true (property)", (it) => {
                                             s,
                                             shapeKey,
                                             members,
+                                            extra,
                                             startGroups,
                                         ),
                                     );

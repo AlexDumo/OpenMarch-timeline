@@ -444,6 +444,8 @@
             "followKeywords": "follow leader trail line snake file ftl reverse path",
             "reverse": "Reverse leader",
             "removeTrail": "Remove trail",
+            "unlinkFromShape": "Unlink from shape",
+            "unlinkFromShapeKeywords": "walk round shape link follow detach circle",
             "followPreview": "Preview the follow walk",
             "followEndsTrail": "Follow: ends from the trail",
             "followEndsKeep": "Follow: keep end spots",
@@ -4089,7 +4091,8 @@
                 "notPlaced": "The shape isn't placed where the walk starts",
                 "changesInside": "The shape changes during this move. A walk goes round the shape as it stands",
                 "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
-                "spots": "A walk goes 1 to {most} spots round, either way"
+                "spots": "A walk goes 1 to {most} spots round, either way",
+                "noneOnSpot": "No marcher in the shape stands on their spot where the walk starts"
             }
         },
         "expertHolds": {
@@ -6420,6 +6423,16 @@
             "alone": "This marcher is alone on its path: Edit path changes it",
             "severalSelected": "Click one of them again to pick just that marcher, then edit their line",
             "noneSelected": "Select a marcher on the group path to edit their line"
+        },
+        "walk": {
+            "followsPage": "Follows {shape} (page {page})",
+            "followsCount": "Follows {shape} (count {count})",
+            "shape": "Shape",
+            "followsTip": "This path walks round the shape. Change the shape there and the walk follows it",
+            "unlinkPlaying": "Pause to unlink from the shape",
+            "unlinkDrawing": "Finish or cancel the path first",
+            "unlinkNoWalk": "Select a marcher walking round a shape",
+            "unlinkError": "Couldn't unlink from the shape"
         }
     },
     "help": {
