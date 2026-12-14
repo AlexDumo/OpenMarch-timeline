@@ -223,42 +223,67 @@ async function marchersWithChangedMoves(tx: DbTransaction): Promise<number[]> {
         .filter((id) => Number.isInteger(id));
 }
 
+/** A move's end spot, as the change log stores it */
+export interface LoggedSpot {
+    readonly transition: number;
+    readonly slot: number;
+    readonly x: number;
+    readonly y: number;
+}
+
 /**
- * The moves whose end spot the edit wrote, by slot (`slotKey`), from the change log: a spot moved,
- * or a new one that isn't where a spot the edit took away stood (a rebuilt row keeps its stops).
- * A stop off the turn's walk that the edit wrote is the member's own.
+ * The moves whose end spot an edit wrote, by slot (`slotKey`), from its changes to spots: a spot
+ * moved, or a new one that isn't where a spot the edit took away stood (a rebuilt row keeps its
+ * stops). A spot moved to where a spot of the same move the edit took away stood is a slot moved
+ * down when a marcher left (slot compaction), not a stop written.
+ */
+export function stopsWrittenAmong(
+    changes: readonly {
+        readonly before: LoggedSpot | null;
+        readonly after: LoggedSpot | null;
+    }[],
+): Set<string> {
+    const gone = changes.flatMap(({ before, after }) =>
+        before && !after ? [before] : [],
+    );
+    const stoodThere = (spot: LoggedSpot, sameMove: boolean) =>
+        gone.some(
+            (g) =>
+                g.x === spot.x &&
+                g.y === spot.y &&
+                (!sameMove || g.transition === spot.transition),
+        );
+    const written = new Set<string>();
+    for (const { before, after } of changes) {
+        if (!after) continue;
+        const moved = before
+            ? (before.x !== after.x || before.y !== after.y) &&
+              !stoodThere(after, true)
+            : !stoodThere(after, false);
+        if (moved) written.add(slotKey(after.transition, after.slot));
+    }
+    return written;
+}
+
+/**
+ * The moves whose end spot the edit wrote (`stopsWrittenAmong`), from the change log. A stop off
+ * the turn's walk that the edit wrote is the member's own.
  */
 async function stopsWrittenIn(tx: DbTransaction): Promise<Set<string>> {
     const rows = (await tx.all(sql`
         SELECT "before" AS b, "after" AS a FROM timeline_change_log
          WHERE tbl = 'slot_destinations'
     `)) as unknown[];
-    interface Spot {
-        transition: number;
-        slot: number;
-        x: number;
-        y: number;
-    }
-    const images = rows.map((row) => {
-        const [b, a] = Array.isArray(row)
-            ? row
-            : [(row as { b: unknown }).b, (row as { a: unknown }).a];
-        const parse = (v: unknown) =>
-            typeof v === "string" ? (JSON.parse(v) as Spot) : null;
-        return { before: parse(b), after: parse(a) };
-    });
-    const gone = images.flatMap(({ before, after }) =>
-        before && !after ? [before] : [],
+    return stopsWrittenAmong(
+        rows.map((row) => {
+            const [b, a] = Array.isArray(row)
+                ? row
+                : [(row as { b: unknown }).b, (row as { a: unknown }).a];
+            const parse = (v: unknown) =>
+                typeof v === "string" ? (JSON.parse(v) as LoggedSpot) : null;
+            return { before: parse(b), after: parse(a) };
+        }),
     );
-    const written = new Set<string>();
-    for (const { before, after } of images) {
-        if (!after) continue;
-        const moved = before
-            ? before.x !== after.x || before.y !== after.y
-            : !gone.some((g) => g.x === after.x && g.y === after.y);
-        if (moved) written.add(slotKey(after.transition, after.slot));
-    }
-    return written;
 }
 
 /** The shape keys whose marks list any of `marcherIds` */
@@ -813,8 +838,23 @@ export async function keepShapeTurnsTrueInTransaction(
     before: readonly TurnLinkBefore[] | null = null,
 ): Promise<ShapeTurnReport | null> {
     const pass = await keepTurnsTrue(tx);
-    const report = pass?.report ?? null;
-    if (!before?.length) return report;
+    if (!before?.length) return pass?.report ?? null;
+    // A link the pass ended with no walker on its lane is whoever walked it before the edit
+    // (the commit check refuses a rider's route nobody walks, so this is only a backstop)
+    const walkedBy = new Map(
+        before.map((link) => [link.linkId, link.marcherId]),
+    );
+    const report = pass && {
+        ...pass.report,
+        ended: pass.report.ended.map((link, i) =>
+            link.marcherId !== null
+                ? link
+                : {
+                      ...link,
+                      marcherId: walkedBy.get(pass.endedIds[i]!) ?? null,
+                  },
+        ),
+    };
     const ended = await linksTheEditEnded(tx, before, pass?.endedIds ?? []);
     if (ended.length === 0) return report;
     return report

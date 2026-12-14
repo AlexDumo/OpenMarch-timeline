@@ -296,14 +296,25 @@ describe("who rides", () => {
         const parts = run(spans, { blocked: (id) => id === 8 })!;
         expect(parts.map((p) => [p.start, p.end])).toEqual([[12, 16]]);
         expect(parts[0]!.frame.turn).toBeCloseTo(QUARTER / 2, 12);
-        // Unless its stop is off the walk: then it's the member's own
+        // Its stop is that move's end: off the walk (the marks changed since), it stays, and the
+        // riding move rides its part from it
         const walk = onWalk(spans);
+        const left = (beat: number): [number, number] =>
+            beat === 12 ? [walk(12)[0] + 2, walk(12)[1]] : walk(beat);
+        const from = run(spans, {
+            blocked: (id) => id === 8,
+            linked: () => true,
+            at: left,
+        })!;
+        expect(from.map((p) => [p.start, p.end])).toEqual([[12, 16]]);
+        expect(from[0]!.from).toEqual(left(12));
+        expect(from[0]!.stop).toBeUndefined();
+        // Set there by hand in this edit, it's the member's own
         expect(
             run(spans, {
                 blocked: (id) => id === 8,
-                linked: () => true,
-                at: (beat) =>
-                    beat === 12 ? [walk(12)[0] + 2, walk(12)[1]] : walk(beat),
+                at: left,
+                wrote: (id) => id === 8,
             }),
         ).toBeNull();
     });

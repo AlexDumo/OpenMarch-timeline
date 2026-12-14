@@ -23,6 +23,7 @@ import {
     readHeldUpkeepBefore,
 } from "./timelineHeldUpkeep";
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
+import { keepLinkedWalksTrueInTransaction } from "./shapeWalkUpkeep";
 import {
     keepShapeTurnsTrueInTransaction,
     readTurnLinksBefore,
@@ -359,6 +360,10 @@ export const transactionWithHistory = async <T>(
                     tx,
                     turnLinksBefore,
                 );
+                // Walks round a shape follow their shape's marks and their members' rows: each
+                // link whose shape or member the edit changed is worked out again, or ends (bean
+                // council D3, #1208)
+                await keepLinkedWalksTrueInTransaction(tx);
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 

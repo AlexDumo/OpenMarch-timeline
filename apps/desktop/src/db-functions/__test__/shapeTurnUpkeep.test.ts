@@ -1,7 +1,7 @@
 /* eslint-disable max-lines-per-function */
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import {
     performRedo,
@@ -16,12 +16,14 @@ import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
 import {
     onShapeTurnReport,
     shapeTurnsOutOfTrue,
+    stopsWrittenAmong,
     type ShapeTurnReport,
 } from "@/db-functions/shapeTurnUpkeep";
 import {
     drawnLanesOfTransitions,
     dropRiderLanesInTransaction,
     riderRoutesOf,
+    slotKey,
 } from "@/db-functions/timelineLanes";
 import {
     arcPoint,
@@ -30,6 +32,7 @@ import {
     validateRouteGeometry,
     type RouteGeometry,
 } from "@openmarch/core";
+import { noteShapeMarksEdited } from "@/db-functions/shapeMarksEdited";
 import {
     deleteMarchers,
     getMarcherRowsIncludingItems,
@@ -737,6 +740,48 @@ describeDbTests("turning shapes", (it) => {
         }
     });
 
+    it("an edit that takes a rider's lane away and leaves its link is refused before the pass, so no ended link is nobody's", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        const key = (await markAt(db, 25)).shapeKey;
+        const L = schema.timeline_lanes;
+        const A = schema.timeline_assignments;
+        const lane = (await db
+            .select({ id: L.id })
+            .from(L)
+            .innerJoin(
+                A,
+                and(
+                    eq(A.transition_id, L.transition_id),
+                    eq(A.slot_index, L.slot_index),
+                ),
+            )
+            .where(eq(A.marcher_id, 1))
+            .get())!;
+        const before = await blends(db);
+        const reports: ShapeTurnReport[] = [];
+        const off = onShapeTurnReport((report) => reports.push(report));
+        try {
+            // Marcher 1's lane goes and its route and link stay, in an edit to the shape's marks:
+            // the commit check the pass runs first refuses a route nobody walks (E-R3)
+            await expect(
+                transactionWithHistory(db, "drop a lane", async (tx) => {
+                    await tx.delete(L).where(eq(L.id, lane.id));
+                    noteShapeMarksEdited(tx, [key]);
+                }),
+            ).rejects.toMatchObject({
+                name: "TimelineCommitViolationError",
+                message: expect.stringContaining("E-R3"),
+            });
+            expect(reports).toEqual([]);
+            expect(await blends(db)).toEqual(before);
+        } finally {
+            off();
+        }
+    });
+
     it("a report listener that throws doesn't stop the others hearing it, nor the edit", async ({
         db,
         marchersAndPages: _,
@@ -971,7 +1016,7 @@ describeDbTests("turning shapes", (it) => {
         expectRigid(IDS, 17, 21, Math.PI / 4);
     });
 
-    it("a walk round a shape's link isn't a rider: it locks Basic and stays when the riders go", async ({
+    it("a walk round a shape's link isn't a rider: it stays when the riders go, and neither locks Basic", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -1021,15 +1066,13 @@ describeDbTests("turning shapes", (it) => {
                 (l) => l.id,
             ),
         ).toContain(lane.id);
-        // It locks Basic like a drawn path; the riders still don't
+        // Neither locks Basic: a walk is the shape's too, and a Basic edit of its row ends it
+        // (#1208, `dropWalkLanesInTransaction`)
         const rows = (await readBasicRows(db, { marcherIds: IDS })).filter(
             (r) => r.start === 17 && r.end === 25,
         );
-        expect(
-            rows
-                .filter((r) => r.laned)
-                .map((r) => [r.transitionId, r.slotIndex]),
-        ).toEqual([[lane.transition_id, lane.slot_index]]);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.filter((r) => r.laned)).toEqual([]);
 
         // Taking the riders off leaves the walk's lane, route and link
         const dropped = await db.transaction((tx) =>
@@ -1102,6 +1145,51 @@ describeDbTests("turning shapes", (it) => {
         await timelineResolverSettled();
         expect((await blends(db)).links).toHaveLength(IDS.length);
         expectStraight(IDS, 17, 21, 19);
+        IDS.forEach((id, i) => {
+            expect(positionAt(id, 21)[0]).toBeCloseTo(at21[i]![0], 9);
+            expect(positionAt(id, 21)[1]).toBeCloseTo(at21[i]![1], 9);
+        });
+        expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("after Straight on one half of a cut turn, a change to the marks keeps the other half turning from its stop", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page3, onPage3 } = await turnedBox(db);
+        await splitTimelineAtBeat({
+            db,
+            timelineId: await riddenMove(db),
+            beat: 21,
+        });
+        await timelineResolverSettled();
+        const T = schema.timeline_transitions;
+        const first = (await db
+            .select({ timeline: T.timeline_id })
+            .from(T)
+            .where(and(eq(T.start_beat, 17), eq(T.end_beat, 21)))
+            .get())!.timeline;
+        await setMovePath({ db, timelineId: first, style: "direct" });
+        await timelineResolverSettled();
+        const at21 = IDS.map((id) => positionAt(id, 21));
+        const reports: ShapeTurnReport[] = [];
+        const off = onShapeTurnReport((report) => reports.push(report));
+        try {
+            // The later page's shape moves: the turn's walk runs elsewhere
+            const moved = await callAgent("edit_shape", {
+                shape: onPage3,
+                when: { page: `pg_${page3}` },
+                center: { x_steps: 6, y_steps: 24 },
+            });
+            expect(moved).toMatchObject({ ok: true });
+            await timelineResolverSettled();
+        } finally {
+            off();
+        }
+        expect(reports.flatMap((r) => r.ended)).toEqual([]);
+        expect((await blends(db)).links).toHaveLength(IDS.length);
+        // The straight half ends where it did; the other half turns on from there
         IDS.forEach((id, i) => {
             expect(positionAt(id, 21)[0]).toBeCloseTo(at21[i]![0], 9);
             expect(positionAt(id, 21)[1]).toBeCloseTo(at21[i]![1], 9);
@@ -1235,5 +1323,33 @@ describeDbTests("turning shapes", (it) => {
             center: { x_steps: 1, y_steps: 30 },
         });
         expect(edited).toMatchObject({ ok: true });
+    });
+});
+
+describe("the stops an edit wrote", () => {
+    const spot = (transition: number, slot: number, x: number, y: number) => ({
+        transition,
+        slot,
+        x,
+        y,
+    });
+
+    test("a slot moved down when a marcher left isn't a stop the edit wrote; a spot moved is", () => {
+        expect(
+            stopsWrittenAmong([
+                // Slot compaction: slot 1 takes slot 3's spot, and slot 3 goes
+                { before: spot(7, 1, 10, 20), after: spot(7, 1, 30, 40) },
+                { before: spot(7, 3, 30, 40), after: null },
+                // A stop moved by hand
+                { before: spot(8, 0, 1, 2), after: spot(8, 0, 5, 6) },
+                // Moved to where another move's spot stood: still written
+                { before: spot(9, 0, 1, 1), after: spot(9, 0, 30, 40) },
+                // A rebuilt row's new spot where an old one stood keeps it; a new one elsewhere
+                // is written
+                { before: spot(5, 0, 50, 60), after: null },
+                { before: null, after: spot(11, 0, 50, 60) },
+                { before: null, after: spot(11, 1, 70, 80) },
+            ]),
+        ).toEqual(new Set([slotKey(8, 0), slotKey(9, 0), slotKey(11, 1)]));
     });
 });

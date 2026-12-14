@@ -10,8 +10,11 @@ import { pageEndBeat } from "./pageEndBeat";
  * Page-relative tools; P8.11). Pure. Every beat is a spec beat position.
  *
  * A page is named by its end flag: page N's flag is its end beat (`pageEndBeat`), and its box is
- * the range from the previous flag to its own. The first page (page 0) is home: its flag is show
- * time 0, written as beat 0, and it has no range.
+ * the range from its own first count to its flag, the page grid's box (`readPageGrid`), which every
+ * timeline write checks against. That is the previous flag, except after a count-in: page 1 can
+ * start after home's flag (`keepSecondBeatPageInTransaction`), and the counts between belong to no
+ * page. The first page (page 0) is home: its flag is show time 0, written as beat 0, and it has no
+ * range.
  */
 
 /** The fields of a page these rules read. `Page` satisfies this. */
@@ -24,7 +27,7 @@ export interface PageFlag<P extends FlagPage = FlagPage> {
     readonly page: P;
     /** Where the page's flag is: its end beat, or 0 for home */
     readonly flag: number;
-    /** The page's box, previous flag to its own flag; `null` for home */
+    /** The page's box, its first count to its own flag; `null` for home */
     readonly range: { readonly start: number; readonly end: number } | null;
 }
 
@@ -34,7 +37,7 @@ export function pageFlags<P extends FlagPage>(
 ): PageFlag<P>[] {
     return pages.map((page, index) => {
         if (index === 0) return { page, flag: 0, range: null };
-        const start = pageEndBeat(pages[index - 1]!);
+        const start = page.beats[0]?.index ?? pageEndBeat(pages[index - 1]!);
         return {
             page,
             flag: pageEndBeat(page),

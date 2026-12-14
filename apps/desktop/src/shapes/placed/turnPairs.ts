@@ -37,9 +37,10 @@ import { placedOf } from "./placedBox";
  * - **A stop of its own** inside the run (D5, "no other lane") means it walks straight. Where one
  *   move of the run ends and the next starts, it must stand on the turn's walk, as a cut at a count
  *   or a page split leaves it. Off the walk, the stop is its own when the edit wrote it (set there
- *   by hand) or when it isn't between two of the shape's rides. Between two rides that the edit
- *   didn't write (a cut's stop that a change to the marks left behind) it's carried onto the walk
- *   as the walk now runs, and the member rides on.
+ *   by hand). Next to a move with its own lane it stays, and the riding move rides its part from
+ *   it. Between two rides that the edit didn't write (a cut's stop that a change to the marks left
+ *   behind) it's carried onto the walk as the walk now runs, and the member rides on. Any other
+ *   stop off the walk is its own.
  */
 
 /** Below this a turn is no turn (radians), so float noise never writes a frame */
@@ -286,9 +287,10 @@ interface RunMove {
 /**
  * Where the member stands at each end of each move of `run` (from count `s`, `length` counts long), or
  * null when a stop between two of them is its own (see the module comment). A stop on the turn's
- * walk stays. A stop off it that the edit wrote, or that isn't between two of the pair's rides,
- * is its own. One between two of the pair's rides that the edit didn't write (a cut's, a page
- * split's, left behind by a change to the marks) is carried onto the walk.
+ * walk stays. A stop off it that the edit wrote is its own. One next to a move with its own lane
+ * stays, and the riding move rides from it. One between two of the pair's rides that the edit
+ * didn't write (a cut's, a page split's, left behind by a change to the marks) is carried onto the
+ * walk. Any other is its own.
  */
 function stopsOf(
     run: readonly RunMove[],
@@ -316,10 +318,15 @@ function stopsOf(
             out.push({ at: stop, carried: false });
             continue;
         }
+        // Set there by hand in this edit: its own
+        if (wrote(here.transitionId, here.slot)) return null;
+        // Next to a move with its own lane (a drawn path, Straight on one half of a cut): the
+        // stop is that move's end, and stays; the riding move rides its part from it
+        if (here.blocked || next.blocked) {
+            out.push({ at: stop, carried: false });
+            continue;
+        }
         const carried =
-            !wrote(here.transitionId, here.slot) &&
-            !here.blocked &&
-            !next.blocked &&
             linked(here.transitionId, here.slot) &&
             linked(next.transitionId, next.slot);
         if (!carried) return null;

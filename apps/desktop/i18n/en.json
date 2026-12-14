@@ -238,6 +238,8 @@
             "removeFromShapeKeywords": "remove take out drop open spot empty ring member shape",
             "matchPreviousPage": "Make shape match previous page",
             "matchPreviousPageKeywords": "match previous page same revert carry mark diamond shape change",
+            "walkRound": "Walk round shape",
+            "walkRoundKeywords": "walk round around circle lap slide rotate travel spots outline loop shape",
             "pickByHand": "Shape: Pick who goes where by hand",
             "previewMove": "Shape: Preview the move",
             "previewMoveKeywords": "preview play watch walk move stop"
@@ -2960,6 +2962,16 @@
                 "noMarkHere": "The shape doesn't change here, so it already matches the previous page",
                 "firstMark": "This is the shape's first page, so there's no previous page to match"
             },
+            "walkRound": {
+                "error": "Couldn't walk the shape round",
+                "playing": "Pause to walk the shape round",
+                "toolOpen": "Place or discard the open shape first",
+                "isolated": "Leave the isolated move to walk the shape round",
+                "noShape": "Select a shape first",
+                "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
+                "changesHere": "The shape changes on this page. Go to a later page to walk it round",
+                "pageOne": "Page 1 has no move to walk round in. Go to a later page"
+            },
             "removeFromShape": {
                 "error": "Couldn't remove the marcher from the shape",
                 "isolated": "This shape has marchers in other moves. Edit it outside isolation.",
@@ -4070,6 +4082,13 @@
             },
             "layers": {
                 "sameCounts": "{marcher} would have two moves over exactly the same counts in {move}, so neither could play over the other. Change the counts of one of them first."
+            },
+            "walk": {
+                "noMove": "A walk round a shape needs a move. Go to a later page",
+                "notPlaced": "The shape isn't placed where the walk starts",
+                "changesInside": "The shape changes during this move. A walk goes round the shape as it stands",
+                "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
+                "spots": "A walk goes 1 to {most} spots round, either way"
             }
         },
         "expertHolds": {

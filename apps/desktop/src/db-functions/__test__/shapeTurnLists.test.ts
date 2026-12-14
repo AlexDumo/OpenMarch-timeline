@@ -121,6 +121,8 @@ describe("lane readers", () => {
         "db-functions/historyTriggers.ts":
             "undo history of every lane, riders too; undo and redo restore the same rows",
         "db-functions/shapeTurnUpkeep.ts": "lays, rewrites and removes riders",
+        "db-functions/shapeWalkUpkeep.ts":
+            "reads and drops only lanes whose route has a walk link (role walk), never a rider's",
         "db-functions/timelineAssignmentEdits.ts":
             "casting refuses drawn paths only; riders go first and are laid again",
         "db-functions/timelineChanges.ts":
