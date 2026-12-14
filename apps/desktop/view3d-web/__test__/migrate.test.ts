@@ -21,10 +21,24 @@ describe("web preview migration of the bundled demos", () => {
             const db = new SQL.Database(
                 new Uint8Array(fs.readFileSync(path.join(demosDir, name))),
             );
+            const rowCounts = () =>
+                [
+                    "timeline_transitions",
+                    "timeline_assignments",
+                    "timeline_slot_destinations",
+                ].map(
+                    (table) =>
+                        db.exec(`SELECT count(*) FROM ${table}`)[0]!
+                            .values[0]![0],
+                );
             try {
+                const before = rowCounts();
                 // A demo saved by a build before the collapsed migration would
-                // replay it and fail with "table ... already exists"
+                // replay it and fail with "table ... already exists"; one saved
+                // before 0033 would fail to rename its rebuilt
+                // `timeline_transitions` while the triggers named the old one
                 expect(() => migrate(db)).not.toThrow();
+                expect(rowCounts()).toEqual(before);
                 const newest = db.exec(
                     "SELECT MAX(created_at) FROM __drizzle_migrations",
                 )[0]!.values[0]![0];
