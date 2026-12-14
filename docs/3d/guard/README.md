@@ -14,7 +14,7 @@ double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
 `rifle.leftDoubleTime`; [rifle.md](rifle.md) has the rifle's
 own notes); the flag's ten positions (carry, the default, to slam), its
 drop spin, its toss by number (`flag.toss`, 1 to 4), its pop
-(`flag.pop`), double time, cone, carve and 45 toss ([flag.md](flag.md)); and the sabre's right flat, left flat and
+(`flag.pop`), double time, cone, carve, flutter and 45 toss ([flag.md](flag.md)); and the sabre's right flat, left flat and
 vertical, its drop spin, left spin and flourish, its hilt toss by number
 (`sabre.toss`, 1 to 10) and its blade toss (`sabre.bladeToss`, 1 to 3;
 [sabre.md](sabre.md)). Counts and technique rules are in
@@ -642,7 +642,7 @@ it so in a comment on the move and with a dated line in
   length for a transition the toss covered.
 - **A spin's arriving position is not played by its own transition.** The
   spin's last quarter count takes its place.
-- **Positions and moves not built:** the flag's flutter and parallel toss
-  ([flag.md](flag.md)) and the rifle's parallel toss and flourish
+- **Positions and moves not built:** the flag's parallel toss and the overhead flat it
+  needs ([flag.md](flag.md)) and the rifle's parallel toss and flourish
   ([rifle.md](rifle.md)). None has a cue value. A toss or spin
   value with no move would keep the hold underneath.

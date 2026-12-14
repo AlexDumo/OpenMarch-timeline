@@ -31,6 +31,7 @@ const IDS = [
     "builtin:flag.doubleTime",
     "builtin:flag.cone",
     "builtin:flag.carve",
+    "builtin:flag.flutter",
     "builtin:flag.toss45",
 ];
 
@@ -41,7 +42,7 @@ describe("the flag's cue values", () => {
 });
 
 describe("the flag's spins", () => {
-    it("are momentary: double time two counts, a cone and a carve the four counts one takes", () => {
+    it("are momentary: double time and a flutter two counts, a cone and a carve the four counts one takes", () => {
         const length = (id: string) => [
             cueLibraryValue(`builtin:flag.${id}`)?.natural,
             cueLibraryValue(`builtin:flag.${id}`)?.defaultLength,
@@ -49,6 +50,7 @@ describe("the flag's spins", () => {
         expect(length("doubleTime")).toEqual(["momentary", 2]);
         expect(length("cone")).toEqual(["momentary", 4]);
         expect(length("carve")).toEqual(["momentary", 4]);
+        expect(length("flutter")).toEqual(["momentary", 2]);
     });
 });
 

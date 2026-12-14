@@ -156,13 +156,21 @@ ruled on any of it.
   performer changes to the choke over half a count and the pole turns from
   there, and changes back over the cue's last half count. So a 2-count cue
   turns once and a 4-count cue three times.
-- The hands pass the pole at the tab as in the drop spin, each taking it
-  for half a turn.
-- **The free hand does not go to the side.** The owner's rule puts the free
-  arm by the side in a drop spin. In double time a hand is off the pole for
-  a quarter count, and the trip to the side takes three eighths each way,
-  so the free hand waits open just behind the tab. The owner should rule
-  whether that is right for double time.
+- **The left arm is by the performer's side between counts** (builder's
+  decision, 2026-12-14, on the owner's drop spin rule; not an owner
+  ruling). The right hand keeps the pole, which turns in it. The left
+  pushes it round on each count, is down by the side three eighths of a
+  count later, hangs there for three eighths, and is back on the pole on
+  the next count. This is how the rifle's double time has it.
+- Why not a pass every half turn, as the drop spin has: a hand is then off
+  the pole for half a count at most, and the trip to the side and back
+  takes five eighths (three eighths down, a quarter back; faster fails the
+  arms' limit, as the drop spin's notes say). Why not trade hands every
+  whole turn: the loop becomes two counts, a cue plays whole loops, and a
+  2-count cue would not turn at all.
+- Until 2026-12-14 the hands passed the pole every half turn and the free
+  hand waited open just behind the tab. Worst arm turn now 37 degrees a
+  sample (limit 40).
 
 ## Cone (`flag.cone`)
 
@@ -202,6 +210,26 @@ down and then out", "heavy and light") and no counts.
 - The arms hardly move: the model has no wrists or fingers, and a real
   carve is worked from the shoulders with the elbows a little bent.
 
+## Flutter (`flag.flutter`)
+
+First take, 2026-12-14; the builder's decision throughout, not an owner
+ruling. The reference pack says only that a flutter takes 4 counts.
+
+- The pole stands near upright in front of the body, both hands at the
+  choke, and the lower hand (the right, under the tab) rocks it. The tip
+  draws a small figure eight once a count: out to the performer's left and
+  back, out to the right and back, 18 degrees each way, leaning up to 14
+  degrees forward and coming back twice on the way.
+- Seen from the front it is a quick wag from side to side; the eight shows
+  from above and from the side.
+- How it differs from the carve: the carve swoops to 40 degrees below
+  level over 4 counts; the flutter stays within 23 degrees of upright and
+  takes one count. The two sheets do not look alike.
+- It starts from the choke as double time does, half a count in and half a
+  count out. The default cue is 2 counts: one eight.
+- The hands do not move: the model has no wrists, and a real flutter is
+  all wrist.
+
 ## 45 toss (`flag.toss45`)
 
 First take, 2026-12-14; the builder's call throughout.
@@ -221,18 +249,35 @@ First take, 2026-12-14; the builder's call throughout.
 
 ## Not built
 
-- **Parallel toss.** Tried and dropped. A level pole turning about its tab
-  sweeps 3 ft to each side of it. Thrown counterclockwise from in front of
-  the chest, the cap end comes back through the head in the first quarter
-  turn, before the pole has risen. Thrown clockwise it clears at the
-  release and the cap end comes through the head in the last 40 degrees
-  before the catch in flat right. The rifle's parallel toss was dropped for
-  the same reason. It needs a release and a catch above the head, which is a
-  new catch position: the owner's call.
-- **Flutter.** Left for the carve. At this level of detail (no wrists, no
-  fingers) a flutter is a small quick figure eight of the tip, the carve's
-  own family, and the reference pack says only that it takes 4 counts.
-  Built from that it would be a smaller carve under another name.
+- **Parallel toss with an overhead release and catch.** Tried again on
+  2026-12-14 with a new position, an overhead flat, and stopped: two things
+  need the shared player, which this round could not change.
+  - What was tried: flat right pushed straight up, the pole level 5 ft 10 in
+    up and 6 in in front of the head's center, the tip to the right and 10
+    degrees back, the hands flat right's. From flat right on the count
+    before the release both hands push the pole up level and let it go
+    there; it turns level, clockwise seen from above, and is caught in the
+    overhead flat.
+  - As a single peaking at 9 ft this passed every move check out of every
+    position with every prep, none included, and every change of position.
+  - **Blocker 1, the arms into and out of the position.** A drop spin
+    leaves and reaches a position over a quarter count, which is 7 baked
+    samples. From overhead to the choke in that time an arm bone turns 57
+    degrees in a sample (limit 40); 50 with the pole lowered to 5 ft 7 in,
+    and still 44 at 5 ft 4 in, which is no longer overhead. The pop's and
+    the tosses' half-count way into their flat fails the same way out of it
+    (48 to 53), and the change to front angle flips the right hand (171).
+    A position above the head needs a spin's and a prep's way in to take
+    longer the further the hands travel.
+  - **Blocker 2, numbers above 1.** With no prep a toss leaves from the
+    position itself, at the waist. Turning clockwise, a 2 out of left angle
+    takes the cap end through the right side of the torso in the first 15
+    degrees of turn, at 14 and at 15 ft; a 3 out of flat left goes through
+    the head below 20 ft. Counterclockwise the right-side positions fail
+    the same way. It needs the toss to turn away from the side of the body
+    it leaves from, or to rise before it turns.
+  - With a whole prep, a 1 to a 3 at 8, 12 and 16 ft passed the move
+    checks.
 - **A dip in the toss.** Not added. The reference pack shows no dip for a
   flag toss: its flag pages give a 4-count prep and no release heights, and
   the dip it describes is the rifle's. The toss still locks level in flat
@@ -246,6 +291,17 @@ Looked at in the scrub page, 2026-12-14.
 
 - Double time: the silk wraps close round the pole and crosses in front of
   the chest and face on each turn. It reads as a fast spin.
+- Flutter: the pole stands in front of the face, so the silk is across the
+  face from the front for most of each eight.
+- Cone and carve, looked at again for the silk crossing the face
+  (2026-12-14). In both it is the silk trailing the pole, not the pole. In
+  the cone the silk lies back over the head as the tip goes from the front
+  round to the performer's left; the tab is at the top of the head there
+  because the cone starts in front angle. In the carve it is flung up past
+  the face as the tip falls. The carve was tried 3 in and 2 in further
+  forward: the left arm flips on the way into a slam (148 and 161 degrees
+  in a sample). 1 in forward passes and changes nothing to the eye, so
+  both are as they were.
 - Cone: clean. The silk streams behind the pole all the way round.
 - Carve: at the bottom of each swoop the silk drags across the front of the
   legs and, for a frame or two, through them. On the even counts it hangs
@@ -264,8 +320,11 @@ Looked at in the scrub page, 2026-12-14.
   flat along it; whether the flats should be held higher is open.
 - The toss starting from flat right with no dip.
 - The four toss heights.
-- Double time's free hand staying by the pole, not by the side.
+- Double time in one hand, the left arm by the side between counts.
+- Whether the flutter is a flutter: its size, its one count, and the pole
+  in front of the face.
 - Whether the cone should lean forward, and its direction.
 - Whether the carve is a carve: the swoop's depth and its counts.
 - Which way the 45 toss turns.
-- A parallel toss needs a catch above the head.
+- A parallel toss needs a position above the head, which needs the player
+  to give a move longer to get there.

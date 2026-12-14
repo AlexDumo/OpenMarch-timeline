@@ -478,22 +478,6 @@ const DOUBLE_LEFT: MoveKey["left"] = {
 /** How high the tab is in double time, and how far in front of the body: a little above and in front of the drop spin's, where every position's hands reach it. */
 const DOUBLE_HEIGHT = 1.25;
 const DOUBLE_PLANE = 0.27;
-/**
- * A hand off the pole in double time: open just behind the tab, a hand's
- * width back from the pole. It is off for a quarter count, too short to
- * drop the arm to the side and bring it back as the drop spin does (that
- * trip takes three eighths of a count each way).
- */
-const DOUBLE_RIGHT_OFF: MoveKey["right"] = {
-    wrist: [-0.05, DOUBLE_HEIGHT - 0.06, DOUBLE_PLANE - 0.15],
-    fingers: SILK_FACE,
-    out: ELBOW.right,
-};
-const DOUBLE_LEFT_OFF: MoveKey["left"] = {
-    wrist: [0.05, DOUBLE_HEIGHT + 0.03, DOUBLE_PLANE - 0.15],
-    fingers: SILK_FACE,
-    out: ELBOW.left,
-};
 /** A double time key at count `at`: the pole a whole turn on for every count. */
 const doubleTimeKey = (
     at: number,
@@ -507,10 +491,48 @@ const doubleTimeKey = (
 });
 
 /**
+ * A hand off the pole in double time, `share` of its way from the choke
+ * down to the performer's side (`SIDE_ARMS`), its elbow still out where
+ * the choke had it, as the drop spin's is on its way (`lowering`).
+ */
+const doubleLowering = (
+    side: "right" | "left",
+    share: number,
+): MoveKey["right"] => {
+    const waits = side === "right" ? RIGHT_WAITS : LEFT_WAITS;
+    const choke = holdOfPose(
+        poseOfKey(doubleTimeKey(0, DOUBLE_RIGHT, DOUBLE_LEFT)),
+        { family: "flag", state: "up" },
+    )[side];
+    if ("on" in waits) return waits;
+    const mix = (a: Vec3, b: Vec3): Vec3 => [
+        a[0] + (b[0] - a[0]) * share,
+        a[1] + (b[1] - a[1]) * share,
+        a[2] + (b[2] - a[2]) * share,
+    ];
+    return {
+        wrist: mix(choke.wrist, waits.wrist),
+        fingers: mix(choke.fingers, waits.fingers),
+        out: [side === "left" ? 1 : -1, -0.5, 0],
+    };
+};
+
+/**
  * Double time, a first take (2026-12-14): the drop spin at twice the rate,
  * a whole turn a count in the plane across the body, upright on every
- * count and silk-down on every "and". The hands pass the pole at the tab
- * as in the drop spin, each taking it for half a turn.
+ * count and silk-down on every "and".
+ *
+ * The right hand keeps the pole, which turns in it, and the left pushes
+ * it round on each count and is by the performer's side between (the
+ * owner's drop spin rule, 2026-12-12, applied here on 2026-12-14: the
+ * builder's reading, and how the rifle's double time has it). The left
+ * hand is down three eighths of a count after it lets go, hangs for three
+ * eighths, and is back on the pole a quarter count later, on the count.
+ * Passing the pole every half turn, as the drop spin does, leaves a hand
+ * off it for half a count at most, and the trip to the side and back
+ * takes five eighths. Trading hands every whole turn instead makes a loop
+ * of two counts, and a cue plays whole loops: a 2-count cue would not
+ * turn at all.
  *
  * It starts from the choke, upright at the belly: out of a position the
  * performer changes into the choke over half a count and the pole turns
@@ -526,14 +548,15 @@ const DOUBLE_TIME: GuardMove = {
     plane: "toaster",
     enters: 0.5,
     keys: [
+        // the left hand lets go on the count, is by the side for three eighths of a count, and is back on the next
         doubleTimeKey(0, DOUBLE_RIGHT, DOUBLE_LEFT),
-        doubleTimeKey(0.125, DOUBLE_RIGHT, DOUBLE_LEFT_OFF),
-        doubleTimeKey(0.25, DOUBLE_RIGHT, DOUBLE_LEFT_OFF),
-        doubleTimeKey(0.375, DOUBLE_RIGHT, DOUBLE_LEFT),
-        doubleTimeKey(0.5, DOUBLE_RIGHT, DOUBLE_LEFT),
-        doubleTimeKey(0.625, DOUBLE_RIGHT_OFF, DOUBLE_LEFT),
-        doubleTimeKey(0.75, DOUBLE_RIGHT_OFF, DOUBLE_LEFT),
-        doubleTimeKey(0.875, DOUBLE_RIGHT, DOUBLE_LEFT),
+        doubleTimeKey(0.125, DOUBLE_RIGHT, doubleLowering("left", 1 / 3)),
+        doubleTimeKey(0.25, DOUBLE_RIGHT, doubleLowering("left", 2 / 3)),
+        doubleTimeKey(0.375, DOUBLE_RIGHT, LEFT_WAITS),
+        doubleTimeKey(0.5, DOUBLE_RIGHT, LEFT_WAITS),
+        doubleTimeKey(0.625, DOUBLE_RIGHT, LEFT_WAITS),
+        doubleTimeKey(0.75, DOUBLE_RIGHT, LEFT_WAITS),
+        doubleTimeKey(0.875, DOUBLE_RIGHT, doubleLowering("left", 1 / 3)),
         doubleTimeKey(1, DOUBLE_RIGHT, DOUBLE_LEFT),
     ],
 };
@@ -653,6 +676,60 @@ const CARVE: GuardMove = {
     keys: Array.from({ length: CARVE_COUNTS * 4 + 1 }, (_, i) =>
         carveKey(i / 4),
     ),
+};
+
+/** How far the tip wags to each side in a flutter, and how far it leans forward at most and at least, degrees. */
+const FLUTTER_SIDE = 18;
+const FLUTTER_FORWARD = [14, -2] as const;
+/** Where the lower hand, the right, holds the pole through a flutter: under the tab at the choke. The point the pole rocks about. */
+const FLUTTER_PIVOT: Vec3 = [
+    0,
+    DOUBLE_HEIGHT - (ON.tab - ON.underTab),
+    DOUBLE_PLANE,
+];
+/** The pole `at` counts into a flutter, held at the choke as double time holds it. */
+function flutterKey(at: number): MoveKey {
+    const [most, least] = FLUTTER_FORWARD;
+    // the same pose on every count, exactly: a loop's last key is its first
+    const round = 2 * Math.PI * (at % 1);
+    const side = (FLUTTER_SIDE * Math.sin(round) * Math.PI) / 180;
+    // forward and back twice for each wag to the side and back: the tip draws an eight
+    const forward =
+        (((most + least) / 2 + ((most - least) / 2) * Math.sin(2 * round)) *
+            Math.PI) /
+        180;
+    const toTip: Vec3 = [
+        Math.sin(side) * Math.cos(forward),
+        Math.cos(side) * Math.cos(forward),
+        Math.sin(forward),
+    ];
+    const piece = {
+        ...poleThrough(FLUTTER_PIVOT, ON.underTab, toTip),
+        origin: sub(FLUTTER_PIVOT, mul(unit(toTip), ON.underTab)),
+    };
+    return { at, piece, right: DOUBLE_RIGHT, left: DOUBLE_LEFT };
+}
+
+/**
+ * The flutter, a first take (2026-12-14): the pole stands near upright in
+ * front of the body, both hands at the choke, and the lower hand rocks it
+ * so the tip draws a small figure eight, once a count: out to the
+ * performer's left and back, out to the right and back, leaning a little
+ * forward and coming back twice on the way. Where the carve is a slow
+ * swoop to below level, the flutter stays within 18 degrees of upright
+ * and takes a quarter of the time.
+ *
+ * It starts from the choke, as double time does (`enters`).
+ */
+const FLUTTER: GuardMove = {
+    id: "flag.flutter",
+    family: "flag",
+    kind: "spin",
+    lead: 0,
+    loop: 1,
+    plane: "toaster",
+    enters: 0.5,
+    keys: Array.from({ length: 17 }, (_, i) => flutterKey(i / 16)),
 };
 
 const FOOT = 0.3048;
@@ -923,6 +1000,7 @@ export const FLAG: GuardFamily = {
         "flag.doubleTime": DOUBLE_TIME,
         "flag.cone": CONE,
         "flag.carve": CARVE,
+        "flag.flutter": FLUTTER,
         "flag.pop": POP,
         "flag.toss": TOSS,
         "flag.toss45": TOSS_45,

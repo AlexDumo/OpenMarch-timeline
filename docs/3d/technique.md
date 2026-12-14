@@ -504,8 +504,8 @@ per height class, loaded only for a show with percussion.
   of `sabre.dropSpin` and `sabre.leftSpin`, the free arm of the rifle's
   double times between counts, and the right arm all through
   `sabre.flourish` are by the side in the same way. The flag's double time
-  is the exception: its hands are off the pole too briefly to go there, so
-  the free hand stays by the pole.
+  does the same since 2026-12-14: the right hand keeps the pole and the
+  left arm is by the side between counts ([guard/flag.md](guard/flag.md)).
 - While a piece is in the air the arms keep their full thickness: no part
   of an arm may wring about its length or flip half a turn on the way from
   one grip to the next (owner, 2026-12-11; checked for every move in
