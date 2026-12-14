@@ -1,0 +1,512 @@
+[
+    {
+        "venue": "hs-night",
+        "dpr": 1,
+        "camera": "close",
+        "on": {
+            "movingMs": 9.17,
+            "movingSpread": 0.27,
+            "stillMs": 8.95,
+            "stillSpread": 0.8,
+            "settleMs": 115.5,
+            "settleFrames": 13,
+            "converged": true
+        },
+        "off": {
+            "movingMs": 9.12,
+            "movingSpread": 0.21,
+            "stillMs": 8.73,
+            "stillSpread": 0.88,
+            "settleMs": 108.2,
+            "settleFrames": null,
+            "converged": null
+        }
+    },
+    {
+        "venue": "hs-night",
+        "dpr": 1,
+        "realtime": {
+            "on": {
+                "afterStop": 1035,
+                "idle": 0,
+                "status": {
+                    "enabled": true,
+                    "samples": 12,
+                    "frames": 12,
+                    "converged": true
+                },
+                "info": {
+                    "calls": 79,
+                    "triangles": 3513978,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 79,
+                    "trianglesWithShadowPass": 3513978,
+                    "geometries": 102,
+                    "textures": 47,
+                    "programs": 131,
+                    "drawingBuffer": [1920, 1079],
+                    "textureMB": 316.7,
+                    "textureCount": 51,
+                    "renderBufferMB": 97.8,
+                    "bufferMB": 21.8,
+                    "canvasMB": 71.1,
+                    "canvasSamples": 4
+                }
+            },
+            "off": {
+                "afterStop": 1023,
+                "idle": 0,
+                "status": {
+                    "enabled": false,
+                    "samples": 0,
+                    "frames": 12,
+                    "converged": false
+                },
+                "info": {
+                    "calls": 79,
+                    "triangles": 3513978,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 79,
+                    "trianglesWithShadowPass": 3513978,
+                    "geometries": 101,
+                    "textures": 45,
+                    "programs": 129,
+                    "drawingBuffer": [1920, 1079],
+                    "textureMB": 312.8,
+                    "textureCount": 49,
+                    "renderBufferMB": 97.8,
+                    "bufferMB": 21.8,
+                    "canvasMB": 71.1,
+                    "canvasSamples": 4
+                }
+            }
+        }
+    },
+    {
+        "venue": "hs-night",
+        "dpr": 2,
+        "camera": "close",
+        "on": {
+            "movingMs": 14.1,
+            "movingSpread": 0.17,
+            "stillMs": 14.31,
+            "stillSpread": 0.14,
+            "settleMs": 197.1,
+            "settleFrames": 13,
+            "converged": true
+        },
+        "off": {
+            "movingMs": 13.99,
+            "movingSpread": 0.19,
+            "stillMs": 14,
+            "stillSpread": 0.13,
+            "settleMs": 181.4,
+            "settleFrames": null,
+            "converged": null
+        }
+    },
+    {
+        "venue": "hs-night",
+        "dpr": 2,
+        "realtime": {
+            "on": {
+                "afterStop": 1035,
+                "idle": 0,
+                "status": {
+                    "enabled": true,
+                    "samples": 12,
+                    "frames": 12,
+                    "converged": true
+                },
+                "info": {
+                    "calls": 79,
+                    "triangles": 3513978,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 79,
+                    "trianglesWithShadowPass": 3513978,
+                    "geometries": 102,
+                    "textures": 47,
+                    "programs": 131,
+                    "drawingBuffer": [3840, 2159],
+                    "textureMB": 399.8,
+                    "textureCount": 51,
+                    "renderBufferMB": 3,
+                    "bufferMB": 21.8,
+                    "canvasMB": 284.6,
+                    "canvasSamples": 4
+                }
+            },
+            "off": {
+                "afterStop": 1023,
+                "idle": 0,
+                "status": {
+                    "enabled": false,
+                    "samples": 0,
+                    "frames": 12,
+                    "converged": false
+                },
+                "info": {
+                    "calls": 79,
+                    "triangles": 3513978,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 79,
+                    "trianglesWithShadowPass": 3513978,
+                    "geometries": 101,
+                    "textures": 45,
+                    "programs": 129,
+                    "drawingBuffer": [3840, 2159],
+                    "textureMB": 383.9,
+                    "textureCount": 49,
+                    "renderBufferMB": 3,
+                    "bufferMB": 21.8,
+                    "canvasMB": 284.6,
+                    "canvasSamples": 4
+                }
+            }
+        }
+    },
+    {
+        "venue": "college-day",
+        "dpr": 1,
+        "camera": "close",
+        "on": {
+            "movingMs": 8.61,
+            "movingSpread": 1.54,
+            "stillMs": 7.33,
+            "stillSpread": 0.89,
+            "settleMs": 110.3,
+            "settleFrames": 13,
+            "converged": true
+        },
+        "off": {
+            "movingMs": 8.74,
+            "movingSpread": 0.88,
+            "stillMs": 8.15,
+            "stillSpread": 1.45,
+            "settleMs": 87.1,
+            "settleFrames": null,
+            "converged": null
+        }
+    },
+    {
+        "venue": "college-day",
+        "dpr": 1,
+        "realtime": {
+            "on": {
+                "afterStop": 193,
+                "idle": 0,
+                "status": {
+                    "enabled": true,
+                    "samples": 12,
+                    "frames": 12,
+                    "converged": true
+                },
+                "info": {
+                    "calls": 65,
+                    "triangles": 3692353,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 89,
+                    "trianglesWithShadowPass": 4147889,
+                    "geometries": 94,
+                    "textures": 33,
+                    "programs": 102,
+                    "drawingBuffer": [1920, 1079],
+                    "textureMB": 346.7,
+                    "textureCount": 37,
+                    "renderBufferMB": 3,
+                    "bufferMB": 27,
+                    "canvasMB": 71.1,
+                    "canvasSamples": 4
+                }
+            },
+            "off": {
+                "afterStop": 93,
+                "idle": 0,
+                "status": {
+                    "enabled": false,
+                    "samples": 0,
+                    "frames": 12,
+                    "converged": false
+                },
+                "info": {
+                    "calls": 64,
+                    "triangles": 3692352,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 88,
+                    "trianglesWithShadowPass": 4147888,
+                    "geometries": 92,
+                    "textures": 29,
+                    "programs": 100,
+                    "drawingBuffer": [1920, 1079],
+                    "textureMB": 326.9,
+                    "textureCount": 33,
+                    "renderBufferMB": 3,
+                    "bufferMB": 27,
+                    "canvasMB": 71.1,
+                    "canvasSamples": 4
+                }
+            }
+        }
+    },
+    {
+        "venue": "college-day",
+        "dpr": 2,
+        "camera": "close",
+        "on": {
+            "movingMs": 10.77,
+            "movingSpread": 0.14,
+            "stillMs": 11.94,
+            "stillSpread": 0.05,
+            "settleMs": 181.6,
+            "settleFrames": 13,
+            "converged": true
+        },
+        "off": {
+            "movingMs": 10.68,
+            "movingSpread": 0.03,
+            "stillMs": 10.73,
+            "stillSpread": 0.09,
+            "settleMs": 138.4,
+            "settleFrames": null,
+            "converged": null
+        }
+    },
+    {
+        "venue": "college-day",
+        "dpr": 2,
+        "realtime": {
+            "on": {
+                "afterStop": 195,
+                "idle": 0,
+                "status": {
+                    "enabled": true,
+                    "samples": 12,
+                    "frames": 12,
+                    "converged": true
+                },
+                "info": {
+                    "calls": 65,
+                    "triangles": 3692353,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 89,
+                    "trianglesWithShadowPass": 4147889,
+                    "geometries": 94,
+                    "textures": 33,
+                    "programs": 102,
+                    "drawingBuffer": [3840, 2159],
+                    "textureMB": 406,
+                    "textureCount": 37,
+                    "renderBufferMB": 3,
+                    "bufferMB": 27,
+                    "canvasMB": 284.6,
+                    "canvasSamples": 4
+                }
+            },
+            "off": {
+                "afterStop": 93,
+                "idle": 0,
+                "status": {
+                    "enabled": false,
+                    "samples": 0,
+                    "frames": 12,
+                    "converged": false
+                },
+                "info": {
+                    "calls": 64,
+                    "triangles": 3692352,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 88,
+                    "trianglesWithShadowPass": 4147888,
+                    "geometries": 92,
+                    "textures": 29,
+                    "programs": 100,
+                    "drawingBuffer": [3840, 2159],
+                    "textureMB": 326.9,
+                    "textureCount": 33,
+                    "renderBufferMB": 3,
+                    "bufferMB": 27,
+                    "canvasMB": 284.6,
+                    "canvasSamples": 4
+                }
+            }
+        }
+    },
+    {
+        "venue": "pro-dome",
+        "dpr": 1,
+        "camera": "close",
+        "on": {
+            "movingMs": 8.77,
+            "movingSpread": 1.34,
+            "stillMs": 8.16,
+            "stillSpread": 0.42,
+            "settleMs": 111,
+            "settleFrames": 13,
+            "converged": true
+        },
+        "off": {
+            "movingMs": 8.27,
+            "movingSpread": 5.34,
+            "stillMs": 8.75,
+            "stillSpread": 3.05,
+            "settleMs": 94.5,
+            "settleFrames": null,
+            "converged": null
+        }
+    },
+    {
+        "venue": "pro-dome",
+        "dpr": 1,
+        "realtime": {
+            "on": {
+                "afterStop": 195,
+                "idle": 0,
+                "status": {
+                    "enabled": true,
+                    "samples": 12,
+                    "frames": 12,
+                    "converged": true
+                },
+                "info": {
+                    "calls": 72,
+                    "triangles": 3803405,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 72,
+                    "trianglesWithShadowPass": 3803405,
+                    "geometries": 92,
+                    "textures": 32,
+                    "programs": 90,
+                    "drawingBuffer": [1920, 1079],
+                    "textureMB": 275,
+                    "textureCount": 36,
+                    "renderBufferMB": 3,
+                    "bufferMB": 29.6,
+                    "canvasMB": 71.1,
+                    "canvasSamples": 4
+                }
+            },
+            "off": {
+                "afterStop": 93,
+                "idle": 0,
+                "status": {
+                    "enabled": false,
+                    "samples": 0,
+                    "frames": 12,
+                    "converged": false
+                },
+                "info": {
+                    "calls": 71,
+                    "triangles": 3803404,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 71,
+                    "trianglesWithShadowPass": 3803404,
+                    "geometries": 90,
+                    "textures": 28,
+                    "programs": 88,
+                    "drawingBuffer": [1920, 1079],
+                    "textureMB": 255.2,
+                    "textureCount": 32,
+                    "renderBufferMB": 3,
+                    "bufferMB": 29.6,
+                    "canvasMB": 71.1,
+                    "canvasSamples": 4
+                }
+            }
+        }
+    },
+    {
+        "venue": "pro-dome",
+        "dpr": 2,
+        "camera": "close",
+        "on": {
+            "movingMs": 16.91,
+            "movingSpread": 3.94,
+            "stillMs": 15.11,
+            "stillSpread": 6.17,
+            "settleMs": 240.7,
+            "settleFrames": 13,
+            "converged": true
+        },
+        "off": {
+            "movingMs": 13.44,
+            "movingSpread": 4.13,
+            "stillMs": 13.31,
+            "stillSpread": 0.1,
+            "settleMs": 177.3,
+            "settleFrames": null,
+            "converged": null
+        }
+    },
+    {
+        "venue": "pro-dome",
+        "dpr": 2,
+        "realtime": {
+            "on": {
+                "afterStop": 195,
+                "idle": 0,
+                "status": {
+                    "enabled": true,
+                    "samples": 12,
+                    "frames": 12,
+                    "converged": true
+                },
+                "info": {
+                    "calls": 72,
+                    "triangles": 3803405,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 72,
+                    "trianglesWithShadowPass": 3803405,
+                    "geometries": 92,
+                    "textures": 32,
+                    "programs": 90,
+                    "drawingBuffer": [3840, 2159],
+                    "textureMB": 334.3,
+                    "textureCount": 36,
+                    "renderBufferMB": 3,
+                    "bufferMB": 29.6,
+                    "canvasMB": 284.6,
+                    "canvasSamples": 4
+                }
+            },
+            "off": {
+                "afterStop": 92,
+                "idle": 0,
+                "status": {
+                    "enabled": false,
+                    "samples": 0,
+                    "frames": 12,
+                    "converged": false
+                },
+                "info": {
+                    "calls": 71,
+                    "triangles": 3803404,
+                    "points": 0,
+                    "lines": 0,
+                    "callsWithShadowPass": 71,
+                    "trianglesWithShadowPass": 3803404,
+                    "geometries": 90,
+                    "textures": 28,
+                    "programs": 88,
+                    "drawingBuffer": [3840, 2159],
+                    "textureMB": 255.2,
+                    "textureCount": 32,
+                    "renderBufferMB": 3,
+                    "bufferMB": 29.6,
+                    "canvasMB": 284.6,
+                    "canvasSamples": 4
+                }
+            }
+        }
+    }
+]

@@ -1187,6 +1187,244 @@ college-day,hs-day,hs-night,pro-dome`, 3 rounds, M1 Pro (14-core GPU), AC
   pole spots still reach trees and land past the far side (no cutoff
   distance), which this pass left alone.
 
+### 2026-11-29 · trevor (3d/quality-tiers) · Medium, live tiers and Automatic's ladder (fork #1267 item 7)
+
+<!-- cspell:ignore renderbuffer Khronos -->
+
+- Change: a Medium tier between Low and High (`window/qualityTiers.ts`).
+  Every tier keeps blob shadows, baked occlusion, detail maps, light pools,
+  lamp glare and haze. What differs:
+
+  | Setting                        | Low               | Medium                | High                  |
+  | ------------------------------ | ----------------- | --------------------- | --------------------- |
+  | Pixel ratio cap                | 1                 | 1.5                   | 2                     |
+  | Sun shadow                     | off (blob streak) | fitted, ≤ 2048 texels | fitted, ≤ 4096 texels |
+  | Kit spot shadows               | off               | on                    | on                    |
+  | Bloom                          | off               | off                   | on                    |
+  | Lamp glare halo                | its own           | its own               | the bloom's           |
+  | Build (kit, crowd, performers) | low               | high                  | high                  |
+
+  Medium's sun shadow texels: college 6 → 9.4 cm, pro 6 → 11 cm, hs about
+  6.3 cm (it was 2160 texels); the bias scales with the texel.
+
+- Live: shadows (`Environment.setShadows`, `setKitShadows`), the shadow
+  map's size, bloom (PostFx mounts or not), the glare halo (uniforms marked
+  with `markGlareHalo`) and the pixel ratio apply without rebuilding. The
+  background compile (`warmVariants`) also compiles the other tiers'
+  shaders for the current preset (shadows on or off, drawn to the canvas or
+  the bloom target), +21 to +31 programs at high. Still rebuilds: the build,
+  which kits (`KitBuildInput.quality`), the crowd (density, near figures),
+  the environment (horizon, land, clouds) and the performers (body types,
+  instrument detail) take. Medium and High share it; it follows a tier
+  picked by hand or the one Automatic opens on, never a ladder step. The
+  field texture has no tier yet.
+- Automatic (`window/qualityLadder.ts`): software WebGL starts on Low (step
+  up off); otherwise the learned rung, else Medium. Ladder `[High 100%, High
+75%, Medium 100%, Medium 75%, Low 100%, Low 75%, Low 50%]`; down after 3 s
+  below 30 fps or 1.5 s below 15; up after 20 s above 55; a rung stepped
+  down from is blocked 120 s, for the session after a second drop; at most
+  one change per 10 s except down after down. Learned rung saved after 60 s
+  stable as `{"v":1,"rung":n,"tier":…}` under `view3d.quality.learned`.
+  Only frames that `DrawWhenNeeded` asked for at once count
+  (`noteChained`/`followsChained`), so a frame after a pause, a wake-up or
+  the battery cap's wait is never a sample; a paused, still view draws and
+  samples nothing (idle draws 0 in every bench context).
+- UI: Quality is Automatic / Low / Medium / High; in Automatic the hint ends
+  "Now: Medium" (`settings.view3d.quality.auto.now`). The notice still
+  appears when Automatic reaches Low.
+- GPU A/B, `pnpm run view3d-bench -- --compare 3d/lighting-pass`, 3 rounds,
+  M1 Pro, AC, load 3.6 at start (`results/quality-tiers-ab`; the base has
+  no Medium, so its rows are feature only). High and Low against the base:
+  every row within spread (−0.3 to +0.5 ms), except college day high 1x
+  (+0.98 press box, +0.59 wide, 24–30% round spread); a rerun of the 1x rows
+  at load 3.3 (`results/quality-tiers-rerun-1x`) read +0.10 and +1.03 on
+  the same rows and −1.95 on hs night field, all within spread: noise.
+  Texture memory and draws unchanged at high and low.
+- Per tier, synced still / playing ms (feature run):
+
+  | Venue, camera, DPR     |  Low | Medium        | High          |
+  | ---------------------- | ---: | ------------- | ------------- |
+  | hs night, press, 1x    | 4.63 | 7.26 / 7.10   | 8.40 / 8.39   |
+  | hs night, field, 1x    | 4.73 | 8.13 / 8.14   | 9.69 / 9.45   |
+  | hs night, press, 2x    | 4.64 | 10.61 / 10.60 | 14.82 / 14.90 |
+  | hs night, field, 2x    | 4.38 | 11.86 / 12.04 | 15.87 / 15.85 |
+  | college day, press, 1x | 4.14 | 6.85 / 7.49   | 7.76 / 7.56   |
+  | college day, field, 1x | 4.00 | 7.87 / 8.58   | 8.03 / 8.84   |
+  | college day, press, 2x | 4.17 | 9.43 / 10.17  | 11.97 / 12.93 |
+  | college day, field, 2x | 3.97 | 10.77 / 11.37 | 12.92 / 13.63 |
+  | pro dome, press, 1x    | 6.28 | 10.27 / 10.24 | 10.02 / 10.12 |
+  | pro dome, field, 1x    | 6.30 | 11.08 / 11.10 | 10.98 / 10.85 |
+  | pro dome, press, 2x    | 6.30 | 13.79 / 13.73 | 18.56 / 18.53 |
+  | pro dome, field, 2x    | 6.01 | 14.69 / 14.70 | 19.85 / 19.78 |
+  - Medium against High: at 2x, −2.2 to −5.2 ms (the 1.5x ratio, and at
+    night the bloom); at 1x, −0.6 to −1.8 ms at night (bloom), within noise
+    by day and in the dome. Medium's smaller shadow map saves under 0.3 ms
+    playing at college; its texture memory is −34 MB (hs night, no bloom
+    targets) to −47 MB (college, the map), plus no 95 MB multisampled bloom
+    target at 1x night; the canvas at 2x is 160 MB instead of 285.
+  - Medium against Low: +2 to +4 ms at 1x, +5 to +9 at 2x. Most of it is the
+    high build, not a live setting: at hs night 1x Medium and Low differ only
+    in build and the halo, and cost 7.26 against 4.63 (73 against 46 draws,
+    1.12 M against 0.73 M triangles: performer detail, full crowd, land and
+    horizon). So Medium sits nearer High than Low at 1x. A lighter Medium
+    build would need its own rebuild on High ↔ Medium; I kept the shared
+    build so that switch is free.
+
+- Tier change hitch (`--switch`, `results/quality-tiers-switch`): longest
+  gap between animation frames in the 3 s after the change, press box, 300
+  performers, hs night and college day at 1x and 2x:
+  - Base (one-shot fallback and Low ↔ High, all rebuild): 233–633 ms, 2–3
+    gaps over 50 ms each.
+  - Feature High ↔ Medium by hand: 17–50 ms, no gap over 50 ms. Ladder
+    steps (High 100%, Medium 75%, Low 100% with the high build, Medium
+    100%): 17–33 ms, one 83 ms frame (college 1x, to Low). Picking Low by
+    hand, or leaving it, still rebuilds: 250–617 ms, as before.
+- Ladder under load (`--ladder --phases 60:3000,170:0`, hs night, 2x,
+  `?view3dGpuLoad=3000`, camera orbiting, `results/quality-tiers-ladder`):
+  Medium 100% → Medium 75% at 1.6 s, → Low 100% at 3.3 s, → Low 75% at 5.0 s
+  (each "below 15 fps for 1.5 s"), → Low 50% at 8.1 s ("below 30 fps for 3
+  s"); learned Low 50% at 68 s. Load off at 60 s: up one rung every 20 s
+  from 128 s (the ceiling on Low 75% ran to 128 s) to High 100% at 230 s.
+- Tone mapping: shared presets stay on ACES, my call. Captures of hs night,
+  hs day and college day under ACES, AgX and Khronos Neutral
+  (`results/quality-tiers-ab/tone-sheet.jpg`, columns ACES, AgX, Neutral,
+  Neutral at 1.5× exposure): AgX loses the team colors (the purple
+  uniforms read #4b3fb1 under ACES and #706b92 under AgX; mean saturation
+  −25 to −30%), so it is out. Neutral keeps hues and is the better default
+  of the two, but at the same exposure it is 10–15% darker; matching ACES
+  needs about 1.5× exposure on every shared preset, which also raises the
+  surroundings' saturation 10–15% (against §3 principle 2) and moves the
+  night bloom threshold (2.2 after exposure). That is a look pass of its
+  own across every venue, not part of the tier work. Mark Diesel and
+  Nightpound keep Neutral as tuned.
+- Pictures: `results/quality-tiers-ab/tiers-sheet.jpg` (rows hs night press
+  box, hs night field, college day press box, college day field; columns
+  Low, Medium, High) and `quality-picker.gif` (the picker switching tiers
+  live in the web preview at hs night). Medium and High compose alike;
+  Medium's lamps carry their own halo as Low's do.
+- Unverified: Iris Xe, base M1, Electron (web preview and bench page only);
+  battery (Medium ceiling and 30 fps cap from the brief not built; battery
+  keeps 1x and the 30 fps cap); a real display's refresh (the target is a
+  fixed 60, so a 50 Hz display never steps up); the background compile only
+  runs with `KHR_parallel_shader_compile`; a ladder step to Low draws the
+  high build without shadows, which is not the same picture as a Low picked
+  by hand (no land and horizon there).
+
+### 2026-11-29 · trevor (3d/idle-ao) · ambient occlusion only while the view holds still (fork #1267 item 6)
+
+<!-- cspell:ignore renderbuffer occluder occluders obscurance -->
+
+- Change: an ambient occlusion pass in the repo's own post pipeline, no
+  `postprocessing` dependency (`core/post/ambientOcclusion.ts`), on High
+  only (`TierSettings.ambientOcclusion`), behind `view3d.ao` in local
+  storage and `?view3dAo=0|1` (`?view3dAo=view` draws it alone, as gray).
+  - Estimator: normal-oriented obscurance on a screen-space spiral (the
+    SAO layout), 8 samples a frame at half resolution, normals rebuilt from
+    depth, radius 0.5 m, occluders nearer than 6 cm and rises under ~15°
+    ignored (silk pleats, depth steps), level ground near the field's
+    height at 0.55 weight. Upsampled with a 3x3 depth-aware filter.
+  - Idle only (`window/idleAo.ts`, pure): nothing while the camera moves,
+    the show plays or what casts is still settling (`castersSettling`,
+    the shadow refresh window after a scrub, edit or new venue). After 2
+    unchanged frames it adds one jittered frame a frame (golden-ratio turn,
+    R2 radius offset) for 12 frames, fading in, then asks for nothing:
+    at most 14 frames after the last change, and `DrawWhenNeeded` idles.
+    Frames drawn later for another reason reuse the average.
+  - Two paths. At night (bloom) the scene is already in the pipeline's
+    linear target: the occlusion reads its resolved depth and darkens the
+    composite in linear light. By day (no bloom) a moving frame still draws
+    straight to the canvas; a still one draws the canvas too, then the
+    scene's depth once per stop into a target three draws "as the canvas"
+    (`isXRRenderTarget`, so no new shader variants), and multiplies the
+    occlusion over the canvas. With intensity 0 a still frame is pixel
+    identical to the canvas at 1x and 2x (MSAA kept).
+  - Tried and dropped: drawing a still frame into the linear target and a
+    moving one to the canvas. They differ (haze, alpha-blended blob shadows
+    and dark values mix in display values on the canvas, in light in the
+    target), so the picture jumped as the camera stopped; a 2x display
+    target without MSAA also changed edges at the stop. Drawing every High
+    frame through the linear target instead changed High's day look and
+    cost a 95 MB multisampled target.
+  - Fixed on the way (it was latent on `3d/quality-tiers`): the
+    background shader compile lights other presets, which can refit the
+    sun's shadow and drop its map; the shadow map then only came back on
+    the next change, and a shadowed light without a map binds an empty
+    color texture to a `sampler2DShadow`, which fails every lit draw (the
+    field and marchers vanished). The warm-up now asks for a shadow redraw
+    (`Scene.tsx`), and compiles against a 1 px stand-in target instead of
+    the post pass's own, which bound and allocated it for nothing.
+- Cost, `pnpm run view3d-bench -- --ao` (feature only: each venue and
+  pixel ratio at High opened with the occlusion on and off, alternating
+  batches, both pages idle before every timing, 5 batches, synced ms,
+  median (spread); `results/idle-ao-extra/ao.md`), M1 Pro, AC:
+
+  | Venue, DPR      | Δ moving, on − off | Δ converged still | Settle extra, 13 frames |
+  | --------------- | -----------------: | ----------------: | ----------------------: |
+  | hs night, 1x    |     −0.10 to +0.09 |    −0.30 to +0.16 |                  3–5 ms |
+  | hs night, 2x    |     −0.01 to +0.06 |    +0.23 to +0.58 |                10–14 ms |
+  | college day, 1x |     −0.29 to +0.29 |    +0.34 to +0.49 |                12–17 ms |
+  | college day, 2x |     −0.05 to +0.10 |    +1.12 to +1.25 |                36–44 ms |
+  | pro dome, 1x    |     −1.24 to −0.16 |    −0.17 to +0.23 |                14–18 ms |
+  | pro dome, 2x    |     −0.02 to +0.02 |    +0.91 to +1.33 |                41–46 ms |
+
+  Ranges are over the press box, field and close cameras. Moving frames
+  at 1x: 8.1–10.2 ms at night and by day, 7.8–11.1 in the dome; at 2x
+  10.8–19.5.
+  - A moving frame costs nothing: every on/off pair is within spread
+    (−1.2 to +0.3 ms; the one −1.2, pro close 1x, is noise).
+  - Convergence: 13 frames (1 waiting, 12 sampling) after the camera
+    stops; their extra over the same frames without occlusion is 3–5 ms in
+    total at night 1x, 12–18 ms by day 1x, 36–46 ms by day at 2x, once per
+    stop. After a camera move those frames fall inside the camera's own
+    wake (1.5 s of frames already drawn), so they add no frames: in real
+    time, a half-meter nudge of the close camera then quiet drew 1035
+    against 1023 render calls at night (+12: the 12 sampling passes) and
+    193–195 against 92–93 by day (each still frame is the canvas plus the
+    overlay, plus 12 sampling passes and one depth pass), the same number
+    of frames (`results/idle-ao-realtime/ao.md`). After a scrub or edit
+    they come right after the shadow refresh window, so there they are 13
+    extra frames.
+  - A converged still frame (drawn only inside a wake window) carries the
+    overlay: +0.3–0.5 ms at 1x, +1.1–1.3 ms at 2x by day (a full-size 3x3
+    filter), +0.2–0.6 at night.
+
+- Full A/B, `--compare 3d/quality-tiers`, 3 rounds
+  (`results/idle-ao-ab`; load 9.4 at start, 3.1 at end, other agents
+  running; the contact sheet step then crashed and `compare` was rerun on
+  the two result folders). Its frames are still and converged, so High's
+  rows show the overlay, not a moving frame: High 1x +0.0 to +0.4 ms
+  (within spread; pro −0.4/−0.5), High 2x by day +1.5 to +1.9 ms (the
+  overlay above), at night +0.0 to +0.5 (within spread). Medium and Low:
+  every row within spread, 0 Δ draws, 0 Δ texture MB, 0 Δ programs.
+- Memory (bench's count of WebGL allocations): High 1x +19.8 MB textures
+  by day (depth stand-in: R8 color + depth texture, two half-size RG16F
+  averages), 2x +79.1 MB; at night +3.9 / +15.9 MB (the averages only:
+  depth comes from the bloom target). No new renderbuffer. +1 draw (the
+  overlay) and +2 programs on High; Medium and Low unchanged.
+- Idle draws: 0 in 3 s in every context of the A/B and of `--ao`, on and
+  off. The bench's idle check needed no change: its camera move's wake
+  window already covers the 13 settling frames.
+- Look (`results/idle-ao-extra/ao-sheet.jpg`, off left, on right: hs
+  night, college day, pro dome × press box, field, close; `ao-crops.jpg`;
+  `idle-ao-settle.gif`): it reads only up close. Shoes get a tight contact
+  shade where they meet the turf, between the feet and under the
+  instruments; legs and instruments against the body darken a little;
+  the near crowd's rows gain some depth. From the press box the two are
+  indistinguishable: the field doesn't muddy and forms read as before
+  (§3), but there is nothing to gain there either. The blob shadows and
+  baked occlusion already do the grounding that shows at that distance.
+- Verdict, my call: keep it on High. It costs nothing while anything moves
+  and about one frame's worth once per stop, and helps the field and close
+  cameras and stills; it is too subtle to matter from the press box. If
+  High's 2x converged frames need the ~1.2 ms back, drop the overlay
+  filter to 2x2 there.
+- Unverified: Iris Xe and base M1; the Electron window (web preview and
+  bench page only); without `KHR_parallel_shader_compile` (no background
+  compile, so the first stop compiles the occlusion's 2 programs); a
+  sliding pro roof after a lighting change is covered by the 4 s shadow
+  refresh window, not by watching the roof; depth of field turns
+  occlusion off while focusing; battery turns it off.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64
