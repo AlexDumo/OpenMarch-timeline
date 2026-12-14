@@ -175,6 +175,14 @@ export interface FieldTestApi {
     activeGesture(): FieldTestGesture | null;
     /** The id of the page the field shows, or null before one is shown. */
     pageId(): number | null;
+    /**
+     * Whether the field has drawn the show's marchers: its first fill from the
+     * timeline resolver once that's ready. Before it, `marchers()` is empty
+     * whatever the show holds; on a busy machine the resolver's first build can
+     * end seconds after the field and its view are up. Always true on a machine
+     * with no WebGL, where the field explains why it can't draw instead.
+     */
+    marchersDrawn?(): boolean;
     /** How the field draws on this machine. Only the new field has quality modes. */
     quality?(): FieldTestQuality;
     /**
@@ -196,6 +204,12 @@ export interface FieldTestApi {
     marchersShown?(): boolean;
     /** The placed boxes outlined on the field (the View tab's Shapes setting). */
     placedBoxes?(): FieldTestPlacedBox[];
+    /**
+     * The selected shape part way through a move that turns it (#355): its
+     * outline where it stands at the playhead, drawn with no handles; null
+     * when none is drawn.
+     */
+    inBetween?(): FieldTestInBetween | null;
     /**
      * The props and equipment drawn (C2.1), by ascending marcher id. Items Off
      * field at the beat shown, or hidden by the user, are left out.
@@ -286,8 +300,16 @@ export type FieldTestShapeOverlay = {
     outline: { x: number; y: number }[] | null;
     /** Where its marchers will stand. */
     spots: { x: number; y: number }[];
-    /** From each marcher to its spot; empty during a gesture. */
-    walks: { from: { x: number; y: number }; to: { x: number; y: number } }[];
+    /**
+     * From each marcher to its spot; empty during a gesture, but for the walks of the members
+     * that ride a turning move into or out of the shape's mark (#355), or walk round the shape
+     * from it (#1208), which run through `via`.
+     */
+    walks: {
+        from: { x: number; y: number };
+        to: { x: number; y: number };
+        via?: { x: number; y: number }[];
+    }[];
     /** The hollow rings where its marchers start (at the start flag), field units. */
     rings: { x: number; y: number }[];
     /** How many group path lanes are drawn (pathways step 15) */
@@ -420,6 +442,22 @@ export type FieldTestPlacedBox = {
     label: string;
     /** Its outline's corners, in field units: left, top, right, bottom. */
     rect: { left: number; top: number; right: number; bottom: number };
+};
+
+/** The in-between outline of a turning shape (#355), in field units */
+export type FieldTestInBetween = {
+    /** `turn` between two marks, or `walk` round it (#1208), where it stands still */
+    role: "turn" | "walk";
+    /** Its shape's key: the id of its first mark */
+    shapeKey: number;
+    /** The recipe ids of the marks it turns between; a walk's mark in force, and no `to` */
+    from: number;
+    to: number | null;
+    /** How far through its riders' walk, or the walk round it, the playhead is, 0 to 1 */
+    progress: number;
+    /** Its outline's points as drawn, half a step out */
+    corners: { x: number; y: number }[];
+    open: boolean;
 };
 
 export type FieldTestImage = {

@@ -1903,13 +1903,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Resserrer",
-                "hint": "Leurs places restent vides. Annuler les remet en place.",
-                "many": "{count, plural, one {# marcheur a quitté le bloc} other {# marcheurs ont quitté le bloc}}",
-                "one": "{name} a quitté le bloc",
-                "resplit": "Redistribuer"
-            },
             "params": {
                 "fewerAcross": "Un de moins en largeur",
                 "moreAcross": "Un de plus en largeur",
@@ -2517,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names} : le mouvement avant {page} suit le meneur",
-            "arrivalShape": "{names} : le mouvement avant {page} se termine dans une forme",
             "count": "{count, plural, one {# marcheur} other {# marcheurs}}",
             "crossesFlag": "{names} : un mouvement traverse l'un des repères de la page",
             "done": "{names} {held} sur {page}",
@@ -2528,7 +2520,6 @@
             "homeShape": "{names} : une forme fixe la position de départ. Dégroupez-la au début du spectacle pour les immobiliser un par un",
             "none": "Aucun marcheur {held} sur {page}",
             "notHeldReasons": "Pas {heldLower} : {reasons}",
-            "shape": "{names} : dans une forme sur cette page",
             "holdError": "Impossible d'immobiliser les marcheurs",
             "paused": "Mettez en pause pour modifier les arrêts",
             "styleNoneHeld": "Aucun marcheur sélectionné n'est à l'arrêt à la tête de lecture",
@@ -2905,7 +2896,6 @@
             "member": "un marcheur rejoint ou quitte le mouvement ici",
             "stopsAt": "s’arrête à {name}",
             "taken": "{name} occupe déjà ces temps",
-            "takenMerge": "{name} occupe déjà ces temps ; fusionnez plutôt ce mouvement dans celui-ci",
             "change": "{before} → {after, plural, one {# temps} other {# temps}}",
             "changeNamed": "{label} : {before} → {after, plural, one {# temps} other {# temps}}",
             "throughFlags": "{count, plural, one {franchit # repère de page} other {franchit # repères de page}}",
@@ -2916,7 +2906,6 @@
             "range": "pages {first} à {last}"
         },
         "refusals": {
-            "pageTakeover": "Couvrir exactement les temps de cette page ferait de ce mouvement le mouvement propre de la page. Fusionnez-le plutôt dans la page.",
             "resize": {
                 "memberChange": "Un marcheur rejoint ou quitte ce mouvement en cours de route ; le bord ne peut pas dépasser ce temps.",
                 "minimum": "Un mouvement dure au moins 1 temps.",
@@ -2929,7 +2918,6 @@
                 "allSelected": "Tous les marcheurs de {move} sont sélectionnés. Sélectionnez seulement ceux à séparer.",
                 "noneSelected": "Sélectionnez des marcheurs de {move} pour les séparer dans un nouveau mouvement.",
                 "selectToSplit": "sélectionnez les marcheurs à séparer",
-                "sharedShape": "{count, plural, =1 {{marchers} forme une même figure avec {others}, on ne peut donc pas les séparer. Sélectionnez-les tous, ou aucun.} other {{marchers} forment une même figure avec {others}, on ne peut donc pas les séparer. Sélectionnez-les tous, ou aucun.}}",
                 "followTogether": "{count, plural, =1 {{marchers} suit le meneur avec {others}, on ne peut donc pas les séparer. Sélectionnez-les tous, ou aucun.} other {{marchers} suivent le meneur avec {others}, on ne peut donc pas les séparer. Sélectionnez-les tous, ou aucun.}}"
             },
             "members": {
@@ -2989,9 +2977,6 @@
                 "tooEarly": "la timeline commence au temps {start}, elle ne peut donc pas être avancée de {count, plural, one {# temps} other {# temps}}",
                 "tooLate": "la timeline ne peut pas aller au-delà du temps {max}"
             },
-            "shapes": {
-                "selectToMove": "sélectionnez les marcheurs à placer dans la figure"
-            },
             "ripple": {
                 "noCounts": "cette modification laisserait {what} sans aucun temps ; supprimez-le ou raccourcissez-le d’abord",
                 "outsideShow": "cette modification placerait {what} hors du spectacle"
@@ -3003,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names} : déjà {heldLower} du repère de début à la tête de lecture",
-            "shape": "{names} : dans une forme entre le repère de début et la tête de lecture",
             "followLeader": "{names} : suit le meneur entre le repère de début et la tête de lecture",
             "followLeaderOrder": "{names} : partage un mouvement courbe avec un ordre de file indienne",
-            "arrivalShape": "{names} : l'arrêt commencerait là où se termine une forme",
             "arrivalFollowLeader": "{names} : l'arrêt commencerait là où se termine un mouvement en file indienne",
             "homeShape": "{names} : une forme fixe la position de départ. Dégroupez-la au début du spectacle pour les immobiliser un par un",
             "endsWithoutArriving": "{names} : le dernier mouvement avant le repère de début se termine sans y arriver",

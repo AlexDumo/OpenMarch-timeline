@@ -1,22 +1,21 @@
 /**
  * Write-path validators for the invariants SQLite cannot check (spec 5.2, 6):
- * I-S1 (shape geometry), I-T2 (path parameters), I-D2 (individual
- * destinations) and I-N2 (home coordinates). Pure functions over `unknown`
+ * I-T2 (path parameters), I-D2 (individual destinations) and I-N2 (home
+ * coordinates). Pure functions over `unknown`
  * input, so they can guard JSON straight from an import or an IPC call.
  *
  * SQLite's `json_valid` accepts `1e999`, which parses to Infinity in JS, so
  * finiteness and the point bound are checked here (QA-DB-31).
  */
-import type { PathStyle, ShapeKind } from "./types";
+import type { PathStyle } from "./types";
 
-/** Every authored point lies in [-COORD_BOUND, COORD_BOUND]^2 (I-S1, I-T2, I-D2, I-N2). */
+/** Every authored point lies in [-COORD_BOUND, COORD_BOUND]^2 (I-T2, I-D2, I-N2). */
 export const COORD_BOUND = 1e6;
 /** Largest legal arc |bulge| (minor arcs only, D-15). */
 export const MAX_ABS_BULGE = 0.5;
-const TWO_PI = 2 * Math.PI;
 
-/** `E-S1` shape, `E-P1` path params, `E-D2` destination, `E-N2` home, `E-R1` route (v0.9). */
-export type ValidationCode = "E-S1" | "E-P1" | "E-D2" | "E-N2" | "E-R1";
+/** `E-P1` path params, `E-D2` destination, `E-N2` home, `E-R1` route (v0.9). */
+export type ValidationCode = "E-P1" | "E-D2" | "E-N2" | "E-R1";
 
 /** Longest route point id (spec 5.2, I-R1). */
 export const MAX_ROUTE_POINT_ID_LENGTH = 16;
@@ -28,6 +27,13 @@ export const MAX_ROUTE_OFFSET = 2 * COORD_BOUND;
 export const MAX_ROUTE_TENSION = 2;
 /** The largest bulge of an arc leg (R-14″, R-8's minor arc: a half circle) */
 export const MAX_ROUTE_BULGE = 0.5;
+
+/** The largest |turn| of a frame (R-21): two whole turns either way, 720°. */
+export const MAX_FRAME_TURN = 4 * Math.PI;
+/** The largest stretch of a frame (R-21); the smallest is its inverse. */
+export const MAX_FRAME_SCALE = 64;
+/** The largest |axis| of a frame (R-21): a whole turn either way. */
+export const MAX_FRAME_AXIS = 2 * Math.PI;
 
 /** Whether `k` is a stored leg bulge: a finite number with `0 < |k| <= 1/2` (R-14″). */
 export const isRouteBulge = (k: unknown): k is number =>
@@ -61,18 +67,6 @@ export interface ValidationError {
 export type ValidationResult =
     | { ok: true }
     | { ok: false; errors: ValidationError[] };
-
-/**
- * Normalize a circle start angle to [0, 2*PI): theta mod 2*PI, and 0 if
- * rounding produces exactly 2*PI (I-S1). Returns NaN for a non-finite input,
- * which the validators then reject.
- */
-export function normalizeStartAngle(theta: number): number {
-    if (!Number.isFinite(theta)) return NaN;
-    let r = theta % TWO_PI;
-    if (r < 0) r += TWO_PI;
-    return r >= TWO_PI || r === 0 ? 0 : r; // r === 0 also folds -0 to +0
-}
 
 // ---------------------------------------------------------------------------
 // Internals
@@ -119,20 +113,18 @@ function boundedNumber(v: unknown, path: string, push: Push): v is number {
     return true;
 }
 
-/** An [x, y] pair of finite numbers, within the bound unless `bounded` is false. */
+/** An [x, y] pair of finite numbers within the bound. */
 function pointOf(
     v: unknown,
     path: string,
     push: Push,
-    bounded = true,
 ): [number, number] | null {
     if (!Array.isArray(v) || v.length !== 2) {
         push(path, `${path} must be an [x, y] pair`);
         return null;
     }
-    const check = bounded ? boundedNumber : finiteNumber;
-    const okX = check(v[0], `${path}[0]`, push);
-    const okY = check(v[1], `${path}[1]`, push);
+    const okX = boundedNumber(v[0], `${path}[0]`, push);
+    const okY = boundedNumber(v[1], `${path}[1]`, push);
     return okX && okY ? [v[0] as number, v[1] as number] : null;
 }
 
@@ -162,129 +154,6 @@ function pointList(
         else ok = false;
     });
     return ok ? out : null;
-}
-
-// ---------------------------------------------------------------------------
-// Shape geometry (I-S1)
-// ---------------------------------------------------------------------------
-
-/** Validate a shape's geometry JSON for its kind (I-S1). Errors are `E-S1`. */
-export function validateShapeGeometry(
-    kind: ShapeKind,
-    geometry: unknown,
-): ValidationResult {
-    const { push, result } = collector("E-S1");
-    if (!isRecord(geometry)) {
-        push("", `geometry for a ${kind} must be an object`);
-        return result();
-    }
-    switch (kind) {
-        case "line":
-        case "freehand": {
-            noExtraKeys(geometry, ["points"], push);
-            const pts = pointList(geometry.points, "points", push);
-            if (!pts) break;
-            if (kind === "line") {
-                const [a, b] = pts;
-                if (pts.length !== 2 || !a || !b)
-                    push("points", "a line has exactly 2 points");
-                else if (a[0] === b[0] && a[1] === b[1])
-                    push("points", "line endpoints must be distinct");
-            } else if (pts.length < 2) {
-                push("points", "a freehand path has at least 2 points");
-            } else {
-                let len = 0;
-                for (let i = 1; i < pts.length; i++) {
-                    const p = pts[i]!;
-                    const q = pts[i - 1]!;
-                    len += Math.hypot(p[0] - q[0], p[1] - q[1]);
-                }
-                if (!(len > 0))
-                    push("points", "a freehand path must have positive length");
-            }
-            break;
-        }
-        case "box": {
-            noExtraKeys(geometry, ["origin", "width", "height"], push);
-            const o = pointOf(geometry.origin, "origin", push);
-            const w = finiteNumber(geometry.width, "width", push)
-                ? geometry.width
-                : null;
-            const h = finiteNumber(geometry.height, "height", push)
-                ? geometry.height
-                : null;
-            if (w !== null && !(w > 0)) push("width", "width must be > 0");
-            if (h !== null && !(h > 0)) push("height", "height must be > 0");
-            // The far corner is (x + w, y + h); origin is already bounded.
-            if (o && w !== null && w > 0 && !inBound(o[0] + w))
-                push("width", "box far corner x is outside [-1e6, 1e6]");
-            if (o && h !== null && h > 0 && !inBound(o[1] + h))
-                push("height", "box far corner y is outside [-1e6, 1e6]");
-            break;
-        }
-        case "circle": {
-            noExtraKeys(
-                geometry,
-                ["center", "radius", "start_angle", "clockwise"],
-                push,
-            );
-            const c = pointOf(geometry.center, "center", push);
-            const r = finiteNumber(geometry.radius, "radius", push)
-                ? geometry.radius
-                : null;
-            if (r !== null && !(r > 0 && r <= COORD_BOUND))
-                push("radius", "radius must be in (0, 1e6]");
-            // The whole perimeter lies within center +/- radius on each axis.
-            if (c && r !== null && r > 0 && r <= COORD_BOUND) {
-                if (!inBound(c[0] - r) || !inBound(c[0] + r))
-                    push("radius", "circle extends outside [-1e6, 1e6] in x");
-                if (!inBound(c[1] - r) || !inBound(c[1] + r))
-                    push("radius", "circle extends outside [-1e6, 1e6] in y");
-            }
-            if (finiteNumber(geometry.start_angle, "start_angle", push)) {
-                if (
-                    !(
-                        geometry.start_angle >= 0 &&
-                        geometry.start_angle < TWO_PI
-                    )
-                )
-                    push("start_angle", "start_angle must be in [0, 2*PI)");
-            }
-            if (typeof geometry.clockwise !== "boolean")
-                push("clockwise", "clockwise must be a boolean");
-            break;
-        }
-        case "block": {
-            noExtraKeys(geometry, ["origin", "rows", "cols", "spacing"], push);
-            const o = pointOf(geometry.origin, "origin", push);
-            const s = pointOf(geometry.spacing, "spacing", push, false);
-            const dim = (key: "rows" | "cols"): number | null => {
-                const v = geometry[key];
-                if (!finiteNumber(v, key, push)) return null;
-                if (!Number.isInteger(v) || v < 1) {
-                    push(key, `${key} must be an integer >= 1`);
-                    return null;
-                }
-                return v;
-            };
-            const rows = dim("rows");
-            const cols = dim("cols");
-            // The grid is affine in (row, col), so its extreme points are the
-            // four corners; checking them bounds every one of rows*cols points.
-            if (o && s && rows !== null && cols !== null) {
-                const farX = o[0] + (cols - 1) * s[0];
-                const farY = o[1] + (rows - 1) * s[1];
-                if (!inBound(farX))
-                    push("cols", "block grid extends outside [-1e6, 1e6] in x");
-                if (!inBound(farY))
-                    push("rows", "block grid extends outside [-1e6, 1e6] in y");
-            }
-            break;
-        }
-        default:
-            push("", `unknown shape kind "${String(kind)}"`);
-    }
-    return result();
 }
 
 // ---------------------------------------------------------------------------
@@ -339,7 +208,7 @@ export function validatePathParams(
 // ---------------------------------------------------------------------------
 
 /**
- * Validate the individual destinations of a shapeless transition: exactly one
+ * Validate the individual destinations of a transition: exactly one
  * finite in-bounds point per slot (I-D2, D-16). Errors are `E-D2`.
  */
 export function validateDestinations(
@@ -451,16 +320,77 @@ export function validateAdjustProfile(profile: unknown): ValidationResult {
 }
 
 // ---------------------------------------------------------------------------
+// Frames (R-21)
+// ---------------------------------------------------------------------------
+
+/**
+ * Report the problems of a route's frame (R-21) under `path`: `at` and `to` points within the
+ * bound, `turn` finite with |turn| <= 4π, `scale` (optional) two factors each in [1/64, 64], and
+ * `axis` (optional) finite with |axis| <= 2π.
+ */
+function checkFrame(frame: unknown, path: string, push: Push): void {
+    if (!isRecord(frame)) {
+        push(path, `${path} must be an object {at, to, turn}`);
+        return;
+    }
+    for (const key of Object.keys(frame))
+        if (!["at", "to", "turn", "scale", "axis"].includes(key))
+            push(`${path}.${key}`, `unexpected field "${key}"`);
+    pointOf(frame.at, `${path}.at`, push);
+    pointOf(frame.to, `${path}.to`, push);
+    if (
+        finiteNumber(frame.turn, `${path}.turn`, push) &&
+        Math.abs(frame.turn) > MAX_FRAME_TURN
+    )
+        push(`${path}.turn`, `${path}.turn must be at most 4π either way`);
+    if ("scale" in frame) {
+        const k = frame.scale;
+        if (!Array.isArray(k) || k.length !== 2)
+            push(`${path}.scale`, `${path}.scale must be a [kx, ky] pair`);
+        else
+            k.forEach((n: unknown, i) => {
+                const at = `${path}.scale[${i}]`;
+                if (
+                    finiteNumber(n, at, push) &&
+                    !(n >= 1 / MAX_FRAME_SCALE && n <= MAX_FRAME_SCALE)
+                )
+                    push(at, `${at} must be between 1/64 and 64`);
+            });
+    }
+    if (
+        "axis" in frame &&
+        finiteNumber(frame.axis, `${path}.axis`, push) &&
+        Math.abs(frame.axis) > MAX_FRAME_AXIS
+    )
+        push(`${path}.axis`, `${path}.axis must be at most 2π either way`);
+}
+
+/** Validate a route's frame (R-21) on its own. Errors are `E-R1`. */
+export function validateRouteFrame(frame: unknown): ValidationResult {
+    const { push, result } = collector("E-R1");
+    checkFrame(frame, "frame", push);
+    return result();
+}
+
+// ---------------------------------------------------------------------------
 // Routes (I-R1, v0.9 step 1)
 // ---------------------------------------------------------------------------
+
+const GEOMETRY_KEYS = ["v", "from", "to", "points", "toBulge", "frame"];
+
+/** A route geometry's keys, and its frame when it has one (R-21). */
+function checkGeometryKeys(geometry: Record<string, unknown>, push: Push) {
+    noExtraKeys(geometry, GEOMETRY_KEYS, push);
+    if ("frame" in geometry) checkFrame(geometry.frame, "frame", push);
+}
 
 /**
  * Validate a route's `geometry` (spec 5.2, I-R1): version 1, `from`, `to` and every point
  * finite and within the bound, point ids non-empty strings of at most 16 characters and unique,
  * and every point `{id, at}` with an optional `tension` in (0, 2] (a smooth point, step 2) and
  * an optional `bulge` with `0 < |bulge| <= 1/2` (its arriving leg is an arc, step 10a), and an
- * optional `toBulge` likewise for the last leg; a point beside an arc leg is a corner (R-14″).
- * Errors are `E-R1`.
+ * optional `toBulge` likewise for the last leg; a point beside an arc leg is a corner (R-14″);
+ * and an optional `frame` (R-21, {@link validateRouteFrame}). Errors are `E-R1`.
  */
 export function validateRouteGeometry(geometry: unknown): ValidationResult {
     const { push, result } = collector("E-R1");
@@ -468,7 +398,7 @@ export function validateRouteGeometry(geometry: unknown): ValidationResult {
         push("", "route geometry must be an object {v, from, to, points}");
         return result();
     }
-    noExtraKeys(geometry, ["v", "from", "to", "points", "toBulge"], push);
+    checkGeometryKeys(geometry, push);
     const bulgeMessage = (where: string) =>
         `${where} must be a number other than 0, at most ${MAX_ROUTE_BULGE} either way`;
     if ("toBulge" in geometry && !isRouteBulge(geometry.toBulge))

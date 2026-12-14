@@ -63,10 +63,10 @@ describe("timeline pass-through messages (research/ownership/10, defined-coordin
 
     it("names a stored move by its label (UI-14), with where it is", () => {
         const moves = [
-            { id: 7, start: 16, end: 32, name: null }, // Page 3's own move
-            { id: 8, start: 8, end: 12, name: "Company front" },
-            { id: 9, start: 20, end: 24, name: "Move 2" },
-            { id: 10, start: 36, end: 40, name: null },
+            { id: 7, start: 16, end: 32, name: null, page: true }, // Page 3's own move
+            { id: 8, start: 8, end: 12, name: "Company front", page: false },
+            { id: 9, start: 20, end: 24, name: "Move 2", page: false },
+            { id: 10, start: 36, end: 40, name: null, page: false },
         ];
         expect(say(moveName({ start: 8, end: 12 }, boxes, moves))).toBe(
             "Company front (Page 2, counts 9–12)",

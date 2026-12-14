@@ -53,21 +53,18 @@ const seedShow = (db: DbConnection) =>
         await tx
             .insert(schema.timelines)
             .values({ id: 1, name: "Opener", start_beat: 1, end_beat: 9 });
-        await tx.insert(schema.timeline_shapes).values({
-            id: 1,
-            name: "Front line",
-            kind: "line",
-            geometry: '{"points":[[0,10],[30,10]]}',
-        });
         await tx.insert(schema.timeline_transitions).values({
             id: 1,
             timeline_id: 1,
-            dest_shape_id: 1,
             path_style: "direct",
             slot_count: 2,
             start_beat: 1,
             end_beat: 9,
         });
+        await tx.insert(schema.timeline_slot_destinations).values([
+            { transition_id: 1, slot_index: 0, x: 0, y: 10 },
+            { transition_id: 1, slot_index: 1, x: 30, y: 10 },
+        ]);
         await tx.insert(schema.timeline_assignments).values(
             [1, 2].map((marcher_id, slot_index) => ({
                 id: marcher_id,
@@ -89,7 +86,6 @@ const stealMarcher1 = (db: DbConnection) =>
         await tx.insert(schema.timeline_transitions).values({
             id: 2,
             timeline_id: 2,
-            dest_shape_id: null,
             path_style: "direct",
             slot_count: 1,
             start_beat: 5,
@@ -97,7 +93,7 @@ const stealMarcher1 = (db: DbConnection) =>
         });
         await tx
             .insert(schema.timeline_slot_destinations)
-            .values({ id: 1, transition_id: 2, slot_index: 0, x: 4, y: 4 });
+            .values({ id: 3, transition_id: 2, slot_index: 0, x: 4, y: 4 });
         await tx.insert(schema.timeline_assignments).values({
             id: 3,
             marcher_id: 1,
@@ -300,7 +296,7 @@ describeDbTests("useTimelineTracks", (it) => {
                 tx
                     .update(schema.timeline_slot_destinations)
                     .set({ x })
-                    .where(eq(schema.timeline_slot_destinations.id, 1)),
+                    .where(eq(schema.timeline_slot_destinations.id, 3)),
             );
         const settles = async (action: () => Promise<unknown>) => {
             const version = useTimelineResolverStore.getState().version;

@@ -4,12 +4,8 @@ import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
 import { convertPagesToTimeline } from "@/test/convertPages";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
-import {
-    createTimelineTransitionsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineTransitionsInTransaction,
-} from "../timelineTransitionsInTransaction";
+import { createTimelineTransitionsInTransaction } from "../timelineTransitionsInTransaction";
+import { followTrailRouteInTransaction } from "./storedShapeSpots";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { splitMarchersIntoNewMove } from "../timelineSplitMoves";
@@ -133,14 +129,15 @@ describeDbTests(
             expect(await dataOf(db)).toEqual(joinedData);
         });
 
-        it("part of a shape keeps the plain Remove and is named; the other selected marcher joins", async ({
+        it("part of a shape joins like anyone, and the shape keeps it listed at its count (ADR 0006 §4)", async ({
             db,
             marchersAndPages: _,
         }) => {
             const { after, members, even } = await splitPage2(db);
             const [shaped, free, mate] = members as [number, number, number];
-            // The half after the split keeps a shape recipe (#363) of one selected marcher and one
-            // that isn't: taken apart, the selected one would leave the shape unseen
+            // A shape at the split's end count lists one selected marcher and one that isn't. It
+            // stands at a count, not in a move, so taking the selected one apart leaves it listed
+            // ("Split marchers into a new move": nothing happens to the shape)
             await transactionWithHistory(db, "recipe", async (tx) => {
                 // The recipe tables aren't in the undo history on their own; a named move is
                 await tx
@@ -149,7 +146,7 @@ describeDbTests(
                     .where(eq(schema.timelines.id, after.id));
                 await saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: after.id,
+                    beat: after.end_beat,
                     recipe: {
                         kind: "line",
                         kindVersion: 1,
@@ -163,7 +160,10 @@ describeDbTests(
                     ],
                 });
             });
-            const r0 = await resolverOf(db);
+            const recipesBefore = await db
+                .select()
+                .from(schema.timeline_shape_recipe_marchers)
+                .all();
 
             const result = await unsetMarchersAt({
                 db,
@@ -172,31 +172,21 @@ describeDbTests(
             });
 
             expect(result.unset).toEqual([shaped, free]);
-            expect(result.joined).toEqual([free]);
-            expect(result.notTakenApart?.refusal).toBe(
-                "inShapeOrFollowTheLeader",
-            );
-            expect(result.notTakenApart?.marcherIds).toEqual([shaped]);
-            expect(result.notTakenApart?.message).toMatch(/is in a shape/);
+            expect(result.joined).toEqual([shaped, free]);
+            expect(result.notTakenApart).toBeUndefined();
             expectSameSteps(
-                new Map([[free, even.get(free)!]]),
-                stepsOf(await resolverOf(db), [free]),
+                new Map([
+                    [shaped, even.get(shaped)!],
+                    [free, even.get(free)!],
+                ]),
+                stepsOf(await resolverOf(db), [shaped, free]),
             );
-            // Today's Remove: the shape member stands where count 9 left it until 13, then walks its
-            // half after the split, still in the shape's move
-            const r1 = await resolverOf(db);
-            for (let beat = 9; beat <= 13; beat++)
-                expect(r1.positionAt(shaped, beat)).toEqual(
-                    r0.positionAt(shaped, 9),
-                );
-            expect(r1.positionAt(shaped, 17)).toEqual(
-                r0.positionAt(shaped, 17),
-            );
-            expect(await rowsOnPage2(db, shaped)).toEqual([[13, 17]]);
-            expect(await timelineRange(db, after.id)).toEqual({
-                start: 13,
-                end: 17,
-            });
+            expect(
+                await db
+                    .select()
+                    .from(schema.timeline_shape_recipe_marchers)
+                    .all(),
+            ).toEqual(recipesBefore);
         });
 
         it("a follow-the-leader member keeps the plain Remove and is named", async ({
@@ -207,35 +197,14 @@ describeDbTests(
             const one = members[0]!;
             // The half after the split (its transition stayed with it) walks follow-the-leader
             await transactionWithHistory(db, "ftl", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
+                // Follow the leader walks a trail (I-T5′)
+                await followTrailRouteInTransaction(
                     tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [100, 300],
-                                    [900, 340],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: transition.id,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-                await updateTimelineTransitionsInTransaction({
-                    tx,
-                    modifiedTransitions: [
-                        {
-                            id: transition.id,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                        },
-                    ],
-                });
+                    transition.id,
+                    [0, 0],
+                    [500, 0],
+                    "inherit",
+                );
             });
 
             const result = await unsetMarchersAt({
@@ -272,36 +241,14 @@ describeDbTests(
                 .where(eq(schema.timelines.start_beat, PAGE2.end))
                 .get())!.timeline_transitions;
             await transactionWithHistory(db, "ftl", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
+                // Follow the leader walks a trail (I-T5′)
+                await followTrailRouteInTransaction(
                     tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [100, 300],
-                                    [900, 340],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: page3.id,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-                await updateTimelineTransitionsInTransaction({
-                    tx,
-                    modifiedTransitions: [
-                        {
-                            id: page3.id,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                            orderMode: "inherit",
-                        },
-                    ],
-                });
+                    page3.id,
+                    [0, 0],
+                    [500, 0],
+                    "inherit",
+                );
             });
 
             const result = await unsetMarchersAt({

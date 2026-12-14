@@ -14,7 +14,6 @@ import {
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { TimelineWriteError } from "../timelineErrors";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import {
@@ -25,6 +24,7 @@ import {
     updateAssignment,
 } from "../timelineAssignmentEdits";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
+import { followTrailRouteInTransaction, lineSpots } from "./storedShapeSpots";
 
 // P7.17: these tests set up timeline mode themselves
 keepFixturesInPageMode(
@@ -42,7 +42,6 @@ afterEach(() => stopTimelineResolver());
 const TABLES = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -120,7 +119,7 @@ const HOMES: XY[] = [
  * One edit: four marchers at `HOMES`, a line from (0, 0) to (60, 0), and a timeline [0, 8) with
  * transition T: four slots into the line (slot points at x = 0, 20, 40, 60). Marcher 1 (at x = 0)
  * is in slot 3 and marcher 2 (at x = 60) in slot 0, so they cross; slots 1 and 2 are vacant.
- * A second timeline holds U: a one-slot shapeless move [0, 8) for marcher 3 to (45, 30).
+ * A second timeline holds U: a one-slot move [0, 6) for marcher 3 to (45, 30).
  */
 const setUp = async (db: DbConnection) => {
     const ids = (
@@ -138,26 +137,15 @@ const setUp = async (db: DbConnection) => {
                 .update(schema.marchers)
                 .set({ home_x: HOMES[i]![0], home_y: HOMES[i]![1] })
                 .where(eq(schema.marchers.id, id));
-        const [line] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [
-                {
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [0, 0],
-                            [60, 0],
-                        ],
-                    },
-                },
-            ],
-        });
         // One timeline per range (C-12), holding both transitions (C-11)
         const [one] = await createTimelinesInTransaction({
             tx,
             newTimelines: [{ startBeat: 0, endBeat: 8 }],
         });
-        const two = one;
+        const [two] = await createTimelinesInTransaction({
+            tx,
+            newTimelines: [{ startBeat: 0, endBeat: 6 }],
+        });
         const [t] = await createTimelineTransitionsInTransaction({
             tx,
             newTransitions: [
@@ -166,7 +154,16 @@ const setUp = async (db: DbConnection) => {
                     startBeat: 0,
                     endBeat: 8,
                     slotCount: 4,
-                    destination: { kind: "shape", shapeId: line!.id },
+                    destination: {
+                        kind: "individual",
+                        points: lineSpots(
+                            [
+                                [0, 0],
+                                [60, 0],
+                            ],
+                            4,
+                        ),
+                    },
                 },
             ],
         });
@@ -176,7 +173,7 @@ const setUp = async (db: DbConnection) => {
                 {
                     timelineId: two!.id,
                     startBeat: 0,
-                    endBeat: 8,
+                    endBeat: 6,
                     slotCount: 1,
                     destination: { kind: "individual", points: [[45, 30]] },
                 },
@@ -187,10 +184,26 @@ const setUp = async (db: DbConnection) => {
             newAssignments: [
                 { marcherId: m[0], transitionId: t!.id, slotIndex: 3 },
                 { marcherId: m[1], transitionId: t!.id, slotIndex: 0 },
-                { marcherId: m[2], transitionId: u!.id, slotIndex: 0 },
             ].map((a) => ({ ...a, startBeat: 0, endBeat: 8, layer: 0 })),
         });
-        return { t: t!.id, u: u!.id, rows: rows.map((r) => r.id) };
+        const uRows = await createTimelineAssignmentsInTransaction({
+            tx,
+            newAssignments: [
+                {
+                    marcherId: m[2],
+                    transitionId: u!.id,
+                    slotIndex: 0,
+                    startBeat: 0,
+                    endBeat: 6,
+                    layer: 0,
+                },
+            ],
+        });
+        return {
+            t: t!.id,
+            u: u!.id,
+            rows: [...rows, ...uRows].map((r) => r.id),
+        };
     });
     return { m, ...made };
 };
@@ -247,7 +260,7 @@ describeDbTests("timeline assignment edits (P8.4)", (it) => {
             );
         });
 
-        it("puts a cast marcher one layer above its other moves at those beats, so it steals them (R-2)", async ({
+        it("works out a cast marcher's levels by the rule: on the same start the shorter move plays first (ADR 0012 §8.2)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -263,11 +276,15 @@ describeDbTests("timeline assignment edits (P8.4)", (it) => {
             ]);
             expect(result.assignments).toHaveLength(2);
             const rows = await rowsOf(db, t);
-            // Marcher 3 already moves at layer 0 over [0, 8) in U; marcher 4 has nothing there
-            expect(rows.find((a) => a.marcher_id === m[2])!.layer).toBe(1);
+            // Marcher 3 already moves over [0, 6) in U, which starts with T and is shorter, so U plays
+            // first (one level up) and T resumes after it; marcher 4 has nothing there
+            expect(rows.find((a) => a.marcher_id === m[2])!.layer).toBe(0);
             expect(rows.find((a) => a.marcher_id === m[3])!.layer).toBe(0);
-            // T wins: marcher 3 ends on its slot, not at U's (45, 30)
-            expectAt(await coldResolver(db), m[2], 8, [40, 0]);
+            expect((await rowsOf(db, u))[0]!.layer).toBe(1);
+            const r = await coldResolver(db);
+            expectAt(r, m[2], 6, [45, 30]);
+            // T resumes: marcher 3 ends on its slot
+            expectAt(r, m[2], 8, [40, 0]);
         });
 
         it("refuses a marcher already in the transition, and too few vacant slots, writing nothing", async ({
@@ -396,7 +413,7 @@ describeDbTests("timeline assignment edits (P8.4)", (it) => {
             );
         });
 
-        it("a higher layer steals; the same layer over the same beats is refused (E-A3)", async ({
+        it("a layer set by hand is worked out again by the rule; the same layer over the same beats is refused (E-A3)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -410,25 +427,22 @@ describeDbTests("timeline assignment edits (P8.4)", (it) => {
                 (a) => a.marcher_id === m[2],
             )!;
             const inU = (await rowsOf(db, u))[0]!;
+            expect([cast.layer, inU.layer]).toEqual([0, 1]);
             await expectRefused(db, "E-A3", () =>
                 updateAssignment({
                     db,
-                    assignmentId: cast.id,
+                    assignmentId: inU.id,
                     change: { layer: 0 },
                 }),
             );
-            await startTimelineResolver(db);
-            // Raising U above T gives U the beats back: marcher 3 ends at U's point
-            await roundTrip(
+            // ADR 0012 §8.2: no edit chooses a level, so U goes back to the one the rule gives it
+            await updateAssignment({
                 db,
-                () =>
-                    updateAssignment({
-                        db,
-                        assignmentId: inU.id,
-                        change: { layer: 2 },
-                    }),
-                async () => expectAt(await coldResolver(db), m[2], 8, [45, 30]),
-            );
+                assignmentId: inU.id,
+                change: { layer: 5 },
+            });
+            expect((await rowsOf(db, u))[0]!.layer).toBe(1);
+            expectAt(await coldResolver(db), m[2], 8, [40, 0]);
         });
 
         it("changes its beats inside the transition, and refuses beats outside it (E-A1)", async ({
@@ -528,20 +542,6 @@ const lineTransition = async (
                 .update(schema.marchers)
                 .set({ home_x: xy[0], home_y: xy[1] })
                 .where(eq(schema.marchers.id, m[i]!));
-        const [line] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [
-                {
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [0, 0],
-                            [60, 0],
-                        ],
-                    },
-                },
-            ],
-        });
         const [timeline] = await createTimelinesInTransaction({
             tx,
             newTimelines: [{ startBeat: 0, endBeat: 8 }],
@@ -555,13 +555,28 @@ const lineTransition = async (
                     startBeat: 0,
                     endBeat: 8,
                     slotCount: transition.slotCount,
-                    destination: { kind: "shape", shapeId: line!.id },
-                    pathStyle: transition.pathStyle ?? "direct",
-                    pathParams: ftl ? { waypoints: [] } : null,
+                    destination: {
+                        kind: "individual",
+                        points: lineSpots(
+                            [
+                                [0, 0],
+                                [60, 0],
+                            ],
+                            transition.slotCount,
+                        ),
+                    },
                     orderMode: transition.orderMode ?? "inherit",
                 },
             ],
         });
+        // A follow-the-leader move walks a trail (I-T5′); the order mode stays the one asked for
+        if (ftl) {
+            await followTrailRouteInTransaction(tx, t!.id, [0, 0], [60, 0]);
+            await tx
+                .update(schema.timeline_transitions)
+                .set({ order_mode: transition.orderMode ?? "inherit" })
+                .where(eq(schema.timeline_transitions.id, t!.id));
+        }
         await createTimelineAssignmentsInTransaction({
             tx,
             newAssignments: transition.members.map((a) => ({

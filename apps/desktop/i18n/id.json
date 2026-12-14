@@ -1903,13 +1903,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Rapatkan",
-                "hint": "Tempat mereka tetap kosong. Urungkan untuk mengembalikan mereka.",
-                "many": "{count, plural, other {# pemain keluar dari blok}}",
-                "one": "{name} keluar dari blok",
-                "resplit": "Bagi ulang"
-            },
             "params": {
                 "fewerAcross": "Kurangi satu kolom",
                 "moreAcross": "Tambah satu kolom",
@@ -2517,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}: gerakan sebelum {page} mengikuti pemimpin",
-            "arrivalShape": "{names}: gerakan sebelum {page} berakhir dalam bentuk",
             "count": "{count, plural, other {# pemain}}",
             "crossesFlag": "{names}: ada gerakan yang melintasi salah satu penanda halaman",
             "done": "{names} {held} di {page}",
@@ -2528,7 +2520,6 @@
             "homeShape": "{names}: bentuk menentukan posisi awal. Pisahkan grupnya di awal pertunjukan untuk menahan mereka satu per satu",
             "none": "Tidak ada yang {held} di {page}",
             "notHeldReasons": "Tidak {heldLower}: {reasons}",
-            "shape": "{names}: dalam bentuk di halaman ini",
             "holdError": "Tidak dapat menahan pemain",
             "paused": "Jeda untuk mengubah masa diam",
             "styleNoneHeld": "Tidak ada pemain terpilih yang Diam di playhead",
@@ -2905,7 +2896,6 @@
             "member": "pemain bergabung atau keluar di sini",
             "stopsAt": "berhenti di {name}",
             "taken": "{name} sudah menempati hitungan ini",
-            "takenMerge": "{name} sudah menempati hitungan ini; gabungkan ke dalamnya saja",
             "change": "{before} → {after, plural, other {# hitungan}}",
             "changeNamed": "{label}: {before} → {after, plural, other {# hitungan}}",
             "throughFlags": "{count, plural, other {melewati # penanda halaman}}",
@@ -2916,7 +2906,6 @@
             "range": "Halaman {first}–{last}"
         },
         "refusals": {
-            "pageTakeover": "Jika ditempatkan tepat pada hitungan halaman ini, gerakan ini akan menjadi gerakan milik halaman tersebut. Gabungkan gerakan ini ke halaman itu saja.",
             "resize": {
                 "memberChange": "Ada pemain yang bergabung atau keluar dari gerakan ini di tengah jalan; tepinya tidak dapat melewati hitungan tersebut.",
                 "minimum": "Panjang gerakan minimal 1 hitungan.",
@@ -2929,7 +2918,6 @@
                 "allSelected": "Semua pemain di {move} dipilih. Pilih hanya pemain yang akan dipisahkan.",
                 "noneSelected": "Pilih pemain di {move} untuk memisahkan mereka ke gerakan baru.",
                 "selectToSplit": "pilih pemain yang akan dipisahkan",
-                "sharedShape": "{count, plural, =1 {{marchers} bergerak ke dalam satu bentuk bersama {others}, sehingga tidak dapat dipisahkan. Pilih semuanya, atau jangan pilih satu pun.} other {{marchers} bergerak ke dalam satu bentuk bersama {others}, sehingga tidak dapat dipisahkan. Pilih semuanya, atau jangan pilih satu pun.}}",
                 "followTogether": "{count, plural, =1 {{marchers} mengikuti pemimpin bersama {others}, sehingga tidak dapat dipisahkan. Pilih semuanya, atau jangan pilih satu pun.} other {{marchers} mengikuti pemimpin bersama {others}, sehingga tidak dapat dipisahkan. Pilih semuanya, atau jangan pilih satu pun.}}"
             },
             "members": {
@@ -2989,9 +2977,6 @@
                 "tooEarly": "linimasa dimulai pada ketukan {start}, jadi tidak dapat dipindahkan {count, plural, other {# ketukan}} lebih awal",
                 "tooLate": "linimasa tidak dapat dipindahkan melewati ketukan {max}"
             },
-            "shapes": {
-                "selectToMove": "pilih pemain yang akan dipindahkan ke dalam bentuk"
-            },
             "ripple": {
                 "noCounts": "perubahan ini akan membuat {what} tidak memiliki hitungan; hapus atau perpendek terlebih dahulu",
                 "outsideShow": "perubahan ini akan memindahkan {what} ke luar pertunjukan"
@@ -3003,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names}: sudah {heldLower} dari penanda awal hingga playhead",
-            "shape": "{names}: dalam bentuk antara penanda awal dan playhead",
             "followLeader": "{names}: mengikuti pemimpin antara penanda awal dan playhead",
             "followLeaderOrder": "{names}: berbagi gerakan melengkung dengan urutan follow-the-leader",
-            "arrivalShape": "{names}: masa diam akan dimulai di tempat sebuah bentuk berakhir",
             "arrivalFollowLeader": "{names}: masa diam akan dimulai di tempat gerakan follow-the-leader berakhir",
             "homeShape": "{names}: bentuk menentukan posisi awal. Pisahkan grupnya di awal pertunjukan untuk menahan mereka satu per satu",
             "endsWithoutArriving": "{names}: gerakan terakhir sebelum penanda awal berakhir tanpa tiba di sana",

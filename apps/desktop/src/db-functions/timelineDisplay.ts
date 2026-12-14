@@ -10,8 +10,8 @@ import type { DbTransaction } from "./types";
  * range) or a shape rename gives an empty batch and leaves the resolver store's version where it
  * was. Those edits don't change what the resolver answers, but views that show the rows read
  * (the timeline's tracks, the inspector) must still refresh. The write wrapper and undo and redo
- * bump this version after a commit that touched `timelines`, `timeline_shapes`, `marchers` or
- * `timeline_held_marks`, and those views follow it next to the resolver version. It never feeds
+ * bump this version after a commit that touched `timelines`, `timeline_page_moves`, `marchers`
+ * or `timeline_held_marks`, and those views follow it next to the resolver version. It never feeds
  * the resolver.
  */
 export const useTimelineDisplayStore = create<{ version: number }>(() => ({
@@ -21,7 +21,9 @@ export const useTimelineDisplayStore = create<{ version: number }>(() => ({
 /** The tables whose edits the display version follows. */
 const DISPLAY_TABLES: ReadonlySet<string> = new Set([
     "timelines",
-    "timeline_shapes",
+    // A page's own move hides under its page box (UI-25, ADR 0012 §8.2): a label made or moved
+    // changes which clips show
+    "timeline_page_moves",
     // Track labels show the marchers' drill numbers
     "marchers",
     // Held marks (ADR 0012 amendment 2026-10-30): never in the change log, so an edit that only

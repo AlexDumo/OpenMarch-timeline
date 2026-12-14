@@ -16,6 +16,7 @@ import {
     type NotJoined,
 } from "./timelineJoinAtBeat";
 import { skippedRefusal } from "./timelineMoveCuts";
+import { leaveShapesAtCountInTransaction } from "./shapeRecipes";
 
 /**
  * **Unset** (keyframes, #300): takes back the coordinate marchers have on one count, so
@@ -43,6 +44,9 @@ import { skippedRefusal } from "./timelineMoveCuts";
  * join; the others keep both halves. Shape and follow-the-leader members can't be taken out: they
  * keep the plain Remove, and `notTakenApart` names them. Where their join is refused, the
  * emptied move of their own before the count is deleted (`deleteEmptiedOwnMoves`).
+ *
+ * A marcher it clears at a shape's own count leaves that shape, its spot staying, empty
+ * (`leaveShapesAtCountInTransaction`, owner 2026-12-06).
  *
  * Callers pass the marchers that are Defined on the count (`marcherState.ts`); a marcher with no
  * move ending there is skipped. Nobody to unset writes nothing and adds no undo step.
@@ -129,6 +133,8 @@ export async function unsetMarchersAtInTransaction({
     if (notTaken) result.notTakenApart = notTaken;
 
     await keepNextPageInTransaction(tx, later);
+    // Cleared at a shape's own count: they leave it, their spots stay, empty (ADR 0006 §9.1)
+    await leaveShapesAtCountInTransaction(tx, beat, result.unset);
     return result;
 }
 

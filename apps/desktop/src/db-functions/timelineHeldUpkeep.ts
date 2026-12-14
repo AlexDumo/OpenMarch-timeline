@@ -36,6 +36,8 @@ import { readPageGrid, showStartBeat } from "./timelinePageGrid";
  *    hold follows its arrival, earlier or later (holds review R7). Should the row no longer arrive
  *    there by the arrival rule (a move on a higher layer ends there too), the edit is refused with
  *    `E-H1`, naming the marcher and the held page, rather than leave a hold nothing arrives at.
+ *    A row the edit re-timed that now runs across the start buries the arrival there
+ *    (`buriedAtSql`, #1572); that isn't refused, step 5 trims the hold to the row's end.
  * 3. Else, when its arrival row was **deleted** (Remove keyframe, Delete move, a page's move taken
  *    out), **delete** it: the hold meant "stand at this spot", and the spot is gone (holds
  *    decision 17). The edits that can do this as a side effect name it
@@ -284,6 +286,15 @@ export async function keepHeldMarksTrueInTransaction(
         );
     });
 
+    /**
+     * Whether a row of `marcherId` the edit re-timed runs across `beat`: step 5 trims a mark
+     * starting there to that row's end. Such a row buries any arrival at `beat` (`buriedAtSql`)
+     */
+    const shiftedAcross = (marcherId: number, beat: number) =>
+        shifted.some(
+            (r) => r.marcherId === marcherId && r.start < beat && beat < r.end,
+        );
+
     const kept: KeptMark[] = [];
     const refused: HeldMarkArrival[] = [];
     let showStart: number | undefined;
@@ -304,18 +315,23 @@ export async function keepHeldMarksTrueInTransaction(
                 // 3. Its arrival was deleted: the hold goes with it
                 continue;
             } else if (row && rowWas !== undefined && rowWas.end !== row.end) {
-                // 2. Its arrival was re-timed: the hold's start follows it
-                if (!(await arrivesAt(tx, mark.marcherId, row.end, row.id))) {
+                // 2. Its arrival was re-timed: the hold's start follows it (and is trimmed on below
+                // when another re-timed row now runs across that end)
+                if (
+                    !shiftedAcross(mark.marcherId, row.end) &&
+                    !(await arrivesAt(tx, mark.marcherId, row.end, row.id))
+                ) {
                     refused.push(mark);
                     continue;
                 }
                 start = row.end;
-            } else if (row) {
+            } else if (row && !shiftedAcross(mark.marcherId, start)) {
                 // Its arrival row is still there, ending where it did, but no longer arrives (another
-                // row now arrives there too): refuse rather than drop the hold without a word
+                // row now arrives there too): refuse rather than drop the hold without a word. A
+                // re-timed row running across its start buries it instead, and trims the hold below
                 refused.push(mark);
                 continue;
-            } else {
+            } else if (!row) {
                 // 4. Nothing arrives here: it reaches back to what last put the marcher there,
                 // unless a row now covers its start (trimmed below, or refused at commit)
                 const own = rows.filter((r) => r.marcherId === mark.marcherId);

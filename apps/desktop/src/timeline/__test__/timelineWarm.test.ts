@@ -23,26 +23,19 @@ import {
 
 /** Two marchers through `n` chained direct moves of 4 beats each, starting at beat 1. */
 const chainShow = (n: number): TimelineSnapshot => {
-    const shapes: TimelineSnapshot["shapes"] = {};
     const transitions: TimelineSnapshot["transitions"] = {};
     const assignments: TimelineSnapshot["assignments"] = [];
     let rowId = 1;
     for (let t = 1; t <= n; t++) {
-        shapes[t] = {
-            kind: "line",
-            geometry: {
-                points: [
-                    [t, t],
-                    [t + 2, t],
-                ],
-            },
-        };
         const start = 1 + 4 * (t - 1);
         transitions[t] = {
             id: t,
             start,
             end: start + 4,
-            dest: t,
+            points: [
+                [t, t],
+                [t + 2, t],
+            ],
             slots: 2,
             style: "direct",
             order: "inherit",
@@ -64,7 +57,6 @@ const chainShow = (n: number): TimelineSnapshot => {
             { id: 1, home: [0, 0] },
             { id: 2, home: [2, 0] },
         ],
-        shapes,
         transitions,
         assignments,
     };

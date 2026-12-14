@@ -73,9 +73,10 @@ import { MAX_ROWS, rowsOf } from "@/shapes/line/rowsParams";
 import { shapeContextAt } from "@/shapes/field/shapeFieldContext";
 import { carriedOnto, recipeOrderFields } from "@/shapes/placed/commitBox";
 import { liveTargets } from "@/shapes/placed/liveBox";
-import type { PlacedBox } from "@/shapes/placed/placedBox";
+import { ontoOwnListing, type PlacedBox } from "@/shapes/placed/placedBox";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { placedOrderChoice } from "@/shapes/placed/placedOrder";
+import { recipeCount } from "@/shapes/placed/recipeCount";
 import {
     nobodyMovesIn,
     writePlacementIn,
@@ -92,7 +93,6 @@ import {
     changedMarchers,
     describeShapeParams,
     exactToolEnv,
-    partlyHeldRefusal,
     readPlacedShapesAt,
     roundSteps,
     sameAngleDegrees,
@@ -1368,6 +1368,7 @@ function applyEdits(
                 input.rotation_degrees * DEGREE,
                 pivotOf(next),
                 env,
+                true,
             );
         }
     }
@@ -1516,7 +1517,7 @@ async function runEditShape(
         }
     };
 
-    // Unchanged edit writes nothing, even if a member is locked or partly Held
+    // Unchanged edit writes nothing, even if a member is locked
     if (!paramsChanged && nobodyMovesIn(placement, atNow, memberIds))
         return succeed(tolgee.t("commands.editShape.unchanged"), {
             target,
@@ -1552,9 +1553,6 @@ async function runEditShape(
         return shapeMemberRefusal(
             timelineRefusal(basicLockedRefusal(basicLocked)),
         );
-
-    const heldRefusal = await partlyHeldRefusal(ctx.db, memberIds, plan);
-    if (heldRefusal) return heldRefusal;
 
     // Validate resulting spots & step sizes, matching `place_shape`
     const start = selection.kind === "range" ? selection.start : null;
@@ -1654,9 +1652,13 @@ async function runEditShape(
         const outcome = await writeStep(ctx, "editShapeRecipe", async (tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: box.recipe.timelineId,
+                beat: recipeCount(box.recipe),
                 recipe: placement.recipe,
-                members: placement.members,
+                // The shape's own mark keeps its own listing (§9.3)
+                members: ontoOwnListing(
+                    placement.members,
+                    box.recipe.ownMembers,
+                ),
                 replaces: box.recipe.id,
             }),
         );
@@ -1712,11 +1714,6 @@ async function runEditShape(
     const warnings = [
         ...planWarnings,
         ...warningFor("kept_in_move", "commands.warnings.keptInMove", skipped),
-        ...warningFor(
-            "not_in_shape",
-            "commands.placeShape.warnings.notInShape",
-            written.leftOut,
-        ),
     ];
     return succeed(
         tolgee.t("commands.editShape.summary", {

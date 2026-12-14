@@ -1903,13 +1903,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Rapatkan",
-                "hint": "Tempat mereka kekal kosong. Buat asal akan mengembalikan mereka.",
-                "many": "{count, plural, other {# pemain keluar dari blok}}",
-                "one": "{name} keluar dari blok",
-                "resplit": "Bahagi semula"
-            },
             "params": {
                 "fewerAcross": "Kurang satu lajur",
                 "moreAcross": "Tambah satu lajur",
@@ -2517,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}: gerakan sebelum {page} mengikut ketua",
-            "arrivalShape": "{names}: gerakan sebelum {page} berakhir dalam bentuk",
             "count": "{count, plural, one {# pemain} other {# pemain}}",
             "crossesFlag": "{names}: gerakan melintasi salah satu penanda halaman ini",
             "done": "{names} {held} pada {page}",
@@ -2528,7 +2520,6 @@
             "homeShape": "{names}: bentuk menetapkan tempat permulaan. Nyahkumpulkannya pada permulaan persembahan untuk mengekalkan mereka satu demi satu",
             "none": "Tiada sesiapa {held} pada {page}",
             "notHeldReasons": "Tidak {heldLower}: {reasons}",
-            "shape": "{names}: dalam bentuk pada halaman ini",
             "holdError": "Tidak dapat mengekalkan pemain",
             "paused": "Jeda untuk menukar tempoh kekal",
             "styleNoneHeld": "Tiada pemain dipilih yang Kekal di kepala main",
@@ -2905,7 +2896,6 @@
             "member": "pemain masuk atau keluar di sini",
             "stopsAt": "berhenti di {name}",
             "taken": "{name} sudah meliputi kiraan ini",
-            "takenMerge": "{name} sudah meliputi kiraan ini; gabungkan ke dalamnya",
             "change": "{before} → {after, plural, other {# kiraan}}",
             "changeNamed": "{label}: {before} → {after, plural, other {# kiraan}}",
             "throughFlags": "{count, plural, other {melepasi # penanda halaman}}",
@@ -2916,7 +2906,6 @@
             "range": "Halaman {first}–{last}"
         },
         "refusals": {
-            "pageTakeover": "Meletakkan gerakan ini tepat pada kiraan halaman ini akan menjadikannya gerakan halaman itu sendiri. Gabungkan gerakan ini ke dalam halaman itu.",
             "resize": {
                 "memberChange": "Seorang pemain menyertai atau meninggalkan gerakan ini di pertengahan; tepi tidak boleh melepasi kiraan itu.",
                 "minimum": "Panjang gerakan sekurang-kurangnya 1 kiraan.",
@@ -2929,7 +2918,6 @@
                 "allSelected": "Semua pemain dalam {move} dipilih. Pilih hanya pemain yang hendak dipisahkan.",
                 "noneSelected": "Pilih pemain dalam {move} untuk memisahkan mereka ke gerakan baharu.",
                 "selectToSplit": "pilih pemain yang hendak dipisahkan",
-                "sharedShape": "{count, plural, =1 {{marchers} bergerak ke dalam satu bentuk bersama {others}, jadi mereka tidak boleh dipisahkan. Pilih kesemuanya, atau jangan pilih langsung.} other {{marchers} bergerak ke dalam satu bentuk bersama {others}, jadi mereka tidak boleh dipisahkan. Pilih kesemuanya, atau jangan pilih langsung.}}",
                 "followTogether": "{count, plural, =1 {{marchers} mengikut ketua bersama {others}, jadi mereka tidak boleh dipisahkan. Pilih kesemuanya, atau jangan pilih langsung.} other {{marchers} mengikut ketua bersama {others}, jadi mereka tidak boleh dipisahkan. Pilih kesemuanya, atau jangan pilih langsung.}}"
             },
             "members": {
@@ -2989,9 +2977,6 @@
                 "tooEarly": "gerakan ini bermula pada rentak {start}, jadi ia tidak boleh dialih {count, plural, other {# rentak}} lebih awal",
                 "tooLate": "gerakan ini tidak boleh dialih melepasi rentak {max}"
             },
-            "shapes": {
-                "selectToMove": "pilih pemain yang hendak dialihkan ke dalam bentuk"
-            },
             "ripple": {
                 "noCounts": "perubahan ini akan menyebabkan {what} tiada kiraan; padam atau pendekkannya dahulu",
                 "outsideShow": "perubahan ini akan mengalihkan {what} ke luar persembahan"
@@ -3003,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names}: sudah {heldLower} dari penanda mula ke kepala main",
-            "shape": "{names}: dalam bentuk antara penanda mula dan kepala main",
             "followLeader": "{names}: mengikut ketua antara penanda mula dan kepala main",
             "followLeaderOrder": "{names}: berkongsi gerakan melengkung dengan susunan ikut ketua",
-            "arrivalShape": "{names}: tempoh kekal akan bermula di tempat bentuk berakhir",
             "arrivalFollowLeader": "{names}: tempoh kekal akan bermula di tempat gerakan ikut ketua berakhir",
             "homeShape": "{names}: bentuk menetapkan tempat permulaan. Nyahkumpulkannya pada permulaan persembahan untuk mengekalkan mereka satu demi satu",
             "endsWithoutArriving": "{names}: gerakan terakhir sebelum penanda mula berakhir tanpa tiba di situ",

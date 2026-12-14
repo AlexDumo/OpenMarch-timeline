@@ -30,7 +30,8 @@ export const tablesWithHistory = [
     // Timeline data tables (ADR 0012 §3, spec §6.1). `timeline_change_log` is bookkeeping and
     // gets no history triggers.
     schema.timelines,
-    schema.timeline_shapes,
+    // Which moves a page made (ADR 0012 §8.2)
+    schema.timeline_page_moves,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,

@@ -10,8 +10,6 @@ import {
     type ChangeBatch,
     type OrderMode,
     type PathStyle,
-    type ShapeGeometry,
-    type ShapeKind,
     type XY,
 } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
@@ -31,29 +29,55 @@ import {
 import {
     createMarchersInTransaction,
     createTimelineAssignmentsInTransaction,
-    createTimelineShapesInTransaction,
     createTimelineTransitionsInTransaction,
     createTimelinesInTransaction,
     deleteTimelineAssignmentsInTransaction,
-    deleteTimelineShapesInTransaction,
     deleteTimelineTransitionsInTransaction,
     deleteTimelinesInTransaction,
     mapDbErrors,
     setTimelineSlotDestinationsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
     setTimelineTransitionRangeInTransaction,
     subscribeTimelineChanges,
     TimelineCommitViolationError,
     TimelineWriteError,
     updateMarcherHomesInTransaction,
     updateTimelineAssignmentsInTransaction,
-    updateTimelineShapesInTransaction,
     updateTimelineSlotDestinationInTransaction,
     updateTimelineTransitionsInTransaction,
     updateTimelinesInTransaction,
     type TimelinePathParams,
 } from "../index";
 import type { DbTransaction } from "../types";
+import {
+    deleteShapeRecipeInTransaction,
+    saveShapeRecipeInTransaction,
+    type ShapeRecipeRecord,
+} from "../shapeRecipes";
+import {
+    shapeTurnState,
+    shapeTurnsOutOfTrue,
+    type ShapeTurnState,
+} from "../shapeTurnUpkeep";
+import {
+    removePositionAtBeatInTransaction,
+    setPositionsAtBeatInTransaction,
+} from "../timelinePointMoves";
+import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
+import { readPageGrid } from "../timelinePageGrid";
+import { readBasicRows } from "../basicRows";
+import { marcherSimpleOnBox } from "@/timeline/basicSimple";
+import { boxTool } from "@/shapes/box/boxTool";
+import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
+import { DEFAULT_PIVOT } from "@/shapes/frame/frame";
+import { shapeTurn, turnShape } from "@/shapes/frame/gestures";
+import { withDrawnTurn } from "@/shapes/frame/drawnTurn";
+import {
+    openTool,
+    pointerMove,
+    press,
+    release,
+} from "@/shapes/tool/toolMachine";
+import type { ToolEnv } from "@/shapes/tool/toolKind";
 
 /**
  * End-to-end fuzz with the app's real write wrapper and real undo/redo (docs/timeline/phases/
@@ -69,7 +93,12 @@ import type { DbTransaction } from "../types";
  *   delivered to `subscribeTimelineChanges`. Every committed edit, undo and redo must deliver
  *   exactly one batch if it changed data and none if it did not. After each, the host's mirror
  *   must equal a fresh read of the tables, its resolver must match a fresh cold build and the
- *   oracle at sampled beats, and its caches must be closed.
+ *   oracle at sampled beats, and its caches must be closed. Turns are true (#355): each show
+ *   starts with a box turned a quarter between two marks over a move of its own, and after every
+ *   commit, undo and redo each turning move's riders, routes and links are as its marks and
+ *   moves say (`shapeTurnsOutOfTrue`). After an edit, a pair that was turning, or of a shape whose
+ *   marks changed, must turn as its marks say even if it lost every rider's link. The ops turn,
+ *   insert and delete shape marks, and set and remove Basic points inside a turn.
  * - After every undo and redo, the data must equal the snapshot recorded at that point in
  *   history, and the undo and redo stacks must hold the expected number of groups. No undo or
  *   redo may be rejected. A rejected edit must change nothing (data and history tables) and
@@ -134,8 +163,6 @@ const newStats = () => ({
     individualCommits: 0,
     /** Committed edits that used the R-E1 procedure */
     rangeEditCommits: 0,
-    /** Committed edits that switched a transition between a shape and individual points */
-    switchCommits: 0,
     rejected: 0,
     rejectReasons: {} as Record<string, number>,
     /** Rejected edits whose deliberately invalid change was applied */
@@ -157,6 +184,8 @@ const newStats = () => ({
     /** Commits that changed no data and delivered a batch of no-op changes */
     noOpBatches: 0,
     verifications: 0,
+    /** Verifications with a turning shape's rider in the show */
+    turningVerifications: 0,
     positionsCompared: 0,
     maxAssignments: 0,
     maxTransitions: 0,
@@ -183,7 +212,8 @@ class FuzzFailure extends Error {
             | "mirror"
             | "divergence"
             | "closure"
-            | "listener",
+            | "listener"
+            | "turns",
         message: string,
     ) {
         super(`${kind}: ${message}`);
@@ -225,7 +255,6 @@ const makeRand = (seed: number) => {
 const DATA_TABLES = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -246,8 +275,9 @@ const dumpData = async (db: DbConnection) => {
  */
 const LOGGED_QUERIES = [
     "SELECT id, home_x, home_y FROM marchers ORDER BY id",
-    "SELECT id, kind, geometry FROM timeline_shapes ORDER BY id",
-    "SELECT id, dest_shape_id, path_style, path_params, order_mode, slot_count, start_beat, end_beat FROM timeline_transitions ORDER BY id",
+    "SELECT id, path_style, path_params, order_mode, slot_count, start_beat, end_beat, route_id FROM timeline_transitions ORDER BY id",
+    "SELECT id, geometry, exact_path FROM timeline_routes ORDER BY id",
+    "SELECT id, transition_id, slot_index, route_id, offset_x, offset_y, adjust FROM timeline_lanes ORDER BY id",
     "SELECT id, marcher_id, transition_id, slot_index, start_beat, end_beat, layer FROM timeline_assignments ORDER BY id",
     "SELECT transition_id, slot_index, x, y FROM timeline_slot_destinations ORDER BY transition_id, slot_index",
 ];
@@ -337,39 +367,34 @@ const OP_NAMES = [
     "path style",
     "order mode",
     "slot count",
-    "set shape destination",
-    "shape to individual",
     "move one point",
     "replace every point",
     "grow and place",
     "child-first transition delete",
-    "add shaped transition",
     "add individual transition",
-    "update shape",
-    "add shape",
-    "delete unused shape",
     "home edit",
     "add marcher",
     "marcher delete",
     "add timeline",
     "update timeline",
     "timeline delete",
+    "turn a shape mark",
+    "insert a shape mark",
+    "delete a shape mark",
+    "Basic point in a turn",
+    "Basic remove point in a turn",
 ] as const;
 type OpName = (typeof OP_NAMES)[number];
 
 /** The deliberately invalid changes, by name; the coverage test requires each to be applied */
 const INVALID_NAMES = [
-    "E-S1 coincident line",
     "E-P1 major arc",
     "E-N2 home out of bounds",
     "E-A1/E-A2 row after the end",
     "E-A1/E-A2 slot past the count",
     "E-A3 overlapping copy",
     "E-ARGS transition off its timeline's range",
-    "E-T3/E-T4 block followed by the leader",
     "E-T6 unplaced point at commit",
-    "E-T6 shape on a transition with points",
-    "E-DB shape in use",
     "E-A1 range strands a row",
     "E-A2 slot count below an occupied slot",
     "E-T1 raw timeline drops a transition",
@@ -388,7 +413,6 @@ const invalidOp = (name: InvalidName, run: Op): NamedOp<InvalidName> => ({
 
 interface EditTags {
     rangeEdit: boolean;
-    switched: boolean;
 }
 
 const idsOf = async (
@@ -396,7 +420,6 @@ const idsOf = async (
     table:
         | typeof schema.marchers
         | typeof schema.timelines
-        | typeof schema.timeline_shapes
         | typeof schema.timeline_transitions
         | typeof schema.timeline_assignments,
 ) =>
@@ -429,57 +452,6 @@ const raw = (tx: DbTransaction, statement: SQL) =>
 function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
     const { R, ri, pick, pt } = rand;
 
-    const shape = (): { kind: ShapeKind; geometry: ShapeGeometry } => {
-        const kind = pick<ShapeKind>([
-            "line",
-            "freehand",
-            "circle",
-            "box",
-            "line",
-            "freehand",
-            "circle",
-            "box",
-            "block",
-        ]);
-        if (kind === "line") {
-            const a = pt();
-            return {
-                kind,
-                geometry: { points: [a, [a[0] + ri(1, 6), a[1] + ri(-3, 3)]] },
-            };
-        }
-        if (kind === "freehand") {
-            const points: XY[] = [pt()];
-            for (let i = ri(1, 3); i > 0; i--) points.push(pt());
-            points.push([points[0]![0] + 1, points[0]![1]]);
-            return { kind, geometry: { points } };
-        }
-        if (kind === "circle")
-            return {
-                kind,
-                geometry: {
-                    center: pt(),
-                    radius: ri(1, 6),
-                    start_angle: +(R() * 6).toFixed(3),
-                    clockwise: R() < 0.5,
-                },
-            };
-        if (kind === "box")
-            return {
-                kind,
-                geometry: { origin: pt(), width: ri(1, 6), height: ri(1, 6) },
-            };
-        return {
-            kind,
-            geometry: {
-                origin: pt(),
-                rows: ri(1, 3),
-                cols: ri(1, 3),
-                spacing: [ri(1, 2), ri(1, 2)],
-            },
-        };
-    };
-
     const params = (style: PathStyle): TimelinePathParams =>
         style === "arc"
             ? { bulge: +(R() - 0.5).toFixed(3) }
@@ -508,32 +480,7 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
         return timeline!.id;
     };
 
-    const addShaped: Op = async (tx) => {
-        const shapes = await idsOf(tx, schema.timeline_shapes);
-        if (!shapes.length) return false;
-        const style = pick<PathStyle>([
-            "direct",
-            "arc",
-            "follow_the_leader",
-            "follow_the_leader",
-        ]);
-        await createTimelineTransitionsInTransaction({
-            newTransitions: [
-                {
-                    timelineId: await timelineFor(tx),
-                    slotCount: ri(1, 5),
-                    destination: { kind: "shape", shapeId: pick(shapes) },
-                    pathStyle: style,
-                    pathParams: params(style),
-                    orderMode: R() < 0.8 ? "inherit" : "slot",
-                },
-            ],
-            tx,
-        });
-        return true;
-    };
-
-    /** D-16: a shapeless transition and all its points, in one edit */
+    /** D-16: a transition and all its points, in one edit */
     const addIndividual: Op = async (tx) => {
         const style = pick<PathStyle>(["direct", "arc"]);
         const n = ri(1, 5);
@@ -727,58 +674,17 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             });
             return true;
         }),
-        // Slot count: a shaped transition alone; a shapeless one with its new points
+        // Slot count, with the new points
         op("slot count", async (tx) => {
             const t = await pickTransition(tx);
             if (!t) return false;
             const n = ri(1, 6);
             await updateTimelineTransitionsInTransaction({
                 modifiedTransitions: [
-                    t.dest_shape_id === null
-                        ? { id: t.id, slotCount: n, points: points(n) }
-                        : { id: t.id, slotCount: n },
+                    { id: t.id, slotCount: n, points: points(n) },
                 ],
                 tx,
             });
-            return true;
-        }),
-        // A new destination shape; from individual points this is a switch
-        op("set shape destination", async (tx) => {
-            const t = await pickTransition(tx);
-            const shapes = await idsOf(tx, schema.timeline_shapes);
-            if (!t || !shapes.length) return false;
-            await setTimelineTransitionDestinationInTransaction({
-                transitionId: t.id,
-                destination: { kind: "shape", shapeId: pick(shapes) },
-                tx,
-            });
-            if (t.dest_shape_id === null) tags.switched = true;
-            return true;
-        }),
-        // Shape to individual points (E-T5 if it follows the leader)
-        op("shape to individual", async (tx) => {
-            // Mostly one that doesn't follow the leader, so the switch usually commits
-            const shaped = (
-                x: typeof schema.timeline_transitions.$inferSelect,
-            ) => x.dest_shape_id !== null;
-            const t =
-                (R() < 0.7
-                    ? await pickTransition(
-                          tx,
-                          (x) =>
-                              shaped(x) && x.path_style !== "follow_the_leader",
-                      )
-                    : undefined) ?? (await pickTransition(tx, shaped));
-            if (!t) return false;
-            await setTimelineTransitionDestinationInTransaction({
-                transitionId: t.id,
-                destination: {
-                    kind: "individual",
-                    points: points(t.slot_count),
-                },
-                tx,
-            });
-            tags.switched = true;
             return true;
         }),
         // Move one placed point
@@ -800,7 +706,7 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
         }),
         // Replace every point
         op("replace every point", async (tx) => {
-            const t = await pickTransition(tx, (x) => x.dest_shape_id === null);
+            const t = await pickTransition(tx);
             if (!t) return false;
             await setTimelineSlotDestinationsInTransaction({
                 transitionId: t.id,
@@ -811,7 +717,7 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
         }),
         // Grow and place (checked at commit, QA-UNDO-4)
         op("grow and place", async (tx) => {
-            const t = await pickTransition(tx, (x) => x.dest_shape_id === null);
+            const t = await pickTransition(tx);
             if (!t) return false;
             const current = (
                 await tx
@@ -848,39 +754,7 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             });
             return true;
         }),
-        op("add shaped transition", addShaped),
         op("add individual transition", addIndividual),
-        op("update shape", async (tx) => {
-            const ids = await idsOf(tx, schema.timeline_shapes);
-            if (!ids.length) return false;
-            await updateTimelineShapesInTransaction({
-                modifiedShapes: [{ id: pick(ids), ...shape() }],
-                tx,
-            });
-            return true;
-        }),
-        op("add shape", async (tx) => {
-            await createTimelineShapesInTransaction({
-                newShapes: [shape()],
-                tx,
-            });
-            return true;
-        }),
-        // Delete a shape no transition uses
-        op("delete unused shape", async (tx) => {
-            const used = new Set(
-                (await transitionsOf(tx)).map((t) => t.dest_shape_id),
-            );
-            const unused = (await idsOf(tx, schema.timeline_shapes)).filter(
-                (id) => !used.has(id),
-            );
-            if (!unused.length) return false;
-            await deleteTimelineShapesInTransaction({
-                shapeIds: new Set([pick(unused)]),
-                tx,
-            });
-            return true;
-        }),
         op("home edit", async (tx) => {
             const ids = await idsOf(tx, schema.marchers);
             if (!ids.length) return false;
@@ -917,14 +791,19 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
         op("update timeline", async (tx) => {
             const ids = await idsOf(tx, schema.timelines);
             if (!ids.length) return false;
+            const id = pick(ids);
+            const startBeat = ri(0, 6);
+            const endBeat = ri(SHOW_END - 6, SHOW_END);
+            const was = await tx
+                .select()
+                .from(schema.timelines)
+                .where(eq(schema.timelines.id, id))
+                .get();
+            // The range it already has writes nothing
+            if (was?.start_beat === startBeat && was.end_beat === endBeat)
+                return false;
             await updateTimelinesInTransaction({
-                modifiedTimelines: [
-                    {
-                        id: pick(ids),
-                        startBeat: ri(0, 6),
-                        endBeat: ri(SHOW_END - 6, SHOW_END),
-                    },
-                ],
+                modifiedTimelines: [{ id, startBeat, endBeat }],
                 tx,
             });
             return true;
@@ -939,6 +818,169 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             });
             return true;
         }),
+        // Turning shapes (#355): the marks turned, added and deleted as the shape editor does
+        op("turn a shape mark", async (tx) => {
+            const marks = await shapeMarksOf(tx);
+            const later = marks.filter((m, i) =>
+                marks.slice(0, i).some((e) => e.shape_key === m.shape_key),
+            );
+            if (!later.length) return false;
+            const mark = pick(later);
+            const params = JSON.parse(mark.params) as { spots: number };
+            const was = shapeTurn(boxTool, params, params.spots);
+            // Quarter turns either way, up to two whole turns, some in 45° steps that add up a
+            // hair past the quarter
+            const quarters = ri(-8, 8);
+            let by = 0;
+            if (R() < 0.5) by = (quarters * Math.PI) / 2;
+            else
+                for (let i = 0; i < Math.abs(quarters) * 2; i++)
+                    by += (Math.sign(quarters) * 45 * Math.PI) / 180;
+            const turned = turnShape(
+                boxTool,
+                params,
+                params.spots,
+                was + by,
+                DEFAULT_PIVOT,
+                FUZZ_ENV,
+                R() < 0.3,
+            );
+            await saveShapeRecipeInTransaction({
+                tx,
+                beat: mark.beat,
+                recipe: boxRecipe({
+                    ...(turned as object),
+                    spots: params.spots,
+                }),
+                members: await shapeMembersOf(tx, mark.id),
+                replaces: mark.id,
+                shapeKey: mark.shape_key,
+            });
+            return true;
+        }),
+        op("insert a shape mark", async (tx) => {
+            const pair = pickMarkPair(await shapeMarksOf(tx), pick);
+            if (!pair) return false;
+            const [a, b] = pair;
+            // A nudge on a held page between them: the earlier mark's shape, turned no further
+            const params = JSON.parse(a.params) as { spots: number };
+            await saveShapeRecipeInTransaction({
+                tx,
+                beat: ri(a.beat + 1, b.beat - 1),
+                recipe: boxRecipe(withDrawnTurn(params, undefined)),
+                members: await shapeMembersOf(tx, a.id),
+                shapeKey: a.shape_key,
+            });
+            return true;
+        }),
+        op("delete a shape mark", async (tx) => {
+            const marks = await shapeMarksOf(tx);
+            if (marks.length <= 2 || R() < 0.5) return false;
+            await deleteShapeRecipeInTransaction(tx, pick(marks).id);
+            return true;
+        }),
+        // Basic's point writer on a turning shape's members, inside a turn: where they stand (a
+        // shape's edit) or somewhere of their own, and taken out again. Some are dragged as the
+        // canvas drags them, the shapes kept by the membership rule in the same edit (ADR 0006
+        // §9.3): moved the same way, or each its own way
+        op("Basic point in a turn", async (tx) => {
+            const box = await pickPageInTurn(tx, pick);
+            if (!box) return false;
+            const chosen = box.members.filter(() => R() < 0.7);
+            if (!chosen.length || box.end - box.start < 2) return false;
+            const beat = ri(box.start + 1, box.end - 1);
+            const resolver = createResolver(
+                (await readTimelineTables(tx)).snapshot,
+            );
+            // Dragged: always somewhere of their own
+            const dragged = R() < 0.5;
+            const own = dragged || R() < 0.3;
+            const together = R() < 0.5 ? ri(1, 3) : null;
+            const moves = chosen.map((marcherId) => {
+                const [x, y] = resolver.positionAt(marcherId, beat);
+                return {
+                    marcherId,
+                    x: own ? x + (together ?? ri(1, 3)) : x,
+                    y,
+                };
+            });
+            const membership = dragged
+                ? boxMembershipEdit({
+                      moves,
+                      beat,
+                      positionOf: (id, at = beat) => {
+                          const [x, y] = resolver.positionAt(id, at);
+                          return { x, y };
+                      },
+                      spansOf: (id) => resolver.spanInfos(id),
+                  })
+                : null;
+            const logged = await undoRows(tx);
+            await basic(() =>
+                setPositionsAtBeatInTransaction({
+                    tx,
+                    beat,
+                    box,
+                    moves,
+                    keepUnchanged: true,
+                }),
+            );
+            await membership?.afterWrite(
+                tx,
+                beat,
+                moves.map((m) => m.marcherId),
+            );
+            // A spot set where it already is writes nothing
+            return (await undoRows(tx)) !== logged;
+        }),
+        op("Basic remove point in a turn", async (tx) => {
+            const box = await pickPageInTurn(tx, pick);
+            if (!box || box.end - box.start < 2) return false;
+            const endsInside = async () =>
+                (await assignmentsOf(tx)).filter(
+                    (r) =>
+                        box.members.includes(r.marcher_id) &&
+                        r.end_beat > box.start &&
+                        r.end_beat < box.end,
+                );
+            let ends = await endsInside();
+            if (!ends.length) {
+                // None yet: a member is first set where it stands at a count inside, as a
+                // Basic edit before would have done
+                const marcherId = pick(box.members);
+                const at = ri(box.start + 1, box.end - 1);
+                const [x, y] = createResolver(
+                    (await readTimelineTables(tx)).snapshot,
+                ).positionAt(marcherId, at);
+                await basic(() =>
+                    setPositionsAtBeatInTransaction({
+                        tx,
+                        beat: at,
+                        box,
+                        moves: [{ marcherId, x, y }],
+                        keepUnchanged: true,
+                    }),
+                );
+                ends = await endsInside();
+                if (!ends.length) return false;
+            }
+            const beat = pick(ends).end_beat;
+            await basic(() =>
+                removePositionAtBeatInTransaction({
+                    tx,
+                    beat,
+                    box,
+                    marcherIds: [
+                        ...new Set(
+                            ends
+                                .filter((r) => r.end_beat === beat)
+                                .map((r) => r.marcher_id),
+                        ),
+                    ],
+                }),
+            );
+            return true;
+        }),
     ];
 
     /**
@@ -947,15 +989,6 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
      * the edit; false means it found nothing to break.
      */
     const invalid: NamedOp<InvalidName>[] = [
-        // E-S1: a line whose endpoints coincide
-        invalidOp("E-S1 coincident line", async (tx) => {
-            const a = pt();
-            await createTimelineShapesInTransaction({
-                newShapes: [{ kind: "line", geometry: { points: [a, a] } }],
-                tx,
-            });
-            return true;
-        }),
         // E-P1: a major arc
         invalidOp("E-P1 major arc", async (tx) => {
             const t = await pickTransition(tx);
@@ -1059,31 +1092,7 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             });
             return true;
         }),
-        // E-T3/E-T4: a block shape as a follow-the-leader destination
-        invalidOp("E-T3/E-T4 block followed by the leader", async (tx) => {
-            const blocks = (
-                await tx.select().from(schema.timeline_shapes).all()
-            ).filter((s) => s.kind === "block");
-            const timelines = await idsOf(tx, schema.timelines);
-            if (!blocks.length || !timelines.length) return false;
-            await createTimelineTransitionsInTransaction({
-                newTransitions: [
-                    {
-                        timelineId: pick(timelines),
-                        slotCount: 1,
-                        destination: {
-                            kind: "shape",
-                            shapeId: pick(blocks).id,
-                        },
-                        pathStyle: "follow_the_leader",
-                        pathParams: { waypoints: [] },
-                    },
-                ],
-                tx,
-            });
-            return true;
-        }),
-        // E-T6 at commit: unplace one point of a shapeless transition
+        // E-T6 at commit: unplace one point of a transition
         invalidOp("E-T6 unplaced point at commit", async (tx) => {
             const d = await tx
                 .select()
@@ -1095,33 +1104,6 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
                 tx,
                 sql`DELETE FROM timeline_slot_destinations WHERE id = ${pick(d).id}`,
             );
-            return true;
-        }),
-        // E-T6 (row trigger): a shape on a transition that still has points
-        invalidOp("E-T6 shape on a transition with points", async (tx) => {
-            const t = await pickTransition(tx, (x) => x.dest_shape_id === null);
-            const shapes = await idsOf(tx, schema.timeline_shapes);
-            if (!t || !shapes.length) return false;
-            await raw(
-                tx,
-                sql`UPDATE timeline_transitions SET dest_shape_id = ${pick(shapes)} WHERE id = ${t.id}`,
-            );
-            return true;
-        }),
-        // E-DB (RESTRICT): delete a shape a transition uses
-        invalidOp("E-DB shape in use", async (tx) => {
-            const used = [
-                ...new Set(
-                    (await transitionsOf(tx))
-                        .map((t) => t.dest_shape_id)
-                        .filter((id): id is number => id !== null),
-                ),
-            ];
-            if (!used.length) return false;
-            await deleteTimelineShapesInTransaction({
-                shapeIds: new Set([pick(used)]),
-                tx,
-            });
             return true;
         }),
         // E-A1: a raw range update that strands a row (the app moves ranges only with their
@@ -1148,13 +1130,11 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
             )!;
             await updateTimelineTransitionsInTransaction({
                 modifiedTransitions: [
-                    t.dest_shape_id === null
-                        ? {
-                              id: t.id,
-                              slotCount: a.slot_index,
-                              points: points(a.slot_index),
-                          }
-                        : { id: t.id, slotCount: a.slot_index },
+                    {
+                        id: t.id,
+                        slotCount: a.slot_index,
+                        points: points(a.slot_index),
+                    },
                 ],
                 tx,
             });
@@ -1173,7 +1153,155 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
         }),
     ];
 
-    return { ops, invalid, addShaped, addIndividual, addAssignment, shape };
+    return { ops, invalid, addIndividual, addAssignment };
+}
+
+/** Every shape mark, in count order (#355) */
+const shapeMarksOf = (tx: DbTransaction) =>
+    tx
+        .select()
+        .from(schema.timeline_shape_recipes)
+        .orderBy(
+            asc(schema.timeline_shape_recipes.beat),
+            asc(schema.timeline_shape_recipes.id),
+        )
+        .all();
+
+/** The members mark `recipeId` lists */
+const shapeMembersOf = async (tx: DbTransaction, recipeId: number) =>
+    (
+        await tx
+            .select()
+            .from(schema.timeline_shape_recipe_marchers)
+            .where(
+                eq(schema.timeline_shape_recipe_marchers.recipe_id, recipeId),
+            )
+            .all()
+    ).map((m) => ({ marcherId: m.marcher_id, slot: m.slot, x: m.x, y: m.y }));
+
+type ShapeMark = Awaited<ReturnType<typeof shapeMarksOf>>[number];
+
+/** Two consecutive marks of one shape with a count between them, picked by `pick`, or undefined */
+const pickMarkPair = (
+    marks: readonly ShapeMark[],
+    pick: Rand["pick"],
+): [ShapeMark, ShapeMark] | undefined => {
+    const pairs: [ShapeMark, ShapeMark][] = [];
+    for (let i = 0; i < marks.length; i++) {
+        const next = marks
+            .slice(i + 1)
+            .find((m) => m.shape_key === marks[i]!.shape_key);
+        if (next && next.beat - marks[i]!.beat >= 2)
+            pairs.push([marks[i]!, next]);
+    }
+    return pairs.length ? pick(pairs) : undefined;
+};
+
+/**
+ * A page's box inside two consecutive marks of one shape, with the earlier mark's members that
+ * Basic can edit there, picked by `pick`, or undefined
+ */
+const pickPageInTurn = async (tx: DbTransaction, pick: Rand["pick"]) => {
+    const marks = await shapeMarksOf(tx);
+    const boxes: { start: number; end: number; recipeId: number }[] = [];
+    for (const page of (await readPageGrid(tx)).pages) {
+        if (page.id === 0 || page.end <= page.start) continue;
+        for (let i = 0; i < marks.length; i++) {
+            const next = marks
+                .slice(i + 1)
+                .find((m) => m.shape_key === marks[i]!.shape_key);
+            if (next && marks[i]!.beat <= page.start && page.end <= next.beat)
+                boxes.push({
+                    start: page.start,
+                    end: page.end,
+                    recipeId: marks[i]!.id,
+                });
+        }
+    }
+    if (!boxes.length) return undefined;
+    const { start, end, recipeId } = pick(boxes);
+    const listed = (await shapeMembersOf(tx, recipeId)).map((m) => m.marcherId);
+    // Only the members Basic can edit there; the rest would refuse the edit
+    const rows = await readBasicRows(tx, { marcherIds: listed });
+    const members = listed.filter(
+        (id) =>
+            marcherSimpleOnBox(
+                rows.filter(
+                    (r) => r.marcherId === id && r.start < end && r.end > start,
+                ),
+                { start, end },
+            ).simple,
+    );
+    return members.length ? { start, end, members } : undefined;
+};
+
+/** How many rows the undo log holds: more after a call that wrote something */
+const undoRows = async (tx: DbTransaction) => {
+    const row = (await tx.get(
+        sql.raw("SELECT count(*) AS n FROM history_undo"),
+    )) as { n: number } | number[];
+    return Number(Array.isArray(row) ? row[0] : row.n);
+};
+
+/** Basic's refusal of a marcher it can't edit (not simple) as a timeline rejection */
+const basic = async <T>(write: () => Promise<T>): Promise<T> => {
+    try {
+        return await write();
+    } catch (error) {
+        if (error instanceof TimelineEditRefusedError)
+            throw new TimelineWriteError("E-ARGS", error.message);
+        throw error;
+    }
+};
+
+/** A box's recipe with `params` (#355) */
+const boxRecipe = (params: unknown): ShapeRecipeRecord => ({
+    kind: boxTool.shape.id,
+    kindVersion: boxTool.shape.version,
+    params,
+    orderMode: "nearest",
+    reverse: false,
+});
+
+/** The tool settings the fuzz's shapes are drawn and turned with */
+const FUZZ_ENV: ToolEnv = {
+    stepPx: 10,
+    snap: true,
+    pull: true,
+    constrain: false,
+    gridSnap: (p) => ({
+        x: Math.round(p.x / 5) * 5,
+        y: Math.round(p.y / 5) * 5,
+    }),
+    hitRadius: 3,
+};
+
+/** A box of `n` spots as the box tool draws it, and the same box turned a quarter clockwise */
+function turningBox(n: number): [unknown, unknown] {
+    const env = FUZZ_ENV;
+    let t = openTool(
+        boxTool,
+        Array.from({ length: n }, (_, i) => ({
+            id: i + 1,
+            at: { x: 300 + i * 7, y: 300 },
+            drillRank: i,
+        })),
+    );
+    t = press(t, { x: 100, y: 100 }, env);
+    t = pointerMove(t, { x: 160, y: 140 }, env);
+    t = release(t, { stepPx: 10, snapPoint: (p) => p });
+    const quarter = turnShape(
+        boxTool,
+        t.params,
+        n,
+        Math.PI / 2,
+        DEFAULT_PIVOT,
+        env,
+    );
+    return [
+        { ...(t.params as object), spots: n },
+        { ...(quarter as object), spots: n },
+    ];
 }
 
 /** A marcher with a home (C-5), through the app's marcher write path. */
@@ -1215,8 +1343,7 @@ const rejectReason = (error: unknown) => {
 /**
  * The database rejections the generators can cause, besides the spec's coded ones: a second
  * marcher or a second row in one slot of a transition (UNIQUE), a slot index, assignment range
- * or transition range out of bounds (CHECK, from the update and raw range generators). A
- * FOREIGN KEY failure is expected only from deleting a shape in use (RESTRICT).
+ * or transition range out of bounds (CHECK, from the update and raw range generators).
  */
 const EXPECTED_DB_REASONS = [
     "UNIQUE constraint failed: timeline_assignments.transition_id, timeline_assignments.slot_index",
@@ -1225,10 +1352,8 @@ const EXPECTED_DB_REASONS = [
     "CHECK constraint failed: timeline_assignments_range_check",
     "CHECK constraint failed: timeline_transitions_range_check",
 ];
-const expectedDbRejection = (reason: string, invalid?: InvalidName) =>
-    EXPECTED_DB_REASONS.some((r) => reason === `E-DB (${r})`) ||
-    (reason === "E-DB (FOREIGN KEY constraint failed)" &&
-        invalid === "E-DB shape in use");
+const expectedDbRejection = (reason: string) =>
+    EXPECTED_DB_REASONS.some((r) => reason === `E-DB (${r})`);
 
 const count = <K extends string>(
     counts: Partial<Record<K, number>>,
@@ -1249,7 +1374,7 @@ async function runSeed(
     const rand = makeRand(seed * 7919);
     const { R, ri, pick, pt } = rand;
     const sample = mulberry32(seed * 104_729 + 1);
-    const tags: EditTags = { rangeEdit: false, switched: false };
+    const tags: EditTags = { rangeEdit: false };
     const gen = makeGenerators(rand, v06, tags);
 
     /** One edit through the wrapper; resolves to the error if the edit was rejected. */
@@ -1276,26 +1401,98 @@ async function runSeed(
             ],
             tx,
         });
-        await createTimelineShapesInTransaction({
-            // At least one block, which the E-T3/E-T4 invalid change needs
-            newShapes: [
-                ...Array.from({ length: 5 }, gen.shape),
+    });
+    for (let i = ri(6, 10); i > 0; i--) await tryEdit([gen.addIndividual]);
+    for (let i = 0; i < 50; i++) await tryEdit([gen.addAssignment()]);
+    // A turning shape (#355): a box of a few marchers marked at two counts and turned a quarter
+    // between them, over a move of their own on top, so the upkeep lays riders the steps then edit
+    await transactionWithHistory(db, "setup shape", async (tx) => {
+        // Mostly marchers of its own, so Basic can edit them there; sometimes one with rows below
+        const existing = await idsOf(tx, schema.marchers);
+        for (let m = ri(2, 3); m > 0; m--) await addMarcher(tx, pt());
+        const candidates = [
+            ...existing.slice(0, ri(0, 1)),
+            ...(await idsOf(tx, schema.marchers)).filter(
+                (id) => !existing.includes(id),
+            ),
+        ];
+        const from = ri(2, 14);
+        const to = ri(from + 6, SHOW_END - 6);
+        // Not one with a row of its own on the move's layer there (E-A3)
+        const rows = await assignmentsOf(tx);
+        const marchers = candidates.filter(
+            (id) =>
+                !rows.some(
+                    (r) =>
+                        r.marcher_id === id &&
+                        r.layer === 3 &&
+                        r.start_beat < to &&
+                        r.end_beat > from,
+                ),
+        );
+        // A count per beat and a page at each mark, so [from, to) is a page's box for Basic
+        for (let position = 1; position <= SHOW_END + 8; position++)
+            await tx
+                .insert(schema.beats)
+                .values({ duration: 0.5, position })
+                .run();
+        const beatIds = (await readPageGrid(tx)).beatIds;
+        await tx
+            .insert(schema.pages)
+            .values([
+                { start_beat: beatIds[from]! },
+                { start_beat: beatIds[to]! },
+            ])
+            .run();
+        const [timeline] = await createTimelinesInTransaction({
+            newTimelines: [{ name: "turn", startBeat: from, endBeat: to }],
+            tx,
+        });
+        const [t] = await createTimelineTransitionsInTransaction({
+            newTransitions: [
                 {
-                    kind: "block",
-                    geometry: {
-                        origin: pt(),
-                        rows: 2,
-                        cols: 2,
-                        spacing: [1, 1],
+                    timelineId: timeline!.id,
+                    slotCount: marchers.length,
+                    destination: {
+                        kind: "individual",
+                        points: marchers.map(() => pt()),
                     },
                 },
             ],
             tx,
         });
+        await createTimelineAssignmentsInTransaction({
+            newAssignments: marchers.map((marcherId, i) => ({
+                marcherId,
+                transitionId: t!.id,
+                slotIndex: i,
+                startBeat: from,
+                endBeat: to,
+                layer: 3,
+            })),
+            tx,
+        });
+        const [start, end] = turningBox(marchers.length);
+        const members = marchers.map((marcherId, slot) => ({
+            marcherId,
+            slot,
+            x: 0,
+            y: 0,
+        }));
+        const shapeKey = await saveShapeRecipeInTransaction({
+            tx,
+            beat: from,
+            recipe: boxRecipe(start),
+            members,
+        });
+        await saveShapeRecipeInTransaction({
+            tx,
+            beat: to,
+            recipe: boxRecipe(end),
+            members,
+            shapeKey,
+        });
     });
-    for (let i = ri(6, 10); i > 0; i--)
-        await tryEdit([R() < 0.3 ? gen.addIndividual : gen.addShaped]);
-    for (let i = 0; i < 50; i++) await tryEdit([gen.addAssignment()]);
     await db.run(sql.raw("DELETE FROM history_undo"));
     await db.run(sql.raw("DELETE FROM history_redo"));
     await db
@@ -1358,8 +1555,30 @@ async function runSeed(
         what: string,
         deliveredBefore: number,
         loggedBefore: string,
+        turnsBefore?: ShapeTurnState,
     ) => {
         stats.verifications++;
+        // Turns are true (#355): a pass over every turning shape would change nothing. After an
+        // edit it also lays each pair of a shape whose marks changed and each pair that was
+        // turning, so a turn that lost all its riders is caught. Undo and redo restore a state
+        // already checked, where a pair may rightly not have started (D5), so they skip that.
+        const outOfTrue = await shapeTurnsOutOfTrue(db, turnsBefore);
+        if (outOfTrue.lay !== 0 || outOfTrue.end !== 0)
+            throw new FuzzFailure(
+                "turns",
+                where(
+                    `${what}: a turning shape's riders aren't as its marks and moves say (${outOfTrue.lay} to lay, ${outOfTrue.end} to end)`,
+                ),
+            );
+        if (
+            (await db
+                .select({ id: schema.timeline_route_sources.id })
+                .from(schema.timeline_route_sources)
+                .where(eq(schema.timeline_route_sources.kind, "recipe"))
+                .limit(1)
+                .get()) !== undefined
+        )
+            stats.turningVerifications++;
         // Exactly one batch when the commit changed logged data. A commit that changed none (a
         // timeline edit, or one that wrote the values already there, such as the path style a
         // transition has) may still deliver one, as its UPDATE fired the log triggers, but then
@@ -1385,7 +1604,7 @@ async function runSeed(
             );
         const fresh = await readTimelineTables(db);
         const mirror = host.snapshot;
-        for (const key of ["marchers", "shapes", "transitions"] as const)
+        for (const key of ["marchers", "transitions"] as const)
             if (!isDeepStrictEqual(mirror[key], fresh.snapshot[key]))
                 throw new FuzzFailure(
                     "mirror",
@@ -1545,9 +1764,9 @@ async function runSeed(
                 });
 
             tags.rangeEdit = false;
-            tags.switched = false;
             const beforeData = await dumpData(db);
             const loggedBefore = await dumpLogged(db);
+            const turnsBefore = await shapeTurnState(db);
             const beforeHistory = await dumpHistory(db);
             const deliveredBefore = delivered;
             const error = await tryEdit(ops);
@@ -1557,7 +1776,7 @@ async function runSeed(
                     throw new FuzzFailure(
                         "unexpected-error",
                         where(
-                            `the edit failed with a non-timeline error: ${String((error as Error)?.stack ?? error)}`,
+                            `the edit (${chosen.map((c) => c.name).join(", ")}${invalid ? `, invalid ${invalid.name}` : ""}) failed with a non-timeline error: ${String((error as Error)?.stack ?? error)}`,
                         ),
                     );
                 if (error instanceof NothingToDo) stats.skipped++;
@@ -1570,10 +1789,7 @@ async function runSeed(
                     const reason = rejectReason(error);
                     if (
                         reason.startsWith("E-DB") &&
-                        !expectedDbRejection(
-                            reason,
-                            invalidApplied ? invalid!.name : undefined,
-                        )
+                        !expectedDbRejection(reason)
                     )
                         throw new FuzzFailure(
                             "unexpected-error",
@@ -1609,7 +1825,6 @@ async function runSeed(
             for (const name of wrote) count(stats.opCommits, name);
             if (undoSnaps.length === GROUP_LIMIT) stats.commitsAtLimit++;
             if (tags.rangeEdit) stats.rangeEditCommits++;
-            if (tags.switched) stats.switchCommits++;
             if (
                 delivered > deliveredBefore &&
                 lastBatch!.changes.some((c) => c.table === "slot_destinations")
@@ -1619,7 +1834,12 @@ async function runSeed(
             undoSnaps.push(beforeData);
             if (undoSnaps.length > GROUP_LIMIT) undoSnaps.shift();
             await checkStacks("edit");
-            await verify("edit", deliveredBefore, loggedBefore);
+            await verify(
+                `edit (${[...wrote].join(", ")})`,
+                deliveredBefore,
+                loggedBefore,
+                turnsBefore,
+            );
         }
     } finally {
         unsubscribe();
@@ -1693,8 +1913,8 @@ describeDbTests(
                 redoEmpty: stats.redoEmpty,
                 rangeEditCommits: stats.rangeEditCommits,
                 individualCommits: stats.individualCommits,
-                switchCommits: stats.switchCommits,
                 commitsAtLimit: stats.commitsAtLimit,
+                turningVerifications: stats.turningVerifications,
             };
             const missing = [
                 ...Object.entries(counts)

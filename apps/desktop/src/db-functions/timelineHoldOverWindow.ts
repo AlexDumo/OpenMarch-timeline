@@ -40,11 +40,10 @@ import { joinedHoldStyle } from "@/timeline/holdStyle";
  *
  * Left alone and reported, with why (`HoldOverWindowSkipReason`):
  * - `held`: it is Held over the whole window already;
- * - `shape`, `followLeader`, `followLeaderOrder`: a move it would be taken out of is a shape's, or
- *   follows the leader, or it shares a curved move with an inheriting follow-the-leader order
+ * - `followLeader`, `followLeaderOrder`: a move it would be taken out of follows the leader, or it
+ *   shares a curved move with an inheriting follow-the-leader order
  *   (the holds commands' rule, owner 2026-10-30, until #434 / #504);
- * - `arrivalShape`, `arrivalFollowLeader`: the hold would grow out of a transition into a stored
- *   shape or a follow-the-leader move, which a drag inside it would rewrite (as Hold from last
+ * - `arrivalFollowLeader`: the hold would grow out of a follow-the-leader move, which a drag inside it would rewrite (as Hold from last
  *   keyframe skips it). That includes a move on a higher layer ending at `S` above
  *   a move crossing `S`: after the cut it is the arrival (`arrivalRowSql`), so it is checked
  *   before anything is cut;
@@ -60,10 +59,8 @@ import { joinedHoldStyle } from "@/timeline/holdStyle";
 /** Why Hold over the window left a marcher alone. */
 export type HoldOverWindowSkipReason =
     | "held"
-    | "shape"
     | "followLeader"
     | "followLeaderOrder"
-    | "arrivalShape"
     | "arrivalFollowLeader"
     | "endsWithoutArriving";
 
@@ -235,9 +232,7 @@ export async function holdOverWindowInTransaction({
             reason:
                 skip.reason === "followTheLeader"
                     ? "followLeader"
-                    : skip.reason === "followTheLeaderOrder"
-                      ? "followLeaderOrder"
-                      : "shape",
+                    : "followLeaderOrder",
         });
     for (const marcherId of eligible) {
         if (stayed.has(marcherId)) continue;
@@ -266,7 +261,6 @@ function startSkipReason(
     if (source === null) return "endsWithoutArriving";
     const reason = arrivalSkipReason(source);
     if (reason === "followTheLeader") return "arrivalFollowLeader";
-    if (reason === "shape") return "arrivalShape";
     return null;
 }
 

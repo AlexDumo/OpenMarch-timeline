@@ -14,7 +14,7 @@ import type { AssignmentRow } from "@openmarch/core";
  */
 export type PageBoxState = "follows" | "own" | "midMove";
 
-/** A page box: its timeline runs from the previous flag to its own. */
+/** A page box: its timeline runs from the page's first count to its flag (`pageFlags`). */
 export interface PageBoxRange {
     readonly start: number;
     readonly end: number;

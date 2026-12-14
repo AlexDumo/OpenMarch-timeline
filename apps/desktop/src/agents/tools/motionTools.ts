@@ -15,7 +15,6 @@ import { performerIds } from "@/commands/paths";
 import { placedShapesFromSnapshot } from "@/commands/shapeHelpers";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import {
     isInsideHeldMark,
     readHeldMarks,
@@ -185,7 +184,7 @@ async function runGetMotion(args: Record<string, unknown>) {
     const field = await fieldProperties();
     // One moment: every write started before this has committed. Only the reads hold the lock;
     // the resolver and the shapes are worked out after, so the person's writes wait less.
-    const { pages, host, marks, recipes, ends } = await withTimelineWriteLock(
+    const { pages, host, marks, recipes } = await withTimelineWriteLock(
         async () => {
             const [{ pages }, { snapshot: host }, marks, recipes] =
                 await Promise.all([
@@ -194,16 +193,7 @@ async function runGetMotion(args: Record<string, unknown>) {
                     readHeldMarks(db, parsed.data.performers),
                     readAllShapeRecipes(db),
                 ]);
-            const ends =
-                recipes.length === 0
-                    ? new Map<number, number>()
-                    : await readTimelineEndBeats(
-                          db,
-                          recipes.flatMap((r) =>
-                              r.timelineId === null ? [] : [r.timelineId],
-                          ),
-                      );
-            return { pages, host, marks, recipes, ends };
+            return { pages, host, marks, recipes };
         },
     );
     const flags = pageFlags(pages);
@@ -213,13 +203,7 @@ async function runGetMotion(args: Record<string, unknown>) {
     const beat = head.playhead;
     const resolver = createResolver(host);
     // The saved show, as every other field here reads it (not an isolated move's plan)
-    const shapes = placedShapesFromSnapshot(
-        recipes,
-        ends,
-        beat,
-        resolver,
-        null,
-    );
+    const shapes = placedShapesFromSnapshot(recipes, beat, resolver, null);
 
     const everyone = resolver.marcherIds();
     const known = new Set(everyone);

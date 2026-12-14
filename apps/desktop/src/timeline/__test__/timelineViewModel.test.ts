@@ -20,7 +20,6 @@ import {
     buildTimelineTracks,
     createTimelineBeatAxis,
     marcherTrackId,
-    shapeTrackId,
     timelineInputToView,
     type TimelineTrackFilter,
     type TimelineViewTables,
@@ -57,21 +56,17 @@ const tablesOf = (
                 name: `Timeline ${id}`,
                 start: Math.min(...own.map((t) => t.start)),
                 end: Math.max(...own.map((t) => t.end)),
+                page: false,
             };
         }),
         transitions: transitions.map((t) => ({
             id: t.id,
             timelineId: timelineOf.get(t.id)!,
-            destShapeId: t.dest,
             slotCount: t.slots,
             start: t.start,
             end: t.end,
         })),
         assignments: show.assignments,
-        shapes: Object.keys(show.shapes).map((id) => ({
-            id: Number(id),
-            name: `S${id}`,
-        })),
         marchers: show.marchers.map((m) => ({ id: m.id, label: `M${m.id}` })),
     };
 };
@@ -189,20 +184,6 @@ describe("buildTimelineTracks", () => {
             ]);
         });
 
-        it("G2's shape tracks: the first shape is inactive once its only member is stolen", () => {
-            const tracks = build(golden("G2"), selecting());
-            expect(tracks.map((t) => t.id)).toEqual([
-                shapeTrackId(1, 1),
-                shapeTrackId(1, 2),
-            ]);
-            expect(activity(tracks[0]!)).toEqual([
-                [0, 8, true],
-                [8, 16, false],
-            ]);
-            expect(legs(tracks[0]!)).toEqual([[0, 16, "move"]]);
-            expect(activity(tracks[1]!)).toEqual([[8, 16, true]]);
-        });
-
         it("G3: stacked steals over three timelines, with resumes", () => {
             const tracks = build(golden("G3"), ALL, {
                 1: [1],
@@ -234,7 +215,7 @@ describe("buildTimelineTracks", () => {
             ]);
         });
 
-        it("G12: the stolen leader's track goes inactive for the steal; the shape track stays active", () => {
+        it("G12: the stolen leader's track goes inactive for the steal", () => {
             const tracks = build(golden("G12"), selecting(4), {
                 1: [1, 2],
                 2: [5],
@@ -249,10 +230,6 @@ describe("buildTimelineTracks", () => {
                 [8, 12, true],
             ]);
             expect(legs(leader).map((l) => l[2])).not.toContain("hold");
-            // The other three members are still in the follow-the-leader move
-            expect(activity(track(tracks, shapeTrackId(1, 2)))).toEqual([
-                [4, 12, true],
-            ]);
             expect(activity(track(tracks, marcherTrackId(2, 4)))).toEqual([
                 [6, 8, true],
             ]);
@@ -277,79 +254,16 @@ describe("buildTimelineTracks", () => {
         });
     });
 
-    describe("shape tracks", () => {
-        it("one per timeline and destination shape, over the transitions into it", () => {
-            const show = golden("G13");
-            const tracks = build(show, selecting());
-            const shape = track(tracks, shapeTrackId(1, 1));
-            expect(shape).toMatchObject({
-                targetId: 1,
-                targetType: "shape",
-                label: "S1",
-                linkId: 1,
-                startBeatIndex: 8,
-                endBeatIndex: 16,
-            });
-            expect(legs(shape)).toEqual([[8, 16, "move"]]);
-            // Marcher 2 is stolen for [12, 16), but marchers 1 and 3 still move into the shape
-            expect(activity(shape)).toEqual([[8, 16, true]]);
-        });
-
-        it("two moves into the same shape with a gap give one clip with a hold leg between", () => {
-            const show = golden("G4");
-            show.transitions[2] = { ...show.transitions[2]!, dest: 1 };
-            const shape = track(build(show, selecting()), shapeTrackId(1, 1));
-            expect(legs(shape)).toEqual([
-                [0, 8, "move"],
-                [8, 12, "hold"],
-                [12, 20, "move"],
-            ]);
-            expect(activity(shape)).toEqual([
-                [0, 8, true],
-                [8, 12, false],
-                [12, 20, true],
-            ]);
-        });
-    });
-
-    describe("shape clips split around other shapes", () => {
-        it("a gap filled by another shape's move starts a new clip", () => {
-            const show = golden("G4");
-            // T1 [0, 8) and T2 [12, 20) both into shape 1; T3 [8, 12) into shape 2 fills the gap
-            show.transitions[2] = { ...show.transitions[2]!, dest: 1 };
-            show.transitions[3] = {
-                id: 3,
-                start: 8,
-                end: 12,
-                dest: 2,
-                slots: 1,
-                style: "direct",
-                order: "inherit",
-                params: null,
-            };
-            const tracks = build(show, selecting());
-            expect(tracks.map((t) => t.id)).toEqual([
-                shapeTrackId(1, 1),
-                `${shapeTrackId(1, 1)}-1`,
-                shapeTrackId(1, 2),
-            ]);
-            expect(legs(tracks[0]!)).toEqual([[0, 8, "move"]]);
-            expect(legs(tracks[1]!)).toEqual([[12, 20, "move"]]);
-        });
-    });
-
     describe("default track set (U-Q1)", () => {
-        it("shows shape tracks, individually moved marchers and the selection", () => {
+        it("shows individually moved marchers and the selection", () => {
             const show = golden("G13");
-            // Marcher 3 moves alone in T3 and marcher 2 in T4 (one-slot, no shape); T1 is a
-            // three-slot shapeless group move, which alone doesn't make a marcher individual
+            // Marcher 3 moves alone in T3 and marcher 2 in T4 (one-slot); T1 is a three-slot
+            // group move, which alone doesn't make a marcher individual
             expect(build(show, selecting()).map((t) => t.id)).toEqual([
-                shapeTrackId(1, 1),
                 marcherTrackId(1, 2),
                 marcherTrackId(1, 3),
             ]);
             expect(build(show, selecting(1)).map((t) => t.id)).toEqual([
-                shapeTrackId(1, 1),
                 marcherTrackId(1, 1),
                 marcherTrackId(1, 2),
                 marcherTrackId(1, 3),
@@ -370,8 +284,8 @@ describe("buildTimelineTracks", () => {
                 },
                 selecting(),
             );
-            // Shape 1's members are 1, 2 and 3; each is asked once
-            expect(asked.sort()).toEqual([1, 2, 3]);
+            // The individually moved marchers, 2 and 3; each is asked once
+            expect(asked.sort()).toEqual([2, 3]);
         });
     });
 
@@ -412,7 +326,6 @@ describe("buildTimelineTracks", () => {
                 id: h.marcherId,
                 home: h.home,
             })),
-            shapes: {},
             transitions: Object.fromEntries(
                 plan.transitions.map((t, i) => [
                     i + 1,
@@ -420,7 +333,6 @@ describe("buildTimelineTracks", () => {
                         id: i + 1,
                         start: t.startBeat,
                         end: t.endBeat,
-                        dest: null,
                         points: t.points as XY[],
                         slots: t.marcherIds.length,
                         style: "direct",

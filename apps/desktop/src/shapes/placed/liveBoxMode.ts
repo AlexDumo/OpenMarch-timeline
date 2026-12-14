@@ -29,6 +29,8 @@ import {
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
 import { commitBox, sameParams } from "./commitBox";
+import { shapeLock } from "./shapeLock";
+import { flashShapeLock } from "../editor/ShapeLockedNote";
 import {
     clearLiveSelection,
     liveTargets,
@@ -98,6 +100,7 @@ import { stopMovePreview, useMovePreviewStore } from "../tool/movePreview";
 import { useShapeToolStore } from "../tool/shapeToolStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { moveStart, originsAtStart } from "../field/previewContext";
+import { editedCount, turnWalks, withTurnWalks } from "./turnSight";
 import {
     onPlacedStart,
     placedPickDrawing,
@@ -171,7 +174,7 @@ function walksInto(
     const walks = spots.flatMap((s) => {
         const from = origins.get(s.marcherId);
         return from && Math.hypot(from.x - s.x, from.y - s.y) > 1e-6
-            ? [{ from, to: { x: s.x, y: s.y } }]
+            ? [{ from, to: { x: s.x, y: s.y }, marcherId: s.marcherId }]
             : [];
     });
     const ringIds = ids.filter((id) => origins.has(id));
@@ -207,6 +210,9 @@ const drawingOf = memoDrawing(
             : [];
         const names = drillNumbers(field);
         const env = toolEnvFor(field);
+        const into = walks
+            ? walksInto(live.box, changing ? targets : live.box.recipe.members)
+            : null;
         return {
             stage: "open" as const,
             outline: shapeOutline(kind, live.params, n),
@@ -215,12 +221,21 @@ const drawingOf = memoDrawing(
             construction: kind.construction?.(live.params, n) ?? [],
             // While a gesture goes, where the marchers will stand, and who
             spots: targets,
-            walks: [],
-            ...(walks &&
-                walksInto(
-                    live.box,
-                    changing ? targets : live.box.recipe.members,
-                )),
+            ...into,
+            // The walks of the members who ride a turn into or out of this mark, live (#355), with
+            // the Pathways toggle as the straight walks are
+            walks:
+                changing && walks
+                    ? withTurnWalks(
+                          into?.walks ?? [],
+                          turnWalks({
+                              box: live.box,
+                              params: live.params,
+                              spots: targets,
+                              count: editedCount(live.box),
+                          }),
+                      )
+                    : (into?.walks ?? []),
             labels:
                 targets.length <= SPOT_LABEL_LIMIT
                     ? targets.map((t) => ({
@@ -417,6 +432,8 @@ export class LiveBoxMode implements FieldMode {
     } | null = null;
     /** The press that ended armed scissors: its move and release are its own */
     private armedPress = false;
+    /** A press on the shape while it's locked (`shapeLock`): it edits nothing, its note lights up */
+    private lockedPress = false;
     /** A press on a circle's scissors has left them: back on them, letting go cuts nothing */
     private scissorsLeft = false;
     /**
@@ -668,8 +685,22 @@ export class LiveBoxMode implements FieldMode {
         return true;
     }
 
+    /**
+     * Whether the shape can't be edited now (`shapeLock`: a move isolated that some members arrive
+     * outside of): its handles are drawn greyed out, a press on it edits nothing and lights up the
+     * reason under its floating editor, and its handles' menus and scissors don't open
+     */
+    private locked(): boolean {
+        return shapeLock(this.live.box) !== null;
+    }
+
     claims(pointer: FieldPointer, press: FieldModePress): boolean {
         if (this.picking()) return true;
+        if (this.locked())
+            return (
+                !this.yieldsToEditor(pointer, press) &&
+                this.pressed(pointer) !== null
+            );
         // Armed scissors take the next press, wherever it is: it picks the cut's far end, or ends
         if (this.scissorsArmed) return true;
         if (this.onScissors(pointer)) return true;
@@ -810,6 +841,11 @@ export class LiveBoxMode implements FieldMode {
             pressPick(pointer.field, pointer.kind);
             return;
         }
+        if (this.locked()) {
+            this.lockedPress = true;
+            flashShapeLock();
+            return;
+        }
         const field = currentShapeField();
         this.endHeld();
         if (!field) return;
@@ -888,6 +924,7 @@ export class LiveBoxMode implements FieldMode {
             movePick(pointer.field);
             return;
         }
+        if (this.lockedPress) return;
         const field = currentShapeField();
         if (!field || this.armedPress) return;
         if (this.scissorsPress) {
@@ -971,6 +1008,12 @@ export class LiveBoxMode implements FieldMode {
     release(pointer: FieldPointer, click: LiveClick | null): void {
         if (this.picking()) {
             releasePick();
+            return;
+        }
+        if (this.lockedPress) {
+            this.lockedPress = false;
+            // Going inside to one marcher still works: it's a selection, not an edit
+            if (click?.double) this.enterAt(pointer);
             return;
         }
         this.endHeld();
@@ -1072,7 +1115,7 @@ export class LiveBoxMode implements FieldMode {
             return true;
         }
         const field = currentShapeField();
-        if (!field || this.live.gesture) return false;
+        if (!field || this.live.gesture || this.locked()) return false;
         const { kind, spots } = this.live.box;
         const env = toolEnvFor(field, undefined, { kind: pointer.kind });
         const target = shapeTargetAt(
@@ -1169,6 +1212,7 @@ export class LiveBoxMode implements FieldMode {
     }
 
     cancel(): void {
+        this.lockedPress = false;
         this.endKeyboardSplit();
         this.scissorsArmed = null;
         this.armedPress = false;
@@ -1229,6 +1273,13 @@ export class LiveBoxMode implements FieldMode {
             toolEnvFor(field, undefined, { kind: pointer.kind }),
             this.live.selected,
         );
+        // Locked, its handles offer nothing: no resize cursor, no split marks
+        if (this.locked()) {
+            setShapePointerOver(target !== null);
+            return target
+                ? "default"
+                : (this.under?.cursorAt(pointer, hover) ?? null);
+        }
         // The editor asks for the cursor as the pointer moves, so this is where hovering is seen.
         // Near a mark off the shape's edge (not on a handle, the knob or the pivot), scissors to
         // split there (#1337, edge marks)
@@ -1266,7 +1317,8 @@ export class LiveBoxMode implements FieldMode {
 
     drawing() {
         const preview = usePlacedBoxPreviewStore.getState().params;
-        const calm = shapeCalm(this.live.gesture !== null);
+        // Locked, its controls stay faded, as greyed out (`shapeLock`)
+        const calm = this.locked() || shapeCalm(this.live.gesture !== null);
         const { pivotPreview, scrubbing, groupMenu, stepShown, rowsGapShown } =
             useShapePointerStore.getState();
         const walks =
@@ -1302,9 +1354,11 @@ export class LiveBoxMode implements FieldMode {
             ? placedPickDrawing(
                   drawing,
                   this.live.box,
-                  // At rest, selected whole: where its marchers start and their walks, faintly
+                  // At rest, selected whole: where its marchers start and their walks, faintly.
+                  // Locked, nothing can be picked on it, so no hints that it could
                   this.live.gesture === null &&
                       preview === null &&
+                      !this.locked() &&
                       useBoxSelectionStore.getState().inside === null,
               )
             : drawing;

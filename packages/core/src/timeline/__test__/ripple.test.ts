@@ -37,13 +37,11 @@ function rippleShow(
     const points: RoutePoint[] = corners.map((at, i) => ({ id: `c${i}`, at }));
     return {
         marchers: homes.map((home, i) => ({ id: i + 1, home })),
-        shapes: {},
         transitions: {
             1: {
                 id: 1,
                 start: 0,
                 end: 16,
-                dest: null,
                 slots: homes.length,
                 style: "follow_the_leader",
                 order: "slot",

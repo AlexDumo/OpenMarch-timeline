@@ -8,6 +8,14 @@
  * - `rippleFormAt`: the next form, the members' end spots in their remembered or guessed order.
  * - `rippleTrailInTransaction`: the write (AP-T12): step 4's Follow (AP-T1) onto the dealt spots,
  *   then the move's shape recipes re-dealt so they agree.
+ *
+ * **Onto a shape** (bean council P10, #1208 K15 to K18, K22): when the line's end spots are exactly
+ * one placed shape's members on their spots where the move ends, and the shape has a line to walk
+ * (a loop: circle, box in Outline, closed line or curve; or an open line, arc or curve), the line
+ * walks the shape's **own line** onto it, not chords from spot to spot: entered at the spot the
+ * drawing finishes on (any spot of a loop, either end of an open line), dealt round it in trail
+ * order. The trail's members end along the way (R-13″) and its route is linked to the shape's mark
+ * (`shapeOntoUpkeep.ts`), so editing the shape there carries the trail with it.
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { createResolver, type XY } from "@openmarch/core";
@@ -17,7 +25,15 @@ import type { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
 import { refuse } from "./timelineErrors";
 import { marcherName, type RoutePointInput } from "./timelineRoutes";
-import { shapeRecipesOnly } from "./shapeRecipes";
+import {
+    readShapeMarks,
+    recipesAtBeat,
+    shapeRecipesOnly,
+} from "./shapeRecipes";
+import { onSpot, ownMarkAt } from "./shapeWalkUpkeep";
+import { ontoLinkData, shapeFormOf } from "./shapeOntoUpkeep";
+import { loopSpot } from "@/shapes/geometry/loopWalk";
+import { noteShapeMarksEdited } from "./shapeMarksEdited";
 import { readTimeline } from "./timelineMemberRows";
 import {
     endSpotsInMove,
@@ -29,7 +45,10 @@ import {
     planRipple,
     rippleFormProblem,
     rippleRefusal,
+    rippleRoutePoints,
     type RippleForm,
+    type RippleOnto,
+    type RippleShape,
 } from "./timelineTrailRipplePlan";
 import {
     followOrderAt,
@@ -54,6 +73,8 @@ export async function rippleFormAt(
     beat: number,
     spots: ReadonlyMap<number, XY>,
 ): Promise<RippleForm | null> {
+    const placed = await placedFormAt(db, ids, beat, spots);
+    if (placed) return placed;
     const sorted = [...new Set(ids)].sort((a, b) => a - b);
     const at = sorted.map((m) => spots.get(m)!);
     const found = await followOrderAt(db, sorted, beat, at);
@@ -61,6 +82,61 @@ export async function rippleFormAt(
     return {
         ids: found.order.map((i) => sorted[i]!),
         spots: found.order.map((i) => at[i]!),
+    };
+}
+
+/**
+ * Onto a shape (bean council P10): the next form as a placed shape, when `ids` are exactly the
+ * members of one shape's mark at `beat` (not an ungroup mark), each with its end spot in `spots` on
+ * its listed slot's spot, and the shape has a line to walk (`shapeFormOf`). The form is then the
+ * members in slot order, with the shape (`RippleForm.shape`). Null otherwise: the spots are read as
+ * spots (R-13′).
+ */
+export async function placedFormAt(
+    db: DbConnection | DbTransaction,
+    ids: readonly number[],
+    beat: number,
+    spots: ReadonlyMap<number, XY>,
+): Promise<RippleForm | null> {
+    const line = new Set(ids);
+    if (line.size < 2) return null;
+    const R = schema.timeline_shape_recipes;
+    const M = schema.timeline_shape_recipe_marchers;
+    const keys = await db
+        .selectDistinct({ key: R.shape_key })
+        .from(M)
+        .innerJoin(R, eq(R.id, M.recipe_id))
+        .where(
+            and(
+                recipesAtBeat(beat),
+                inArray(M.marcher_id, [...line]),
+                shapeRecipesOnly(),
+            ),
+        )
+        .all();
+    if (keys.length !== 1) return null;
+    const mark = ownMarkAt(await readShapeMarks(db, [keys[0]!.key]), beat);
+    if (!mark || mark.members.length !== line.size) return null;
+    if (!mark.members.every((m) => line.has(m.marcherId))) return null;
+    const shape = shapeFormOf(mark);
+    if (!shape) return null;
+    const members = [...mark.members].sort((a, b) => a.slot - b.slot);
+    for (const m of members) {
+        const at = spots.get(m.marcherId);
+        if (!at || !onSpot([at[0], at[1]], loopSpot(shape.line, m.slot)))
+            return null;
+    }
+    return {
+        ids: members.map((m) => m.marcherId),
+        spots: members.map((m) => spots.get(m.marcherId)!),
+        shape: {
+            shapeKey: mark.shapeKey,
+            kind: shape.kind,
+            n: shape.n,
+            closed: shape.closed,
+            line: shape.line,
+            slots: members.map((m) => m.slot),
+        },
     };
 }
 
@@ -94,7 +170,8 @@ export interface RippleResult extends FollowTrailResult {
 }
 
 /**
- * RP-3, AP-T12: every shape recipe of move `timelineId` (not order marks) re-deals its rows of
+ * RP-3, AP-T12: every shape recipe at the count move `timelineId` ends at (not order marks)
+ * re-deals its rows of
  * the members: the row of a spot names whoever stands on it now (`holder`: who stood there →
  * who stands there), keeping its id, slot and point. Rows are deleted and written again with
  * their ids, since the unique (recipe, marcher) pair forbids swapping two in place.
@@ -106,6 +183,14 @@ async function dealRecipesAgainInTransaction(
 ): Promise<number> {
     const R = schema.timeline_shape_recipes;
     const M = schema.timeline_shape_recipe_marchers;
+    const end = (
+        await tx
+            .select({ end: schema.timelines.end_beat })
+            .from(schema.timelines)
+            .where(eq(schema.timelines.id, timelineId))
+            .get()
+    )?.end;
+    if (end === undefined) return 0;
     // Shapes only: an ungrouped mark or an order mark holds no spots to deal
     const rows = (
         await tx
@@ -114,7 +199,7 @@ async function dealRecipesAgainInTransaction(
             .innerJoin(R, eq(R.id, M.recipe_id))
             .where(
                 and(
-                    eq(R.timeline_id, timelineId),
+                    recipesAtBeat(end),
                     inArray(M.marcher_id, [...holder.keys()]),
                     shapeRecipesOnly(),
                 ),
@@ -124,6 +209,21 @@ async function dealRecipesAgainInTransaction(
         .map((r) => r.row)
         .filter((r) => holder.get(r.marcher_id) !== r.marcher_id);
     if (rows.length === 0) return 0;
+    // The turn upkeep lays these shapes' turning moves again (`shapeMarksEdited.ts`)
+    const keys = await tx
+        .selectDistinct({ key: R.shape_key })
+        .from(R)
+        .where(
+            inArray(
+                R.id,
+                rows.map((r) => r.recipe_id),
+            ),
+        )
+        .all();
+    noteShapeMarksEdited(
+        tx,
+        keys.map((k) => k.key),
+    );
     await tx.delete(M).where(
         inArray(
             M.id,
@@ -136,6 +236,26 @@ async function dealRecipesAgainInTransaction(
             rows.map((r) => ({ ...r, marcher_id: holder.get(r.marcher_id)! })),
         );
     return rows.length;
+}
+
+/**
+ * Links the trail route `routeId` of a line rippled onto `shape` to the shape's mark (bean council
+ * P10, `shapeOntoUpkeep.ts`): what part of the route is the shape's (`onto`) and the form it was
+ * written onto, so editing the shape there carries the trail with it
+ */
+async function linkOntoShapeInTransaction(
+    tx: DbTransaction,
+    routeId: number,
+    shape: RippleShape,
+    onto: RippleOnto,
+): Promise<void> {
+    const { shapeKey, kind, n, closed } = shape;
+    const { from, to, way, drawn } = onto;
+    await tx.insert(schema.timeline_route_sources).values({
+        route_id: routeId,
+        kind: "recipe",
+        data: ontoLinkData(shapeKey, { from, to, way, drawn, kind, n, closed }),
+    });
 }
 
 /**
@@ -189,6 +309,7 @@ export async function rippleTrailInTransaction(
     const problem = rippleFormProblem(
         form.spots,
         order.map((i) => starts[i]!),
+        { placed: !!form.shape },
     );
     if (problem) refuse(problem);
     const plan = planRipple(
@@ -197,17 +318,28 @@ export async function rippleTrailInTransaction(
         points,
         input.enter,
     );
+    // Onto a placed shape, a loop can't be walked from spot to spot: its own line or nothing
+    if (!plan.onto && form.shape?.closed) refuse(rippleRefusal.formLoop());
     const followed = await followTrailInTransaction({
         tx,
         timelineId: move,
         marcherIds: line,
-        points,
+        points: rippleRoutePoints(plan, points),
         line,
+        along: !!plan.onto,
         destinations: new Map(line.map((m, q) => [m, plan.spots[q]!])),
     });
     // A line that already follows a trail there is drawn again by Follow, never re-dealt
     if (followed.redrawn)
         refuse(trailRefusal.alreadyFollows(await marcherName(tx, leaderId)));
+    // Onto a shape: the trail is linked to the shape's mark, so it follows the shape's edits
+    if (plan.onto && form.shape)
+        await linkOntoShapeInTransaction(
+            tx,
+            followed.routeId,
+            form.shape,
+            plan.onto,
+        );
     const recipeRows = await dealRecipesAgainInTransaction(
         tx,
         move,

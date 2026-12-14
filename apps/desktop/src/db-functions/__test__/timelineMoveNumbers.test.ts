@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import type Page from "@/global/classes/Page";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
+import { readNamedMoves } from "../timelineMoveNames";
 import { convertPagesToTimeline } from "@/test/convertPages";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageEndBeat } from "@/timeline/timelineCanvas";
@@ -72,22 +73,11 @@ const makeMove = async (
 };
 
 /** Every move's label by id, as the clips show them */
-const labels = async (db: DbConnection) => {
-    const rows = await db
-        .select()
-        .from(schema.timelines)
-        .orderBy(asc(schema.timelines.id))
-        .all();
-    return moveLabels(
-        rows.map((r) => ({
-            id: r.id,
-            start: r.start_beat,
-            end: r.end_beat,
-            name: r.name,
-        })),
+const labels = async (db: DbConnection) =>
+    moveLabels(
+        (await readNamedMoves(db)).sort((a, b) => a.id - b.id),
         await readPageBoxes(db),
     );
-};
 
 describe("autoMoveNumber", () => {
     it("reads Move N, and nothing else", () => {

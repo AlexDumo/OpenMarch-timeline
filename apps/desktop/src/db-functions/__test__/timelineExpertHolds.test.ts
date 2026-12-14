@@ -22,11 +22,14 @@ import { readHeldMarks } from "../timelineHeldMarks";
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { holdOverWindow } from "../timelineHoldOverWindow";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitionsInTransaction";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 
 import { showEndBeat, readPageGrid } from "../timelinePageGrid";
+import {
+    createTransitionsFollowingTrailsInTransaction,
+    lineSpots,
+} from "./storedShapeSpots";
 
 keepFixturesInPageMode(
     "its tests trim the show, write timeline rows and set the flag themselves",
@@ -180,27 +183,22 @@ const followTheLeader = (
                 { name: "Ftl", startBeat: range.start, endBeat: range.end },
             ],
         });
-        const [shape] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [
-                {
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [100, 300],
-                            [900, 340],
-                        ],
-                    },
-                },
-            ],
-        });
-        const [made] = await createTimelineTransitionsInTransaction({
+        const [made] = await createTransitionsFollowingTrailsInTransaction({
             tx,
             newTransitions: [
                 {
                     timelineId: t!.id,
                     slotCount: 1,
-                    destination: { kind: "shape", shapeId: shape!.id },
+                    destination: {
+                        kind: "individual",
+                        points: lineSpots(
+                            [
+                                [100, 300],
+                                [900, 340],
+                            ],
+                            1,
+                        ),
+                    },
                     pathStyle: "follow_the_leader",
                     pathParams: { waypoints: [] },
                     orderMode: "slot",
@@ -223,7 +221,7 @@ const followTheLeader = (
     });
 
 describeDbTests("An Expert window and a Held hold (R2, M6)", (it) => {
-    it("M6: a window that starts inside the hold wins: the hold ends at the start flag and the window is a move", async ({
+    it("M6: a window that starts inside the hold wins: the hold ends at the start flag, the window is a move, and the rest of the hold goes on (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -233,7 +231,10 @@ describeDbTests("An Expert window and a Held hold (R2, M6)", (it) => {
             { marcherId: a, xy: FAR },
         ]);
         expect(result.slots.length).toBeGreaterThan(0);
-        expect(await marksOf(db, a)).toEqual([{ start: 17, end: 19 }]);
+        expect(await marksOf(db, a)).toEqual([
+            { start: 17, end: 19 },
+            { start: 23, end: 25 },
+        ]);
         expect(await spansOf(db, a)).toEqual([
             [9, 17],
             [19, 23],
@@ -244,10 +245,13 @@ describeDbTests("An Expert window and a Held hold (R2, M6)", (it) => {
         // Page 2's spot is unchanged: the hold's arrival wasn't edited
         expect(await at(a, 17)).toEqual(UP);
         await roundTrip(db, before, await snapshot(db));
-        expect(await marksOf(db, a)).toEqual([{ start: 17, end: 19 }]);
+        expect(await marksOf(db, a)).toEqual([
+            { start: 17, end: 19 },
+            { start: 23, end: 25 },
+        ]);
     });
 
-    it("a window starting at or before the hold's start and ending inside it moves the whole hold", async ({
+    it("a window starting before the hold's start and ending inside it moves the whole hold", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -294,13 +298,13 @@ describeDbTests("An Expert window and a Held hold (R2, M6)", (it) => {
         await roundTrip(db, before, await snapshot(db));
     });
 
-    it("a drag on the hold's first page moves the whole hold, later pages too", async ({
+    it("a drag on the page the hold grows out of moves the whole hold, later pages too", async ({
         db,
         marchersAndPages: _,
     }) => {
         const { a } = await heldShow(db);
         await holdFromPreviousPage({ db, pageBox: PAGE4, marcherIds: [a] });
-        await move(db, PAGE3, [{ marcherId: a, xy: FAR }]);
+        await move(db, PAGE2, [{ marcherId: a, xy: FAR }]);
         expect(await marksOf(db, a)).toEqual([{ start: 17, end: 33 }]);
         expect(await spansOf(db, a)).toEqual([[9, 17]]);
         expect(await atCounts(a, 17, 33)).toEqual(Array(17).fill(FAR));
@@ -319,7 +323,7 @@ describeDbTests("An Expert window and a Held hold (R2, M6)", (it) => {
         ]);
     });
 
-    it("B2: a mixed drag edits each marcher by its own kind", async ({
+    it("B2: a mixed drag: the Held one walks out of its hold, the other gets a move (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -329,10 +333,14 @@ describeDbTests("An Expert window and a Held hold (R2, M6)", (it) => {
             { marcherId: b, xy: AWAY },
         ]);
         expect(result.skipped).toBeUndefined();
-        // a, Held: its whole hold moved with its page 2 arrival
-        expect(await marksOf(db, a)).toEqual([PAGE3]);
-        expect(await spansOf(db, a)).toEqual([[9, 17]]);
-        expect(await atCounts(a, 17, 25)).toEqual(Array(9).fill(FAR));
+        // a, Held from the window's start: it walks to FAR, then the rest of its hold goes on
+        expect(await marksOf(db, a)).toEqual([{ start: 21, end: 25 }]);
+        expect(await spansOf(db, a)).toEqual([
+            [9, 17],
+            [17, 21],
+        ]);
+        expect(await at(a, 17)).toEqual(UP);
+        expect(await atCounts(a, 21, 25)).toEqual(Array(5).fill(FAR));
         // b, Not defined: a new move on page 3, from page 2's spot
         expect(await spansOf(db, b)).toEqual([
             [9, 17],
@@ -482,7 +490,7 @@ describeDbTests("Hold over the window (R8)", (it) => {
         expect(await marksOf(db, c)).toEqual([{ start: 1, end: 29 }]);
     });
 
-    it("a page's drag on the reached-back hold's first page moves the hold; on a later page it ends the hold", async ({
+    it("a page's drag on the page a reached-back hold grows out of moves the hold; on a later page it walks out of it", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -494,7 +502,7 @@ describeDbTests("Hold over the window (R8)", (it) => {
         });
         await timelineResolverSettled();
         expect(await marksOf(db, a)).toEqual([{ start: 17, end: 33 }]);
-        await move(db, PAGE3, [{ marcherId: a, xy: AWAY }]);
+        await move(db, PAGE2, [{ marcherId: a, xy: AWAY }]);
         expect(await atCounts(a, 17, 33)).toEqual(Array(17).fill(AWAY));
         expect(await marksOf(db, a)).toEqual([{ start: 17, end: 33 }]);
         await move(db, PAGE4, [{ marcherId: a, xy: FAR }]);

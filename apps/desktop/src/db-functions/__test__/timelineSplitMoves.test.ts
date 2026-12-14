@@ -28,14 +28,7 @@ import {
 import { moveMarchersInTarget } from "../timelineMoves";
 import { addPageFlag, deletePageFlags, movePageFlag } from "../pageFlags";
 import { deletePageYankWithMoves, deletePagesWithMoves } from "../pageDelete";
-import {
-    createTimelineShape,
-    createTimelineShapesInTransaction,
-} from "../timelineShapes";
-import {
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineTransitionsInTransaction,
-} from "../timelineTransitionsInTransaction";
+import {} from "../timelineTransitionsInTransaction";
 import { readBasicRows } from "../basicRows";
 import { lockedMarchersByPage } from "@/timeline/basicSimple";
 import { TimelineWriteError } from "../timelineErrors";
@@ -399,63 +392,6 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
             );
         });
 
-        it("refuses to split marchers apart who move into one shape together, but moves the whole shape's transition", async ({
-            db,
-            marchersAndPages,
-        }) => {
-            const pages = await setUp(db);
-            const page = pageRange(pages, 3);
-            const range = { start: page.start + 1, end: page.end - 1 };
-            const [a, b, c, d] = ids(marchersAndPages);
-            const shape = await createTimelineShape({
-                db,
-                newShape: {
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [0, 0],
-                            [40, 0],
-                        ],
-                    },
-                },
-            });
-            const track = await createTrack({
-                db,
-                target: {
-                    kind: "shape",
-                    shapeId: shape.id,
-                    marcherIds: [a!, b!, c!],
-                },
-                startBeat: range.start,
-                endBeat: range.end,
-            });
-            await addMarchersToTimeline({ db, range, marcherIds: [d!] });
-            await expectRefused(
-                db,
-                () =>
-                    splitMarchersIntoNewMove({
-                        db,
-                        timelineId: track.timelineId,
-                        marcherIds: [a!],
-                    }),
-                /moves into one shape together/,
-            );
-            const positionsBefore = await everyBeat(pages);
-            const result = await splitMarchersIntoNewMove({
-                db,
-                timelineId: track.timelineId,
-                marcherIds: [a!, b!, c!],
-            });
-            const moved = await membersOf(db, result.timeline.id);
-            expect(moved.map((m) => m.transition)).toEqual([
-                track.transitionId,
-                track.transitionId,
-                track.transitionId,
-            ]);
-            expect(await violations(db)).toEqual([]);
-            expectSamePositions(positionsBefore, await everyBeat(pages));
-        });
-
         it("splits a split move again, numbering each new move", async ({
             db,
             marchersAndPages,
@@ -602,7 +538,8 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
                 }),
             );
             // A marcher in both: a move inside the split one's range can't be made by the app,
-            // so stack a second same-range move with a marcher of the first, a layer up
+            // so stack a second move with a marcher of the first, a count short of its start (two
+            // rows of one marcher can't share both start and end, I-L2)
             const [x] = all;
             const third = await splitMarchersIntoNewMove({
                 db,
@@ -629,7 +566,7 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
                     marcher_id: x!,
                     transition_id: t!.id,
                     slot_index: 0,
-                    start_beat: range.start,
+                    start_beat: range.start + 1,
                     end_beat: range.end,
                     layer: 5,
                 });
@@ -727,8 +664,8 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
             const p4 = pageRange(pages, 4);
             const page3 = await timelineOf(db, p3);
             const [a] = ids(marchersAndPages);
-            // a's move split off Page 3, grown into Page 4 (its row rises over Page 4's move)
-            // and shrunk back: Page 3's counts again, one layer up
+            // a's move split off Page 3, grown into Page 4 and shrunk back: Page 3's counts again.
+            // It overlaps none of a's rows, so its level is 0 (ADR 0012 §8.2)
             const offThree = await splitMarchersIntoNewMove({
                 db,
                 timelineId: page3.id,
@@ -748,14 +685,13 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
             });
             expect(
                 (await membersOf(db, offThree.timeline.id)).map((m) => m.layer),
-            ).toEqual([1]);
+            ).toEqual([0]);
             const offTwo = await splitMarchersIntoNewMove({
                 db,
                 timelineId: (await timelineOf(db, p2)).id,
                 marcherIds: [a!],
             });
-            // Fitted to Page 3's counts, a's row would sit on layer 0 beside its layer-1 row
-            // there: no same-layer overlap, but two moves over the same counts
+            // Fitted to Page 3's counts, a's row would sit over exactly its row in Move 1
             await expectRefused(
                 db,
                 () =>
@@ -764,7 +700,8 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
                         sourceId: offTwo.timeline.id,
                         targetId: page3.id,
                     }),
-                /already in Move 1, over Page 3's counts/,
+                // Both rows would sit on layer 0 over the same counts: the overlap check says so
+                /Fitting Move 2 to Page 3's counts would run T1 into Move 1/,
             );
         });
     });
@@ -949,7 +886,7 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
             expect(await violations(db)).toEqual([]);
         });
 
-        it("emptying the page's own timeline keeps it, so a move split off it doesn't become the page's", async ({
+        it("emptying the page's own move doesn't make a move split off it the page's", async ({
             db,
             marchersAndPages,
         }) => {
@@ -971,9 +908,22 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
                 target: { kind: "range", ...range },
                 moves: [{ marcherId: a!, x, y }],
             });
-            // a's own move is gone, but the page's timeline stays (empty) as the oldest
+            // a's own move is gone. The move split off the page isn't the page's: a page's move is
+            // the one labelled as such (ADR 0012 §8.2), so it stays a numbered move
             expect(await membersOf(db, page.id)).toEqual([]);
-            expect((await timelineOf(db, range)).id).toBe(page.id);
+            expect(
+                await db
+                    .select()
+                    .from(schema.timeline_page_moves)
+                    .where(
+                        eq(
+                            schema.timeline_page_moves.timeline_id,
+                            split.timeline.id,
+                        ),
+                    )
+                    .all(),
+            ).toEqual([]);
+            expect(split.timeline.name).toMatch(/^Move \d+$/);
             expect(
                 (await membersOf(db, split.timeline.id)).map((m) => m.marcher),
             ).toEqual(rest);
@@ -1157,71 +1107,6 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
             expect(await snapshot(db)).toEqual(resized);
             expectSamePositions(after, await everyBeat(pages));
             expect(await violations(db)).toEqual([]);
-        });
-
-        it("splits a page whose move goes into a shape following the leader only whole: part of it is refused as today", async ({
-            db,
-            marchersAndPages,
-        }) => {
-            const pages = await setUp(db);
-            const range = pageRange(pages, 2);
-            const page = await timelineOf(db, range);
-            const [{ transition }] = await membersOf(db, page.id);
-            await transactionWithHistory(db, "ftl", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
-                    tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [0, 0],
-                                    [500, 0],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: transition,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-                await updateTimelineTransitionsInTransaction({
-                    tx,
-                    modifiedTransitions: [
-                        {
-                            id: transition,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                        },
-                    ],
-                });
-            });
-            const all = ids(marchersAndPages);
-            await expectRefused(
-                db,
-                () =>
-                    splitMarchersIntoNewMove({
-                        db,
-                        timelineId: page.id,
-                        marcherIds: all.slice(1),
-                    }),
-                /move into one shape together/,
-            );
-            const positionsBefore = await everyBeat(pages);
-            const result = await splitMarchersIntoNewMove({
-                db,
-                timelineId: page.id,
-                marcherIds: all,
-            });
-            const moved = await membersOf(db, result.timeline.id);
-            expect(new Set(moved.map((m) => m.transition))).toEqual(
-                new Set([transition]),
-            );
-            expect(moved[0]!.style).toBe("follow_the_leader");
-            expect(await violations(db)).toEqual([]);
-            expectSamePositions(positionsBefore, await everyBeat(pages));
         });
 
         it("in Basic, the split move's marchers stay editable on the page until it crosses a flag", async ({
@@ -1459,7 +1344,7 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
             ]);
         });
 
-        it("Basic's Split page keeps the split move's halves moves: each new box keeps an empty page timeline older than its half", async ({
+        it("Basic's Split page keeps the split move's halves moves: neither half becomes a new box's own move", async ({
             db,
             marchersAndPages,
         }) => {
@@ -1488,13 +1373,25 @@ describeDbTests("splitting and merging moves (UI-25)", (it) => {
                     )
                     .orderBy(asc(schema.timelines.id))
                     .all();
-                // The box's own (oldest) timeline is empty; the half is a move over it
-                expect(over).toHaveLength(2);
-                expect(await membersOf(db, over[0]!.id)).toEqual([]);
+                // The half is a move, not labelled as the box's own (ADR 0012 §8.2); the page's
+                // emptied move went
+                expect(over).toHaveLength(1);
                 expect(
-                    (await membersOf(db, over[1]!.id)).map((m) => m.marcher),
+                    (await membersOf(db, over[0]!.id)).map((m) => m.marcher),
                 ).toEqual(all);
-                expect(over[1]!.name).toMatch(/^Move \d+$/);
+                expect(over[0]!.name).toMatch(/^Move \d+$/);
+                expect(
+                    await db
+                        .select()
+                        .from(schema.timeline_page_moves)
+                        .where(
+                            eq(
+                                schema.timeline_page_moves.timeline_id,
+                                over[0]!.id,
+                            ),
+                        )
+                        .all(),
+                ).toEqual([]);
             }
         });
 

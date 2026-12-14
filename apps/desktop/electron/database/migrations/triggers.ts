@@ -96,12 +96,11 @@ const views = {
     timeline_commit_violations: `
         CREATE VIEW IF NOT EXISTS timeline_commit_violations AS
             SELECT 'E-T6' AS code, t.id AS transition_id,
-                   'shapeless transition has '
+                   'transition has '
                        || (SELECT count(*) FROM timeline_slot_destinations d WHERE d.transition_id = t.id)
                        || ' of ' || t.slot_count || ' destinations' AS detail
               FROM timeline_transitions t
-             WHERE t.dest_shape_id IS NULL
-               AND (SELECT count(*) FROM timeline_slot_destinations d WHERE d.transition_id = t.id) <> t.slot_count
+             WHERE (SELECT count(*) FROM timeline_slot_destinations d WHERE d.transition_id = t.id) <> t.slot_count
             UNION ALL
             SELECT 'E-T1' AS code, t.id AS transition_id,
                    'transition spans [' || t.start_beat || ', ' || t.end_beat
@@ -358,23 +357,18 @@ function timelineRangeTriggers(): Record<string, string> {
     };
 }
 
-/** I-T3, I-T4 and I-T6: destination shapes and individually placed destinations. */
+/**
+ * I-T6: every slot of a transition has its own destination row (stored shapes went in #505, ADR
+ * 0012 §8.8, and with them I-T3 and I-T4).
+ */
 function timelineDestinationTriggers(): Record<string, string> {
     const sdWhen = `
         WHEN NOT EXISTS (SELECT 1 FROM timeline_transitions t WHERE t.id = NEW.transition_id
-                         AND t.dest_shape_id IS NULL AND NEW.slot_index < t.slot_count)`;
-    const sdMessage =
-        "E-T6: destination row on a shaped transition or outside slot_count";
-
-    const trDestWhen = `
-        WHEN EXISTS (SELECT 1 FROM timeline_shapes s WHERE s.id = NEW.dest_shape_id AND s.kind = 'block'
-                     AND (NEW.path_style = 'follow_the_leader'
-                          OR json_extract(s.geometry, '$.rows') * json_extract(s.geometry, '$.cols') < NEW.slot_count))`;
-    const trDestMessage =
-        "E-T3/E-T4: block shape used for FTL or over capacity";
+                         AND NEW.slot_index < t.slot_count)`;
+    const sdMessage = "E-T6: destination row outside slot_count";
 
     return {
-        // I-T6 (row side): a destination belongs to a shapeless transition and one of its slots
+        // I-T6 (row side): a destination belongs to one of its transition's slots
         timeline_sd_ins: `
             CREATE TRIGGER IF NOT EXISTS timeline_sd_ins BEFORE INSERT ON timeline_slot_destinations
             ${sdWhen}
@@ -384,38 +378,29 @@ function timelineDestinationTriggers(): Record<string, string> {
             ${sdWhen}
             ${raise(sdMessage)}`,
 
-        // I-T6 (transition side): a shape and individual destinations are exclusive, and
-        // slot_count keeps the destination rows valid. Completeness is checked at commit
-        // through timeline_commit_violations.
-        timeline_tr_shape_set: `
-            CREATE TRIGGER IF NOT EXISTS timeline_tr_shape_set BEFORE UPDATE OF dest_shape_id ON timeline_transitions
-            WHEN NEW.dest_shape_id IS NOT NULL
-                 AND EXISTS (SELECT 1 FROM timeline_slot_destinations d WHERE d.transition_id = NEW.id)
-            ${raise("E-T6: remove individual destinations before assigning a shape")}`,
+        // I-T6 (transition side): slot_count keeps the destination rows valid. Completeness is
+        // checked at commit through timeline_commit_violations.
         timeline_tr_slots_dest_upd: `
             CREATE TRIGGER IF NOT EXISTS timeline_tr_slots_dest_upd BEFORE UPDATE OF slot_count ON timeline_transitions
             WHEN EXISTS (SELECT 1 FROM timeline_slot_destinations d WHERE d.transition_id = NEW.id
                          AND d.slot_index >= NEW.slot_count)
             ${raise("E-T6: slot_count below a placed destination")}`,
-
-        // I-T3, I-T4: the destination shape suits the path style and slot_count
-        timeline_tr_dest_ins: `
-            CREATE TRIGGER IF NOT EXISTS timeline_tr_dest_ins BEFORE INSERT ON timeline_transitions
-            ${trDestWhen}
-            ${raise(trDestMessage)}`,
-        timeline_tr_dest_upd: `
-            CREATE TRIGGER IF NOT EXISTS timeline_tr_dest_upd
-            BEFORE UPDATE OF dest_shape_id, path_style, slot_count ON timeline_transitions
-            ${trDestWhen}
-            ${raise(trDestMessage)}`,
-        timeline_shape_dest_upd: `
-            CREATE TRIGGER IF NOT EXISTS timeline_shape_dest_upd BEFORE UPDATE OF kind, geometry ON timeline_shapes
-            WHEN NEW.kind = 'block' AND EXISTS (SELECT 1 FROM timeline_transitions t WHERE t.dest_shape_id = NEW.id
-                 AND (t.path_style = 'follow_the_leader'
-                      OR json_extract(NEW.geometry, '$.rows') * json_extract(NEW.geometry, '$.cols') < t.slot_count))
-            ${raise("E-T3/E-T4: shape change invalidates a transition using it")}`,
     };
 }
+
+/**
+ * Triggers this build no longer makes, dropped with the others (`dropAllTriggers`) so a file
+ * written before keeps none: the stored-shape checks (#505).
+ */
+const RETIRED_TRIGGERS = [
+    "timeline_tr_shape_set",
+    "timeline_tr_dest_ins",
+    "timeline_tr_dest_upd",
+    "timeline_shape_dest_upd",
+    "timeline_log_shapes_ins",
+    "timeline_log_shapes_upd",
+    "timeline_log_shapes_del",
+] as const;
 
 /**
  * A REAL column as a JSON number that parses back to the identical double. SQLite's default text
@@ -458,18 +443,11 @@ function timelineChangeLogTriggers(
             updateOf: ["home_x", "home_y"],
         },
         {
-            table: "timeline_shapes",
-            logicalName: "shapes",
-            rowId: (r) => `${r}.id`,
-            image: (r) =>
-                `json_object('id', ${r}.id, 'kind', ${r}.kind, 'geometry', json(${r}.geometry))`,
-        },
-        {
             table: "timeline_transitions",
             logicalName: "transitions",
             rowId: (r) => `${r}.id`,
             image: (r) =>
-                `json_object('id', ${r}.id, 'dest', ${r}.dest_shape_id, 'style', ${r}.path_style, ` +
+                `json_object('id', ${r}.id, 'style', ${r}.path_style, ` +
                 `'params', json(${r}.path_params), 'order', ${r}.order_mode, 'slots', ${r}.slot_count, ` +
                 `'start', ${r}.start_beat, 'end', ${r}.end_beat` +
                 (transitionRoute ? `, 'route', ${r}.route_id)` : `)`),
@@ -658,7 +636,7 @@ const recreateTriggersIfStale = (
  * @param db - The database instance to drop triggers from.
  */
 export const dropAllTriggers = (dbConnection: DatabaseSync) => {
-    for (const [name] of Object.entries(triggers)) {
+    for (const name of [...Object.keys(triggers), ...RETIRED_TRIGGERS]) {
         try {
             dbConnection.exec(`DROP TRIGGER IF EXISTS ${name}`);
         } catch (error) {
@@ -721,7 +699,7 @@ export function triggerStatements(
     const all = buildTriggers(transitionRoute, routeExact);
     return {
         drop: [
-            ...Object.keys(triggers).map(
+            ...[...Object.keys(triggers), ...RETIRED_TRIGGERS].map(
                 (name) => `DROP TRIGGER IF EXISTS ${name}`,
             ),
             ...Object.keys(views).map((name) => `DROP VIEW IF EXISTS ${name}`),

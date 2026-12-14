@@ -6,13 +6,26 @@
  *
  * A marcher is simple on a page box `[start, end)` when every one of its rows overlapping the box
  * lies inside it, no two of them overlap in time (whatever their layers), and each is a one-slot
- * transition with no shape and a `direct` path, on a slot with no drawn path (no lane, spec v0.10).
+ * transition with a `direct` path, on a slot with no drawn path (no lane, spec v0.10).
  * A marcher with no row over the box is simple.
  *
  * A marcher Held over a box (a stored Held mark, holds decision 4) is locked there too when its
  * hold grows out of a move Basic can't edit (`heldArrivalLock`): an edit inside a hold edits its
- * arrival, which the writer refuses then (`refuseLockedArrivals`, `timelineMoves.ts`).
+ * arrival, which the writer refuses then (`refuseLockedArrivals`, `timelineMoves.ts`). Under hold
+ * #1460 a page whose start is at or after the hold's start walks out of it instead
+ * (`basicEditMovesHold`), so the arrival doesn't lock it.
  */
+import { windowWinsOverHold } from "./heldRules";
+
+/**
+ * Whether a Basic edit on the page box starting at `boxStart`, at a count inside `hold`, edits the
+ * move the hold grows out of (moving the whole hold) rather than walking out of it: only when the
+ * hold starts after the page's start, so editing the hold's first page moves it whole (#1460).
+ */
+export const basicEditMovesHold = (
+    hold: { readonly start: number },
+    boxStart: number,
+): boolean => !windowWinsOverHold(boxStart, hold);
 
 /** One assignment row with what the predicate needs from its transition. */
 export interface BasicRow {
@@ -26,17 +39,23 @@ export interface BasicRow {
     end: number;
     layer: number;
     slotCount: number;
-    shapeId: number | null;
     pathStyle: string;
     /** Its slot walks a drawn path (a lane, spec v0.10 D-20), so Basic leaves it alone */
     laned?: boolean;
+    /** Its slot walks whole times round a shape (#1208), so it ends where it starts (P8) */
+    laps?: boolean;
+    /**
+     * Its slot walks a later part of a walk round a shape cut in two (#1208): it starts where the
+     * part before leaves it, which the same edit can move (P8)
+     */
+    walkPart?: boolean;
 }
 
 export type SimpleVerdict =
     | { simple: true }
     | {
           simple: false;
-          reason: "crossesFlag" | "overlaps" | "shape" | "path";
+          reason: "crossesFlag" | "overlaps" | "path";
       };
 
 type Box = { start: number; end: number };
@@ -52,7 +71,7 @@ export const overlapsBox = (row: Pick<BasicRow, "start" | "end">, box: Box) =>
 
 /**
  * The verdict for rows that all overlap the box, sorted by start. Reasons are checked in the
- * order crossesFlag, overlaps, shape, path; the first that applies is returned.
+ * order crossesFlag, overlaps, path; the first that applies is returned.
  */
 const verdictOfSorted = (
     rows: readonly BasicRow[],
@@ -60,7 +79,7 @@ const verdictOfSorted = (
 ): SimpleVerdict => {
     let reason: Reason | null = null;
     const better = (r: Reason) => {
-        const order: Reason[] = ["crossesFlag", "overlaps", "shape", "path"];
+        const order: Reason[] = ["crossesFlag", "overlaps", "path"];
         if (reason === null || order.indexOf(r) < order.indexOf(reason))
             reason = r;
     };
@@ -72,10 +91,9 @@ const verdictOfSorted = (
         }
         if (row.start < reach) better("overlaps");
         reach = Math.max(reach, row.end);
-        // A shared shapeless transition is fine: a converted show writes one per page, and Basic
-        // edits its marchers' slots one by one (UI-19, "Simple")
-        if (row.shapeId !== null) better("shape");
-        else if (row.pathStyle !== "direct" || row.laned) better("path");
+        // A shared transition is fine: a converted show writes one per page, and Basic edits its
+        // marchers' slots one by one (UI-19, "Simple")
+        if (row.pathStyle !== "direct" || row.laned) better("path");
     }
     return reason === null ? SIMPLE : { simple: false, reason };
 };
@@ -141,7 +159,8 @@ export function heldArrivalLock(
  * locked by it: its flag edit is after the hold.
  *
  * @param rows every row of the show (`readBasicRows`)
- * @param holds every Held hold of the show (`readHeldMarks`)
+ * @param holds every Held hold of the show (`readHeldMarks`); a page the marcher walks out of
+ *   isn't locked by its hold (`basicEditMovesHold`)
  */
 export function lockedMarchersByPage(
     rows: readonly BasicRow[],
@@ -215,6 +234,7 @@ export function lockedMarchersByPage(
                 // the hold ends partway through is edited at a flag after it
                 const flag = boxes[b]!.end;
                 if (!(hold.start < flag && flag <= hold.end)) continue;
+                if (!basicEditMovesHold(hold, boxes[b]!.start)) continue;
                 const locked = out.get(b)!;
                 if (!locked.has(marcherId)) locked.set(marcherId, reason);
             }

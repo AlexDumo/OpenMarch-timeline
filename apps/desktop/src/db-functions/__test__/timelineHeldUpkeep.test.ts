@@ -11,13 +11,14 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
-import { performRedo, performUndo } from "../history";
+import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { createLastPage, deletePages } from "../page";
 import {
     moveMarchersInTarget,
     type TimelineEditTarget,
 } from "../timelineMoves";
 import { readHeldMarks } from "../timelineHeldMarks";
+import { readArrival, readHeldMarkArrivals } from "../timelineHeldArrival";
 import {
     arrivalHoldsLostInTransaction,
     keepHeldMarksTrueInTransaction,
@@ -27,7 +28,7 @@ import {
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { unsetMarchersAt } from "../timelineUnset";
 import { resizeTimeline } from "../timelineResize";
-import { shiftTimeline } from "../timelineCommands";
+import { shiftTimeline, shiftTimelineInTransaction } from "../timelineCommands";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { mergeMoves, splitMarchersIntoNewMove } from "../timelineSplitMoves";
 
@@ -578,5 +579,115 @@ describeDbTests("A row written by the edit is a new row", (it) => {
             return await arrivalHoldsLostInTransaction(tx, before);
         });
         expect(lost).toEqual([{ marcherId: a, beat: PAGE3.start }]);
+    });
+});
+
+/**
+ * #1572: a row is the arrival only where it plays. A row ending at a count that a row of the same
+ * marcher on a higher layer runs across is buried there (a page's own move under a move drawn by
+ * hand that now ends later; ADR 0012 §8.2), so it is no hold's arrival, as it holds no shape there
+ * (`shapeRecipeUpkeep`).
+ */
+describeDbTests("A buried row is no hold's arrival", (it) => {
+    /** `heldShow`'s page move, with a's own move drawn over its last 4 counts, then a Held on page 3 */
+    const drawnShow = async (db: DbConnection) => {
+        const ids = await show(db);
+        await move(db, { start: 13, end: 17 }, [{ marcherId: ids.a, xy: FAR }]);
+        await holdFromPreviousPage({ db, pageBox: PAGE3, marcherIds: [ids.a] });
+        const rows = await rowsOf(db, ids.a);
+        const page = rows.find((r) => r.start_beat === 9)!;
+        const drawn = rows.find((r) => r.start_beat === 13)!;
+        expect([page.end_beat, page.layer]).toEqual([17, 0]);
+        expect([drawn.end_beat, drawn.layer]).toEqual([17, 1]);
+        expect(await marksOf(db, ids.a)).toEqual([PAGE3]);
+        const drawnMove = (await db
+            .select()
+            .from(schema.timeline_transitions)
+            .where(eq(schema.timeline_transitions.id, drawn.transition_id))
+            .get())!.timeline_id;
+        return { ...ids, page, drawn, drawnMove };
+    };
+
+    it("a drawn move dragged 2 counts later buries the page's move at the hold's start: the hold follows the drawn move, 17 → 19", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, page, drawn, drawnMove } = await drawnShow(db);
+        const arrivalAt = async (beat: number) =>
+            (await readHeldMarkArrivals(db)).find(
+                (m) => m.marcherId === a && m.start === beat,
+            )?.arrivalId;
+        // Before: the drawn move is the arrival at 17, over the page's move ending there too
+        expect(await arrivalAt(17)).toBe(drawn.id);
+        expect(await readArrival(db, a, 17)).toMatchObject({
+            timelineId: drawnMove,
+        });
+        const before = await snapshot(db);
+
+        // Mid-edit, before the upkeep: the page's move still ends at 17, but the drawn move runs
+        // across it (15–19), so nothing arrives at the hold's start
+        const midEdit = await transactionWithHistory(db, "drag", async (tx) => {
+            await shiftTimelineInTransaction({
+                tx,
+                timelineId: drawnMove,
+                delta: 2,
+            });
+            return (await readHeldMarkArrivals(tx)).find(
+                (m) => m.marcherId === a,
+            );
+        });
+        await timelineResolverSettled();
+        expect(midEdit).toMatchObject({ start: 17, arrivalId: null });
+
+        // After: the hold grows out of the drawn move at 19; the page's move arrives nowhere
+        expect(await spansOf(db, a)).toEqual([
+            [9, 17],
+            [15, 19],
+        ]);
+        expect(await marksOf(db, a)).toEqual([{ start: 19, end: 25 }]);
+        expect(await arrivalAt(19)).toBe(drawn.id);
+        expect(await readArrival(db, a, 19)).toMatchObject({
+            timelineId: drawnMove,
+        });
+        expect(await readArrival(db, a, 17)).toBeNull();
+        expect(page.id).not.toBe(drawn.id);
+        await roundTrip(db, before, await snapshot(db));
+    });
+
+    it("a drawn move made to end earlier leaves the page's move playing to the hold's start: the hold stays at 17, growing out of it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, page, drawnMove } = await drawnShow(db);
+        const before = await snapshot(db);
+        await resizeTimeline({ db, timelineId: drawnMove, start: 13, end: 15 });
+        expect(await marksOf(db, a)).toEqual([PAGE3]);
+        expect(
+            (await readHeldMarkArrivals(db)).find((m) => m.marcherId === a)
+                ?.arrivalId,
+        ).toBe(page.id);
+        await roundTrip(db, before, await snapshot(db));
+    });
+
+    it("a drawn move dragged across the hold's start from before it trims the hold, as any re-timed row over its start does", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a } = await heldShow(db);
+        // a's own move drawn over counts 10–14, on top of the page's move it arrives from
+        await move(db, { start: 10, end: 14 }, [{ marcherId: a, xy: FAR }]);
+        expect(await marksOf(db, a)).toEqual([PAGE3]);
+        const drawnMove = await moveEndingAt(db, a, 14);
+        const before = await snapshot(db);
+        await shiftTimeline({ db, timelineId: drawnMove, delta: 5 });
+        expect(await spansOf(db, a)).toEqual([
+            [9, 17],
+            [15, 19],
+        ]);
+        expect(await marksOf(db, a)).toEqual([{ start: 19, end: 25 }]);
+        expect(await readArrival(db, a, 19)).toMatchObject({
+            timelineId: drawnMove,
+        });
+        await roundTrip(db, before, await snapshot(db));
     });
 });

@@ -113,19 +113,12 @@ const marksOf = async (db: DbConnection, marcherId: number) =>
         end,
     }));
 
-/** Every placed shape: the count it is placed at (its move's end) and who is in it. */
-const shapes = async (db: DbConnection) => {
-    const ends = new Map(
-        (await db.select().from(schema.timelines).all()).map((t) => [
-            t.id,
-            t.end_beat,
-        ]),
-    );
-    return (await readAllShapeRecipes(db)).map((r) => ({
-        at: r.timelineId === null ? 0 : ends.get(r.timelineId),
+/** Every placed shape: the count it is placed at and who is in it. */
+const shapes = async (db: DbConnection) =>
+    (await readAllShapeRecipes(db)).map((r) => ({
+        at: r.beat,
         members: r.members.map((m) => m.marcherId).sort((x, y) => x - y),
     }));
-};
 
 /** The page boxes after home, in show order. */
 const boxesOf = async (db: DbConnection) =>
@@ -183,10 +176,10 @@ const placeLine = async (
         target,
         keepUnchanged: true,
         moves: members.map(({ marcherId, x, y }) => ({ marcherId, x, y })),
-        afterWrite: async (tx, timelineId) => {
+        afterWrite: async (tx, beat) => {
             await saveShapeRecipeInTransaction({
                 tx,
-                timelineId,
+                beat,
                 recipe,
                 members,
             });
@@ -221,9 +214,9 @@ describeDbTests("Basic and placed shapes (shape recipes, #363)", (it) => {
     };
 
     // BUG 1: Basic's + and Split page re-cut every marcher's move out of the page's move
-    // (`splitMovesAtBeatInTransaction`), the emptied page move is deleted, and its shape recipe
-    // goes with it (`timeline_shape_recipes.timeline_id` cascades). Expert's Split at playhead
-    // keeps the recipe with the half that still arrives (`timelineSplitAtBeat.ts`).
+    // (`splitMovesAtBeatInTransaction`) and the emptied page move is deleted. Its shape recipe
+    // used to go with it; a recipe stands at a count now (ADR 0006 revision of 2026-11-22), and
+    // the new rows still arrive there, so it stays.
     it("+ inside a page keeps the shape placed at the page's flag", async ({
         db,
         marchersAndPages: _,
@@ -263,45 +256,30 @@ describeDbTests("Basic and placed shapes (shape recipes, #363)", (it) => {
         ]);
     });
 
-    // Members given mid-page positions one by one at the same count end up in one move, which the
-    // shape follows with all of them
+    // Members given mid-page positions one by one at the same count keep the whole shape
     it("mid-page positions given one member at a time at one count keep the whole shape", async ({
         db,
         marchersAndPages: _,
     }) => {
         const ids = await lineOnPage2(db);
         const all = [ids.a, ids.b, ids.c];
-        for (const id of all) {
-            const result = await point(db, 13, PAGE2, id, FAR);
-            expect(result.droppedFromShapes).toBeUndefined();
-        }
+        for (const id of all) await point(db, 13, PAGE2, id, FAR);
         expect(await shapes(db)).toEqual([{ at: 17, members: all }]);
     });
 
     // Review finding (2026-11-19): at different counts each member's flag position is in a move of
-    // its own, so the shape can follow only one of them (ADR 0006, rule 1). The others were
-    // dropped silently; the edit now names them (`droppedFromShapes`, a toast)
-    it("mid-page positions at different counts name the members the shape can't keep", async ({
+    // its own. A shape followed only one of them (ADR 0006, rule 1); it stands at the flag's count
+    // now and keeps them all (revision of 2026-11-22)
+    it("mid-page positions at different counts keep every member of the shape", async ({
         db,
         marchersAndPages: _,
     }) => {
         const ids = await lineOnPage2(db);
         const all = [ids.a, ids.b, ids.c];
-        expect(
-            (await point(db, 13, PAGE2, ids.a, FAR)).droppedFromShapes,
-        ).toBeUndefined();
-        expect(
-            (await point(db, 11, PAGE2, ids.b, FAR)).droppedFromShapes,
-        ).toBeUndefined();
-        const last = await point(db, 15, PAGE2, ids.c, FAR);
-        const placed = await shapes(db);
-        expect(placed).toHaveLength(1);
-        expect(placed[0]!.at).toBe(17);
-        const kept = placed[0]!.members;
-        expect(kept).toHaveLength(1);
-        expect(last.droppedFromShapes).toEqual(
-            all.filter((id) => !kept.includes(id)),
-        );
+        await point(db, 13, PAGE2, ids.a, FAR);
+        await point(db, 11, PAGE2, ids.b, FAR);
+        await point(db, 15, PAGE2, ids.c, FAR);
+        expect(await shapes(db)).toEqual([{ at: 17, members: all }]);
         // Everyone still stands on their spot
         expect(all.map((id) => resolver().positionAt(id, 17))).toEqual([
             [100, 50],
@@ -312,7 +290,7 @@ describeDbTests("Basic and placed shapes (shape recipes, #363)", (it) => {
 
     // Review finding (2026-11-19), a regression of the bug 1 fix: an Ungroup mark followed its
     // members too and lost one, so that marcher fell back into the earlier shape. Marks keep their
-    // re-cut members where they are (`dropRecipeLeavers`)
+    // re-cut members where they are (`dropUngroupedLeavers`)
     it("mid-page positions leave an Ungroup mark with its members", async ({
         db,
         marchersAndPages: _,
@@ -329,7 +307,7 @@ describeDbTests("Basic and placed shapes (shape recipes, #363)", (it) => {
             (await readAllShapeRecipes(db))
                 .filter((r) => r.kind === UNGROUPED_RECIPE_KIND)
                 .map((r) => ({
-                    timelineId: r.timelineId,
+                    beat: r.beat,
                     members: r.members.map((m) => m.marcherId).sort(),
                 }));
         const before = await markOf();
@@ -444,46 +422,41 @@ describeDbTests("Basic and placed shapes (shape recipes, #363)", (it) => {
         ]);
     });
 
-    // BUG 2 (still open, owner decision): a recipe lists only marchers whose rows are in its move
-    // (`saveShapeRecipeInTransaction`; ADR 0006, revision of 2026-10-29, rule 1). Basic's mid-page
-    // positions put each marcher's rows in moves of their own ([13, 17) for a, [9, 17) for the
-    // others), so a shape placed at the flag keeps only the members of one of them. Listing a
-    // here needs that ADR rule changed for the parts of a page. Until then the placement is no
-    // longer silent: everyone is set on their spot and the Shape tool's write names who was left
-    // out (`placeWithMidPagePositionBasic.test.ts`).
-    it.fails(
-        "BUG 2: a shape placed at a page's flag keeps a member that has a mid-page position",
-        async ({ db, marchersAndPages: _ }) => {
-            const ids = await arranged(async () => {
-                const made = await show(db);
-                await point(db, 13, PAGE2, made.a, FAR);
-                expect(await spansOf(db, made.a)).toEqual([
-                    [9, 13],
-                    [13, 17],
-                ]);
-                return made;
-            });
-            if (!ids) return;
-            await placeLine(db, [ids.a, ids.b, ids.c], {
-                kind: "point",
-                beat: PAGE2.end,
-                box: PAGE2,
-            });
-            // All three stand on their spots at the flag
-            expect(
-                [ids.a, ids.b, ids.c].map((id) =>
-                    resolver().positionAt(id, 17),
-                ),
-            ).toEqual([
-                [100, 50],
-                [120, 50],
-                [140, 50],
+    // BUG 2 (fixed by the ADR 0006 revision of 2026-11-22): a recipe listed only marchers whose
+    // rows were in its move (rule 1 of 2026-10-29). Basic's mid-page positions put each marcher's
+    // rows in moves of their own ([13, 17) for a, [9, 17) for the others), so a shape placed at the
+    // flag kept only the members of one of them. A recipe stands at a count now and lists everyone.
+    it("BUG 2: a shape placed at a page's flag keeps a member that has a mid-page position", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const ids = await arranged(async () => {
+            const made = await show(db);
+            await point(db, 13, PAGE2, made.a, FAR);
+            expect(await spansOf(db, made.a)).toEqual([
+                [9, 13],
+                [13, 17],
             ]);
-            expect(await shapes(db)).toEqual([
-                { at: 17, members: [ids.a, ids.b, ids.c] },
-            ]);
-        },
-    );
+            return made;
+        });
+        if (!ids) return;
+        await placeLine(db, [ids.a, ids.b, ids.c], {
+            kind: "point",
+            beat: PAGE2.end,
+            box: PAGE2,
+        });
+        // All three stand on their spots at the flag
+        expect(
+            [ids.a, ids.b, ids.c].map((id) => resolver().positionAt(id, 17)),
+        ).toEqual([
+            [100, 50],
+            [120, 50],
+            [140, 50],
+        ]);
+        expect(await shapes(db)).toEqual([
+            { at: 17, members: [ids.a, ids.b, ids.c] },
+        ]);
+    });
 });
 
 describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
@@ -505,18 +478,24 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
         return ids;
     };
 
-    it("the writer refuses a Basic edit inside a hold that grows out of an Expert move", async ({
+    it("the writer refuses a Basic edit inside a hold that grows out of an Expert move, on the page the hold starts in", async ({
         db,
         marchersAndPages: _,
     }) => {
         const { a } = await heldFromExpertMove(db);
-        const refused = point(db, 29, PAGE4, a, UP2);
+        // Page 3 starts before the hold, so its edit moves the hold's arrival (#1460)
+        const refused = point(db, 25, PAGE3, a, UP2);
         await expect(refused).rejects.toThrow(/Held from an Expert move/);
         // Worded by count, as the lock toast is (`basicLockedRefusal`)
         await expect(refused).rejects.toMatchObject({
             key: "timeline.basic.locked",
             params: { count: 1 },
         });
+        // A later page walks out of the hold instead: nothing refuses (#1460)
+        await point(db, 29, PAGE4, a, UP2);
+        await timelineResolverSettled();
+        expect(resolver().positionAt(a, 29)).toEqual(UP2);
+        expect(resolver().positionAt(a, 25)).toEqual(UP);
     });
 
     // BUG 3 (fixed): the locks read only rows over the page (`lockedMarchersByPage`), and a Held
@@ -539,10 +518,11 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
                 );
             return made;
         })();
+        // On page 3, which the hold starts in: its edit would move the hold's arrival (#1460)
         const target: TimelineEditTarget = {
             kind: "point",
-            beat: 29,
-            box: PAGE4,
+            beat: 25,
+            box: PAGE3,
         };
         const { moves, locked } = withoutLockedMarchers(target, [
             { marcherId: ids.a, x: UP2[0], y: UP2[1] },
@@ -551,12 +531,13 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
         expect(locked).toEqual([ids.a]);
         await moveMarchersInTarget({ db, target, moves });
         await timelineResolverSettled();
-        expect(resolver().positionAt(ids.b, 29)).toEqual(UP2);
+        expect(resolver().positionAt(ids.b, 25)).toEqual(UP2);
     });
 
     // Review finding (2026-11-19): a Held hold that ends partway through a page locked the whole
     // page, though the page is edited at its flag, after the hold. Only counts inside the hold
-    // are locked there now, as the writer refuses (`isInsideHeldMark`)
+    // are locked there now, as the writer refuses (`isInsideHeldMark`). A page starting at or
+    // after the hold's start walks out of it, so only the page the hold starts in locks (#1460)
     it("a hold ending partway through a page locks only the counts inside it there", () => {
         const row = (start: number, end: number, assignmentId: number) => ({
             assignmentId,
@@ -571,9 +552,10 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
             shapeId: null,
             pathStyle: "direct",
         });
-        // An Expert move across page 2's flag [13, 21), Held to 29, then a simple move [29, 33)
-        const rows = [row(13, 21, 1), row(29, 33, 2)];
-        const holds = [{ marcherId: 1, start: 21, end: 29 }];
+        // An Expert move across page 2's flag [13, 21), Held to 27 (page 3's flag inside it),
+        // then a simple move [27, 33)
+        const rows = [row(13, 21, 1), row(27, 33, 2)];
+        const holds = [{ marcherId: 1, start: 21, end: 27 }];
         const boxes = [
             { id: 2, ...PAGE2 },
             { id: 3, ...PAGE3 },
@@ -584,15 +566,16 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
         expect(locked.get(1)!.has(1)).toBe(true);
         expect(locked.get(2)!.has(1)).toBe(false);
         useBasicLocksStore.getState().set(rows, boxes, holds);
-        const drop = (beat: number) =>
-            withoutLockedMarchers({ kind: "point", beat, box: PAGE4 }, [
+        const drop = (beat: number, box = PAGE3) =>
+            withoutLockedMarchers({ kind: "point", beat, box }, [
                 { marcherId: 1 },
                 { marcherId: 2 },
             ]).locked;
-        expect(drop(27)).toEqual([1]);
-        expect(drop(29)).toEqual([1]);
-        expect(drop(31)).toEqual([]);
-        expect(drop(33)).toEqual([]);
+        expect(drop(23)).toEqual([1]);
+        expect(drop(25)).toEqual([1]);
+        // Page 4 walks out of the hold, and its end is after it
+        expect(drop(26, PAGE4)).toEqual([]);
+        expect(drop(33, PAGE4)).toEqual([]);
     });
 
     it("a marcher Held from a simple move isn't locked on the held page, and moves with the others", async ({

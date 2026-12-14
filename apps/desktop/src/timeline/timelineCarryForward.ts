@@ -1,7 +1,8 @@
 import type { Resolver, SpanInfo } from "@openmarch/core";
-import type {
-    TimelineEditTarget,
-    TimelineMoveResult,
+import {
+    targetBeat,
+    type TimelineEditTarget,
+    type TimelineMoveResult,
 } from "@/db-functions/timelineMoves";
 import type { PageBox } from "@/stores/TimelineSelectionStore";
 import { resolverSpans } from "./timelineStore";
@@ -104,16 +105,15 @@ export function editedMarcherEnds(
     spansOf: (marcherId: number) => readonly SpanInfo[],
 ): Map<number, number> {
     const ends = new Map<number, number>();
+    // A window, a point or a shape's count: every edit there ends at its beat
+    const windowEnd = target.kind === "home" ? undefined : targetBeat(target);
     if (target.kind === "home") {
         for (const id of result.homes) ends.set(id, 0);
         return ends;
     }
     for (const { marcherId, transitionId } of result.slots) {
-        if (target.kind === "range" || target.kind === "point") {
-            ends.set(
-                marcherId,
-                target.kind === "range" ? target.end : target.beat,
-            );
+        if (windowEnd !== undefined) {
+            ends.set(marcherId, windowEnd);
             continue;
         }
         const span = spansOf(marcherId).find(
@@ -121,10 +121,8 @@ export function editedMarcherEnds(
         );
         if (span) ends.set(marcherId, span.end);
     }
-    if (target.kind === "range" || target.kind === "point") {
-        const end = target.kind === "range" ? target.end : target.beat;
-        for (const id of result.cleared ?? []) ends.set(id, end);
-    }
+    if (windowEnd !== undefined)
+        for (const id of result.cleared ?? []) ends.set(id, windowEnd);
     return ends;
 }
 

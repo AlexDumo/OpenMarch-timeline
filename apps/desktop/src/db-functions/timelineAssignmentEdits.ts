@@ -23,10 +23,11 @@ import {
     createTimelineAssignmentsInTransaction,
     type DatabaseTimelineAssignment,
 } from "./timelineAssignments";
-import { stealLayer } from "./timelineCommands";
+import { placeholderLayer } from "./timelineLayers";
 import { text } from "@/timeline/timelineText";
 import {
-    lanesOfTransitions,
+    dropRiderLanesInTransaction,
+    drawnLanesOfTransitions,
     sweepOrphanRoutesInTransaction,
 } from "./timelineLanes";
 
@@ -39,8 +40,10 @@ const refuseLanedTransition = async (
     tx: DbTransaction,
     transitionId: number,
 ) => {
-    if ((await lanesOfTransitions(tx, [transitionId])).length > 0)
+    if ((await drawnLanesOfTransitions(tx, [transitionId])).length > 0)
         refuse(text.t("timeline.refusals.route.cantKeep"));
+    // A turning shape's riders go first; the upkeep lays them again (#355)
+    await dropRiderLanesInTransaction(tx, { transitionIds: [transitionId] });
 };
 
 /**
@@ -120,10 +123,10 @@ const reinsertWithSlots = async (
 // Casting
 // ---------------------------------------------------------------------------
 
-/** A cast marcher whose new assignment steals beats from its moves in other transitions (R-2). */
+/** A cast marcher whose new assignment overlaps its moves in other transitions. */
 export interface CastSteal {
     marcherId: number;
-    /** The transitions it now overrides over some of the beats, in id order */
+    /** The transitions it overlaps over some of the beats, in id order */
     transitionIds: number[];
 }
 
@@ -140,9 +143,9 @@ export interface CastResult {
  * - **Slots:** for direct and arc, each takes a vacant slot by nearest-slot casting from where it
  *   stands at the transition's start beat. For follow the leader, slots don't decide where
  *   founders go (R-9, R-12), so they take the lowest vacant slots, in id order.
- * - **Layer:** one above the highest layer the marcher already has over those beats, or 0 where it
- *   has none, so it steals them (R-2, decision UI-7 in ui.md) instead of colliding (E-A3). The
- *   result names the transitions each marcher steals from.
+ * - **Layer:** a free placeholder, then worked out by the stacking rule with every other row
+ *   (ADR 0012 §8.2, `keepLayersTrueInTransaction`). The result names the transitions each marcher
+ *   overlaps. A marcher with another row over exactly the same counts is refused (spec I-L2).
  *
  * Refused before anything is written (`E-ARGS`): no marchers, a marcher named twice, a missing
  * marcher or transition, a marcher already in the transition, too few vacant slots, or more than
@@ -199,7 +202,7 @@ export const castMarchersIntoTransitionInTransaction = async ({
     let cast: Map<number, number>;
     if (nearest) {
         const resolver = createResolver(snapshot);
-        const points = transitionSlotPoints(transition, snapshot.shapes);
+        const points = transitionSlotPoints(transition);
         cast = castSlots(
             transition.style,
             ids.map((id) => ({
@@ -237,7 +240,7 @@ export const castMarchersIntoTransitionInTransaction = async ({
             slotIndex: cast.get(marcherId)!,
             startBeat: transition.start,
             endBeat: transition.end,
-            layer: await stealLayer(
+            layer: await placeholderLayer(
                 tx,
                 [marcherId],
                 transition.start,
@@ -321,7 +324,7 @@ export const recastTransitionInTransaction = async ({
     refuseTooManySlots(transition.slots);
 
     const resolver = createResolver(snapshot);
-    const points = transitionSlotPoints(transition, snapshot.shapes);
+    const points = transitionSlotPoints(transition);
     const marchers: CastMarcher[] = members.map((a) => ({
         id: a.marcher,
         xy: firstWinningPosition(resolver, a.marcher, a.id),

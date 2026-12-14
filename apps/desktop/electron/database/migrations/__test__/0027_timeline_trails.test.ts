@@ -21,13 +21,18 @@ import {
     decideFileVersion,
     readUserVersion,
     TRAIL_MODEL_USER_VERSION,
+    SHAPE_AT_COUNT_USER_VERSION,
 } from "../../fileVersion";
 import {
     createNewTimelineShow,
     migrationsFolder,
     withDb,
 } from "../../__test__/convertOnOpenFixtures";
-import { migrationAt } from "../../__test__/migrationRollback";
+import {
+    migrationAt,
+    rollBackMigrationsFrom,
+    SHAPE_AT_COUNT_MIGRATION,
+} from "../../__test__/migrationRollback";
 
 const TRAIL_MIGRATION = migrationAt(27);
 
@@ -63,9 +68,27 @@ const tableSql = (db: DatabaseSync) =>
             .get() as { sql: string }
     ).sql;
 
-const rowsOf = (db: DatabaseSync, table: string) =>
+/**
+ * The columns of `table` that 0027 keeps: those the file has before it, less `dest_shape_id`, which
+ * 0033 drops after it (#505). Columns a later migration adds, such as 0033's rank counts on
+ * `timeline_assignments` (ADR 0012 §8.2, #1458), aren't this migration's result, so the test
+ * doesn't compare them.
+ */
+const keptColumns = (db: DatabaseSync, table: string) =>
+    (
+        db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as {
+            name: string;
+        }[]
+    )
+        .map((c) => c.name)
+        .filter((c) => c !== "dest_shape_id");
+
+/** A table's rows, in `columns` */
+const rowsOf = (db: DatabaseSync, table: string, columns: readonly string[]) =>
     db
-        .prepare(`SELECT * FROM ${table} ORDER BY 1, 2`)
+        .prepare(
+            `SELECT ${columns.map((c) => `\`${c}\``).join(", ")} FROM ${table} ORDER BY 1, 2`,
+        )
         .all()
         .map((r) => ({ ...r }));
 
@@ -83,6 +106,8 @@ const TABLES = [
  */
 async function fileBefore0027(file: string) {
     await createNewTimelineShow(file);
+    // 0032 too, so opening runs every later migration again, as for a real older file
+    rollBackMigrationsFrom(file, SHAPE_AT_COUNT_MIGRATION.idx);
     withDb(file, (db) => {
         const triggers = db
             .prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'")
@@ -168,17 +193,27 @@ describe(`Migration ${TRAIL_MIGRATION.tag}`, () => {
 
     it("QA-MIG-T1: a file with moves, lanes and an Adjust keeps every row and id, and its version", async () => {
         await fileBefore0027(file);
-        const before = withDb(file, (db) => {
+        const { columns, before } = withDb(file, (db) => {
             expect(tableSql(db)).toContain(OLD_CHECK);
-            return TABLES.map((t) => rowsOf(db, t));
+            const columns = TABLES.map((t) => keptColumns(db, t));
+            return {
+                columns,
+                before: TABLES.map((t, i) => rowsOf(db, t, columns[i]!)),
+            };
         });
+        const rowsNow = (db: DatabaseSync) =>
+            TABLES.map((t, i) => rowsOf(db, t, columns[i]!));
         await open(file);
         withDb(file, (db) => {
-            expect(tableSql(db)).toContain(NEW_CHECK);
-            expect(TABLES.map((t) => rowsOf(db, t))).toEqual(before);
+            // 0033, which runs after it, keeps only the trail half of the CHECK (#505)
+            expect(tableSql(db)).toContain(
+                "CHECK(route_id IS NOT NULL OR path_style <> 'follow_the_leader')",
+            );
+            expect(rowsNow(db)).toEqual(before);
             expect(before[0]).toHaveLength(2);
             expect(before[1]).toHaveLength(2);
-            expect(readUserVersion(db)).toBe(ADJUST_MODEL_USER_VERSION);
+            // 0027 leaves it at 12; 0032 writes every file as 26
+            expect(readUserVersion(db)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
             expect(
                 db.prepare("SELECT * FROM timeline_route_violations").all(),
@@ -196,12 +231,10 @@ describe(`Migration ${TRAIL_MIGRATION.tag}`, () => {
         });
         // Opening again is a no-op
         await open(file);
-        withDb(file, (db) =>
-            expect(TABLES.map((t) => rowsOf(db, t))[1]).toEqual(before[1]),
-        );
+        withDb(file, (db) => expect(rowsNow(db)[1]).toEqual(before[1]));
     });
 
-    it("I-T5′: follow the leader needs a shape or a trail route", async () => {
+    it("I-T5′: follow the leader needs a trail route", async () => {
         await createNewTimelineShow(file);
         withDb(file, (db) => {
             db.exec(`

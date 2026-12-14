@@ -327,11 +327,15 @@ describeDbTests("session and visibility agent tools", (it) => {
 
         // Isolated move: turning loop off is refused
         useEditorModeStore.setState({ mode: "expert" });
-        useTimelineSelectionStore
-            .getState()
-            .setStoredTimelines([
-                { id: 1, start: 1, end: 9, marcherIds: new Set([1]) },
-            ]);
+        useTimelineSelectionStore.getState().setStoredTimelines([
+            {
+                id: 1,
+                start: 1,
+                end: 9,
+                marcherIds: new Set([1]),
+                page: false,
+            },
+        ]);
         useTimelineSelectionStore.getState().isolate(1);
         const isoOff = await runAgentCall(
             call("control_playback", { show: show.id, loop: false }),

@@ -112,7 +112,6 @@ describe("keyframes from the resolver's spans", () => {
     ) =>
         createResolver({
             marchers: [{ id: 1, home: [0, 0] }],
-            shapes: {},
             transitions: Object.fromEntries(
                 moves.map(([start, end, , to], i) => [
                     i + 1,
@@ -120,7 +119,6 @@ describe("keyframes from the resolver's spans", () => {
                         id: i + 1,
                         start,
                         end,
-                        dest: null,
                         points: [to],
                         slots: 1,
                         style: "direct",

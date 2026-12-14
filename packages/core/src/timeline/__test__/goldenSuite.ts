@@ -1,6 +1,7 @@
 // cspell:ignore NONFOUNDING
 /**
- * The golden vectors G1-G13 and G8b (spec 12.4), QA-FL-01..06 (spec 12.3) and
+ * The golden vectors G1-G13 and G8b (spec 12.4; G6 retired with stored shapes, see
+ * `fixtures.ts`), QA-FL-01..06 (spec 12.3) and
  * the section 8.9 diagnostics, written once and run against any
  * implementation of spec section 8: the oracle and the cached resolver both
  * call {@link runGoldenSuite}.
@@ -25,6 +26,7 @@ import {
     type Expected,
     type ExpectedEntry,
 } from "./fixtures";
+import { lineSpots } from "./shapeSpots";
 
 /** What the suite needs from an implementation. */
 export interface Subject {
@@ -119,8 +121,8 @@ export function runGoldenSuite(
             const A = row(1, 1, 0, 0, 16, 0);
             const B = row(1, 2, 0, 0, 4, 1);
             const s = mk([A, B], {
-                1: tr(1, 0, 16, 1),
-                2: tr(2, 0, 4, 2),
+                1: tr(1, 0, 16, P(16, 0)),
+                2: tr(2, 0, 4, P(4, 8)),
             });
             expect(summary(s)).toEqual([
                 [null, -Infinity, 0, "hold"],
@@ -181,27 +183,16 @@ export function runGoldenSuite(
 
     // eslint-disable-next-line max-lines-per-function
     describe(`diagnostics (8.9), ${label}`, () => {
-        it("raises D-VACANT, D-REBASE, D-FTL-EMPTY, D-FTL-NONFOUNDING and D-ORDER-FALLBACK", () => {
+        it("raises D-VACANT, D-REBASE, D-FTL-EMPTY and D-FTL-NONFOUNDING", () => {
             const db: TimelineSnapshot = {
                 marchers: [
                     { id: 1, home: [0, 0] },
                     { id: 2, home: [1, 0] },
                 ],
-                shapes: {
-                    1: P(4, 0),
-                    2: {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 5],
-                                [4, 5],
-                            ],
-                        },
-                    },
-                },
                 transitions: {
-                    1: tr(1, 0, 8, 1, { slots: 2 }), // slot 1 vacant
-                    2: tr(2, 0, 8, 2, {
+                    // slot 1 vacant
+                    1: tr(1, 0, 8, lineSpots([4, 0], [5, 0], 2), { slots: 2 }),
+                    2: tr(2, 0, 8, lineSpots([0, 5], [4, 5], 2), {
                         slots: 2,
                         style: "follow_the_leader",
                         params: { waypoints: [] },
@@ -227,24 +218,12 @@ export function runGoldenSuite(
             );
         });
 
-        it("raises D-ORDER-FALLBACK when inherit finds no single upstream source (G10)", () => {
+        it("no longer raises D-ORDER-FALLBACK: with no single upstream source, the order is the slots' (R-13′, G10)", () => {
             const db: TimelineSnapshot = {
                 marchers: [1, 2].map((id) => ({ id, home: [id, 0] as XY })),
-                shapes: {
-                    1: P(0, 0),
-                    2: {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 2],
-                                [0, 8],
-                            ],
-                        },
-                    },
-                },
                 transitions: {
-                    1: tr(1, 0, 4, 1),
-                    2: tr(2, 4, 12, 2, {
+                    1: tr(1, 0, 4, P(0, 0)),
+                    2: tr(2, 4, 12, lineSpots([0, 2], [0, 8], 2), {
                         slots: 2,
                         style: "follow_the_leader",
                         params: { waypoints: [] },
@@ -256,12 +235,16 @@ export function runGoldenSuite(
                     row(2, 2, 1, 4, 12), // M2 has no upstream row
                 ],
             };
-            const d = make(db).diagnostics();
-            expect(d.map((x) => x.code)).toContain("D-ORDER-FALLBACK");
+            const s = make(db);
+            expect(s.diagnostics()).toEqual([]);
+            expect(s.ftlEntry(2).orderSource).toEqual({
+                kind: "slot",
+                fallback: false,
+            });
         });
 
         it("a clean show raises nothing", () => {
-            const db = oneMarcher({ 1: P(4, 0) }, { 1: tr(1, 0, 4, 1) }, [
+            const db = oneMarcher({ 1: tr(1, 0, 4, P(4, 0)) }, [
                 row(1, 1, 0, 0, 4),
             ]);
             expect(make(db).diagnostics()).toEqual([]);

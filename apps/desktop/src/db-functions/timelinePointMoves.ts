@@ -12,15 +12,17 @@ import {
     createOwnTransitionsInTransaction,
     type BeatRange,
 } from "./timelineMembership";
-import { createRangeTimelineInTransaction } from "./timelineMoveNames";
-import { createTimelinesInTransaction, findTimelineByRange } from "./timelines";
+import {
+    createRangeTimelineInTransaction,
+    pageMoveTimelineInTransaction,
+} from "./timelineMoveNames";
+import { pageHolding, readPageMoveIds } from "./timelinePageMoves";
+import { placeholderLayer } from "./timelineLayers";
 import { readPageGrid } from "./timelineRipple";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitions";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
-import {
-    recipesFollowMembersInTransaction,
-    snapshotRecipesInTransaction,
-} from "./shapeRecipes";
+import { leaveShapesAtCountInTransaction } from "./shapeRecipes";
+import { dropWalkLanesInTransaction } from "./shapeWalkUpkeep";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import {
     isPageBox,
@@ -74,10 +76,10 @@ import { text } from "@/timeline/timelineText";
  *
  * Positions ("r's end", "the held position", "where r starts") are the resolver's, read once
  * from the rows the edit sees before anything is written, and only when an edit reads one. New
- * moves go on the layer of the move they replace or follow (0 when the marcher has none in the
- * box), never `stealLayer`: nothing in a simple box overlaps them. They get their own one-slot
- * `direct` transition (C-11) in the timeline over their range, reused when one is stored (C-12)
- * and created otherwise. A converted page's shared transition the edit leaves is compacted, one it
+ * moves get their own one-slot `direct` transition (C-11) in the page's own move over their range
+ * (`pageMoveTimelineInTransaction`): both halves of a point are moves the page made, labelled as
+ * such (ADR 0012 §8.2). Their layers are worked out from the rule at the end of the edit
+ * (`keepLayersTrueInTransaction`), never chosen here. A converted page's shared transition the edit leaves is compacted, one it
  * empties is deleted, and a timeline left with no transition is deleted (`clearOwnPageMoves` with
  * `tidyShared`), so Basic makes no vacant slot. (Compaction stops at a last slot that was already
  * vacant, and skips a transition sharing a marcher with an inheriting follow-the-leader one; their
@@ -97,7 +99,6 @@ interface NewMove {
     start: number;
     end: number;
     point: XY;
-    layer: number;
     /**
      * The move (not a page's, UI-25) this is a part of: it goes into a move of its own over its
      * range, never into the timeline a page box there stands for (`splitMovesAtBeatInTransaction`)
@@ -153,6 +154,46 @@ const refuseBeat = (beat: number, box: Box, strict: boolean) => {
         );
 };
 
+/** Basic's refusal for `locked`, marchers that aren't simple on the page (`notSimple`) */
+async function lockedOnPageRefusal(
+    tx: DbTransaction,
+    locked: readonly number[],
+): Promise<Error> {
+    const labels: string[] = [];
+    for (const id of locked) labels.push(await marcherLabel(tx, id));
+    const message =
+        labels.length === 1
+            ? `Marcher ${labels[0]} uses Expert moves on this page. Switch to Expert to edit it.`
+            : `Marchers ${labels.join(", ")} use Expert moves on this page. Switch to Expert to edit them.`;
+    return basicLockedRefusal(locked, message);
+}
+
+/**
+ * Basic's lock, checked ahead of an edit that clears rows before it writes (a walk round a shape,
+ * `clearWalkWindowInTransaction`): refuses (`notSimple`, naming them) any of `marcherIds` that
+ * isn't simple on page box `box`, as the canvas locks them (`lockedMarchersByPage`). An earlier
+ * walk's rows need no exception: one lying inside the page with nothing else over it is simple,
+ * and one running past the page's edges, or with a move set inside it, locks its walker as any
+ * row does.
+ */
+export async function refuseLockedOnPageInTransaction(
+    tx: DbTransaction,
+    box: Box,
+    marcherIds: readonly number[],
+): Promise<void> {
+    const rows = await readBasicRows(tx, { marcherIds });
+    const locked = [...new Set(marcherIds)]
+        .filter(
+            (id) =>
+                !marcherSimpleOnBox(
+                    rows.filter((row) => row.marcherId === id),
+                    box,
+                ).simple,
+        )
+        .sort((x, y) => x - y);
+    if (locked.length > 0) throw await lockedOnPageRefusal(tx, locked);
+}
+
 /**
  * Reads what the plans need, refusing a box that isn't a page's and marchers that aren't simple
  * on it (`notSimple`, naming them). With `refuseLocked` off, those marchers are listed in
@@ -177,15 +218,8 @@ const readBoxState = async (
     const locked = [...new Set(marcherIds)]
         .filter((id) => !marcherSimpleOnBox(inBox.get(id) ?? [], box).simple)
         .sort((x, y) => x - y);
-    if (refuseLocked && locked.length > 0) {
-        const labels: string[] = [];
-        for (const id of locked) labels.push(await marcherLabel(tx, id));
-        const message =
-            labels.length === 1
-                ? `Marcher ${labels[0]} uses Expert moves on this page. Switch to Expert to edit it.`
-                : `Marchers ${labels.join(", ")} use Expert moves on this page. Switch to Expert to edit them.`;
-        throw basicLockedRefusal(locked, message);
-    }
+    if (refuseLocked && locked.length > 0)
+        throw await lockedOnPageRefusal(tx, locked);
     const timelineIds = [
         ...new Set([...inBox.values()].flat().map((r) => r.timelineId)),
     ];
@@ -252,13 +286,11 @@ const setEnding = (
         start: row.start,
         end: row.end,
         point,
-        layer: row.layer,
     });
 };
 
 /**
- * Plans `first` and `second` (meeting at `first.end`) as one move arriving where `second` did, on
- * `first`'s layer.
+ * Plans `first` and `second` (meeting at `first.end`) as one move arriving where `second` did.
  *
  * A merge that would go nowhere (arriving where `first` starts) is deleted instead, so the marcher
  * holds there as it did before the point was set, and the hold's end isn't left as a tick. Moves
@@ -304,7 +336,6 @@ const planMerge = async (
         start: first.start,
         end: second.end,
         point,
-        layer: first.layer,
     });
 };
 
@@ -312,14 +343,14 @@ const planMerge = async (
  * The hold `[g0, g1)` a point at `beat` is in: from the last move's end (or the page's start) to
  * the next move (or flag). A Held hold ending in it ends it there instead, so the move leaves
  * where the hold ends (leaving early, holds decision 6), and one starting in it stops the stay
- * where it starts. `layer` is the layer of the move before or after it.
+ * where it starts.
  */
 const holdAround = (
     rows: readonly BasicRow[],
     marks: readonly { start: number; end: number }[],
     box: Box,
     beat: number,
-): { g0: number; g1: number; layer: number } => {
+): { g0: number; g1: number } => {
     const before = rows.filter((r) => r.end < beat);
     const previous = before[before.length - 1];
     const next = rows.find((r) => r.start >= beat);
@@ -332,7 +363,6 @@ const holdAround = (
             next?.start ?? box.end,
             ...marks.filter((m) => m.start >= beat).map((m) => m.start),
         ),
-        layer: previous?.layer ?? next?.layer ?? 0,
     };
 };
 
@@ -370,14 +400,12 @@ const planPoint = async (
                 start: inside.start,
                 end: beat,
                 point,
-                layer: inside.layer,
             },
             {
                 marcherId,
                 start: beat,
                 end: inside.end,
                 point: await at(inside.end),
-                layer: inside.layer,
             },
         );
         return;
@@ -389,8 +417,17 @@ const planPoint = async (
     if (ending && still) return;
     if (ending) {
         // Back onto where the move starts: the point goes. A shape's members are set there
-        // instead, so its recipe has a move holding them (#485)
-        if (!keepUnchanged && samePosition(point, await at(ending.start))) {
+        // instead, so its recipe has a move holding them (#485). A walk whole times round a shape
+        // ends where it starts too: its end spot is set there, as Expert's is, and the walk stays
+        // (P8: Make shape match previous page on a lap with a turn where it ends). So is a later
+        // part of a walk cut in two: it starts where the part before leaves it, and the same edit
+        // can move that (Make shape match previous page on a cut bean puts the static walk back)
+        if (
+            !keepUnchanged &&
+            !ending.laps &&
+            !ending.walkPart &&
+            samePosition(point, await at(ending.start))
+        ) {
             const next = rows.find((r) => r.start === beat);
             if (next) {
                 await planMerge(plan, state, ending, next);
@@ -404,28 +441,24 @@ const planPoint = async (
         return;
     }
 
-    const { g0, g1, layer } = holdAround(
-        rows,
-        state.marksOf(marcherId),
-        box,
-        beat,
-    );
-    plan.added.push({ marcherId, start: g0, end: beat, point, layer });
+    const { g0, g1 } = holdAround(rows, state.marksOf(marcherId), box, beat);
+    plan.added.push({ marcherId, start: g0, end: beat, point });
     if (beat < g1)
         plan.added.push({
             marcherId,
             start: beat,
             end: g1,
             point: await at(beat),
-            layer,
         });
 };
 
 /**
- * Writes `plan`: slot destinations first, then the deleted rows (with their
+ * Writes `plan`: the walks round a shape of the rows it deletes end first (they walk straight,
+ * `dropWalkLanesInTransaction`), then slot destinations, then the deleted rows (with their
  * one-slot transitions and emptied timelines, as `clearOwnPageMoves`), then the new moves, each
- * in the timeline over its range (one per range, C-12). Deleting before adding keeps every layer
- * free of overlaps at each statement (I-A3).
+ * in the page's own move over its range. Deleting before adding keeps every layer free of
+ * overlaps at each statement (I-A3); the new rows go on a free layer and the edit's end works out
+ * their real ones (spec §6.2 L-6).
  */
 const writePlan = async (
     tx: DbTransaction,
@@ -434,8 +467,17 @@ const writePlan = async (
     const result: TimelineMoveResult = {
         homes: [],
         slots: [],
-        convertedTransitionIds: [],
     };
+    // A walker whose end spot only moves keeps its walk for the walk upkeep to judge, as in
+    // Expert: off its end spot it leaves and walks straight; onto the designer's mark of its shape
+    // there it rides the frame to it (P8, the bean)
+    await dropWalkLanesInTransaction(
+        tx,
+        plan.removed.map((row) => ({
+            transitionId: row.transitionId,
+            slotIndex: row.slotIndex,
+        })),
+    );
     for (const { row, point } of plan.setDestinations) {
         await updateTimelineSlotDestinationInTransaction({
             tx,
@@ -449,11 +491,6 @@ const writePlan = async (
             slotIndex: row.slotIndex,
         });
     }
-    // Shapes placed in the moves this re-cuts, to follow their members afterwards
-    const recipes = await snapshotRecipesInTransaction(
-        tx,
-        plan.removed.map((r) => r.timelineId),
-    );
     if (plan.removed.length > 0) {
         const a = schema.timeline_assignments;
         const removed = await tx
@@ -466,12 +503,10 @@ const writePlan = async (
                 ),
             )
             .all();
-        // Only marchers cleared off the page leave its Ungroup; a mid-page point only re-cuts.
-        // Its shapes are the box membership step's, which leaves holes and offers to fill them
+        // Only marchers cleared off the page leave its Ungroup; a mid-page point only re-cuts
         await clearOwnPageMoves(tx, removed, {
             tidyShared: true,
             dropLeavers: plan.cleared,
-            shapesKeepLeavers: true,
         });
     }
 
@@ -484,20 +519,31 @@ const writePlan = async (
         const key = `${added.start}:${added.end}:${added.moveOf ?? ""}`;
         byRange.set(key, [...(byRange.get(key) ?? []), added]);
     }
+    const grid = byRange.size > 0 ? await readPageGrid(tx) : null;
     for (const members of byRange.values()) {
         const { start, end, moveOf } = members[0]!;
         const timeline =
             moveOf === undefined
-                ? ((await findTimelineByRange(tx, { start, end })) ??
-                  (await createRangeTimelineInTransaction(tx, {
+                ? await pageMoveTimelineInTransaction(
+                      tx,
+                      { start, end },
+                      pageHolding(grid!, { start, end }) ?? null,
+                  )
+                : await createRangeTimelineInTransaction(tx, {
                       startBeat: start,
                       endBeat: end,
-                  })))
-                : await movePartTimeline(tx, { start, end });
+                      allowSharedRanges: true,
+                  });
+        const layered = [];
+        for (const m of members)
+            layered.push({
+                ...m,
+                layer: await placeholderLayer(tx, [m.marcherId], start, end),
+            });
         const own = await createOwnTransitionsInTransaction(
             tx,
             timeline,
-            members,
+            layered,
         );
         for (const t of own)
             result.slots.push({
@@ -506,31 +552,9 @@ const writePlan = async (
                 slotIndex: 0,
             });
     }
-    const dropped = await recipesFollowMembersInTransaction(tx, recipes);
-    if (dropped.length > 0) result.droppedFromShapes = dropped;
     if (plan.cleared.length > 0)
         result.cleared = [...new Set(plan.cleared)].sort((x, y) => x - y);
     return result;
-};
-
-/**
- * A new move over `range` for part of a move (`NewMove.moveOf`). Its range keeps an older
- * timeline, empty if none is stored yet, so the move stays a move (a clip) and the page box there
- * stands for the older one (ADR 0012, UI-25 amendment).
- */
-const movePartTimeline = async (tx: DbTransaction, range: BeatRange) => {
-    if (!(await findTimelineByRange(tx, range)))
-        await createTimelinesInTransaction({
-            tx,
-            newTimelines: [
-                { name: null, startBeat: range.start, endBeat: range.end },
-            ],
-        });
-    return await createRangeTimelineInTransaction(tx, {
-        startBeat: range.start,
-        endBeat: range.end,
-        allowSharedRanges: true,
-    });
 };
 
 /**
@@ -561,8 +585,7 @@ export async function setPositionsAtBeatInTransaction({
      */
     keepUnchanged?: boolean;
 }): Promise<TimelineMoveResult> {
-    if (moves.length === 0)
-        return { homes: [], slots: [], convertedTransitionIds: [] };
+    if (moves.length === 0) return { homes: [], slots: [] };
     refuseBeat(beat, box, false);
     refuseDuplicateMarchers(moves);
     for (const m of moves)
@@ -586,7 +609,8 @@ export async function setPositionsAtBeatInTransaction({
  * move's start, a Held hold's start or the flag), arriving where it did (`planRejoinHold`). A move
  * either leaves going nowhere is deleted instead and the marcher listed in `cleared` (see the
  * module comment). Marchers without a move ending at `beat` are untouched, as is one whose Held
- * hold starts at `beat` (`rejoinedHoldEnd`).
+ * hold starts at `beat` (`rejoinedHoldEnd`). A marcher whose position goes leaves a shape at
+ * `beat` (`leaveShapesAtCountInTransaction`, owner 2026-12-06).
  * `beat` must be strictly inside `box`; non-simple marchers are refused as by
  * `setPositionsAtBeatInTransaction`.
  */
@@ -601,21 +625,26 @@ export async function removePositionAtBeatInTransaction({
     box: { start: number; end: number };
     marcherIds: readonly number[];
 }): Promise<TimelineMoveResult> {
-    if (marcherIds.length === 0)
-        return { homes: [], slots: [], convertedTransitionIds: [] };
+    if (marcherIds.length === 0) return { homes: [], slots: [] };
     refuseBeat(beat, box, true);
     const ids = [...new Set(marcherIds)];
     const state = await readBoxState(tx, box, ids);
     const plan = emptyPlan();
+    const removing: number[] = [];
     for (const marcherId of ids) {
         const rows = state.rowsOf(marcherId);
         const first = rows.find((r) => r.end === beat);
         if (!first) continue;
+        removing.push(marcherId);
         const second = rows.find((r) => r.start === beat);
         if (second) await planMerge(plan, state, first, second);
         else await planRejoinHold(plan, state, box, first);
     }
-    return await writePlan(tx, plan);
+    const result = await writePlan(tx, plan);
+    // Cleared at a shape's own count: they leave it, their spots stay, empty (ADR 0006 §9.1). One
+    // whose point stays (a Held hold grows out of it) still arrives there, and stays in
+    await leaveShapesAtCountInTransaction(tx, beat, removing);
+    return result;
 }
 
 /**
@@ -654,7 +683,6 @@ const planRejoinHold = async (
         start: first.start,
         end,
         point,
-        layer: first.layer,
     });
 };
 
@@ -699,8 +727,7 @@ export async function removePositionAtBeat({
     box: { start: number; end: number };
     marcherIds: readonly number[];
 }): Promise<TimelineMoveResult> {
-    if (marcherIds.length === 0)
-        return { homes: [], slots: [], convertedTransitionIds: [] };
+    if (marcherIds.length === 0) return { homes: [], slots: [] };
     try {
         return await transactionWithHistory(
             db,
@@ -729,12 +756,6 @@ export interface SplitMovesResult {
     split: number[];
     /** Marchers with a move across the beat that isn't simple on the box, left alone, by id */
     leftAlone: number[];
-    /**
-     * Members of a shape whose move the split re-cut that it no longer lists: they arrive at its
-     * count in another move than the one it followed, as `TimelineMoveResult.droppedFromShapes`.
-     * By id, for the toast
-     */
-    droppedFromShapes?: number[];
 }
 
 /**
@@ -744,7 +765,7 @@ export interface SplitMovesResult {
  *
  * For each marcher with a row r where `r.start < beat < r.end`, simple on `box`, r becomes
  * `[r.start, beat)` → the marcher's position at `beat` and `[beat, r.end)` → its position at
- * r.end (r's destination), both on r's layer. Positions are the resolver's, read once before
+ * r.end (r's destination). Positions are the resolver's, read once before
  * anything is written. A direct move is a straight line at a constant speed per beat (R-7), so
  * the two halves give the same position at every beat as r did. Marchers that aren't simple on the box (moves across its flags,
  * overlapping, shaped or not direct) are left alone and listed in `leftAlone`: they stay Expert
@@ -784,16 +805,10 @@ export async function splitMovesAtBeatInTransaction({
     const state = await readBoxState(tx, box, across, {
         refuseLocked: false,
     });
-    // A move over the box that isn't the page's (split off it, UI-25) splits into two moves
-    const page = await findTimelineByRange(tx, box);
-    const moveOf = (timelineId: number) => {
-        const range = state.timelineRange.get(timelineId);
-        return range?.start === box.start &&
-            range.end === box.end &&
-            timelineId !== page?.id
-            ? { moveOf: timelineId }
-            : {};
-    };
+    // A move that isn't one the page made (one split off it, UI-25) splits into two moves
+    const pageMoves = await readPageMoveIds(tx);
+    const moveOf = (timelineId: number) =>
+        pageMoves.has(timelineId) ? {} : { moveOf: timelineId };
     const plan = emptyPlan();
     const split: number[] = [];
     for (const marcherId of across) {
@@ -810,7 +825,6 @@ export async function splitMovesAtBeatInTransaction({
                 start: row.start,
                 end: beat,
                 point: await state.positionAt(marcherId, beat),
-                layer: row.layer,
                 ...part,
             },
             {
@@ -818,18 +832,14 @@ export async function splitMovesAtBeatInTransaction({
                 start: beat,
                 end: row.end,
                 point: await state.positionAt(marcherId, row.end),
-                layer: row.layer,
                 ...part,
             },
         );
         split.push(marcherId);
     }
-    const written = await writePlan(tx, plan);
+    await writePlan(tx, plan);
     return {
         split,
         leftAlone: [...state.locked].sort((x, y) => x - y),
-        ...(written.droppedFromShapes
-            ? { droppedFromShapes: written.droppedFromShapes }
-            : {}),
     };
 }

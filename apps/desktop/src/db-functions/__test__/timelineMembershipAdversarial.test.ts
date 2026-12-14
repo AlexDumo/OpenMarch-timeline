@@ -14,7 +14,7 @@ import { GOLDEN_FIXTURES } from "@/timeline/fixtures/goldenFixtures";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { createMarchers, deleteMarchers } from "../marcher";
 import { createTimelinesInTransaction } from "../timelines";
-import { setTimelineTransitionDestination } from "../timelineTransitions";
+import { setTimelineSlotDestinationsInTransaction } from "../timelineTransitions";
 import { shiftTimeline } from "../timelineCommands";
 import {
     addMarchersToTimeline,
@@ -116,11 +116,13 @@ const move = async (
     to: XY,
 ) => {
     const r = await addMarchersToTimeline({ db, range, marcherIds: [marcher] });
-    await setTimelineTransitionDestination({
-        db,
-        transitionId: r.added[0]!.transitionId,
-        destination: { kind: "individual", points: [to] },
-    });
+    await transactionWithHistory(db, "setDestination", (tx) =>
+        setTimelineSlotDestinationsInTransaction({
+            tx,
+            transitionId: r.added[0]!.transitionId,
+            points: [to],
+        }),
+    );
     return r;
 };
 

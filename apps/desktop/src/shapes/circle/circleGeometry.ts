@@ -20,6 +20,7 @@ import { circleRegion, type Region } from "../distribute/region";
 import { halfStep, snapInterval } from "../box/boxGeometry";
 import type { ToolEnv } from "../tool/toolKind";
 import type { Slot, XY } from "../types";
+import { circleLoop as roundLoop, type KindLoop } from "../geometry/loop";
 
 /**
  * A circle as the circle tool draws it (#389, spec #385): a closed region with no corners. Its
@@ -354,4 +355,16 @@ export const moveCircle = (
 export function insideCircle(p: CircleParams, n: number, at: XY): boolean {
     const local = fieldToFrame(circleFrame(p, n), at);
     return Math.hypot(local.x, local.y) <= radiusOf(p, n) + p.interval / 2;
+}
+
+/**
+ * The circle's loop (`ToolKind.loop`): in Outline, its own arcs from spot to spot in slot order,
+ * exactly, each a turn's `n`th. The spots go round from the front clockwise on the field as the
+ * circle is drawn (toward the left first), the other way when it's flipped one way.
+ * Null in Spread, and for one marcher, who stands on the center.
+ */
+export function circleLoop(p: CircleParams, n: number): KindLoop | null {
+    if (n < 2 || circleDistribution(p).mode !== "outline") return null;
+    const way = (p.flipX === true) !== (p.flipY === true) ? -1 : 1;
+    return roundLoop(circleSpots(p, n), (way * 2 * Math.PI) / n);
 }

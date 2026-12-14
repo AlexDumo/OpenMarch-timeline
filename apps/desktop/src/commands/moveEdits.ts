@@ -4,6 +4,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { schema } from "@/global/database/db";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import { splitTimelineAtBeatInTransaction } from "@/db-functions/timelineSplitAtBeat";
+import { readNamedMoves } from "@/db-functions/timelineMoveNames";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import {
     mergeFits,
@@ -58,6 +59,8 @@ interface Move {
     readonly id: number;
     readonly start: number;
     readonly end: number;
+    /** A page's own move (`timeline_page_moves`) */
+    readonly page: boolean;
     readonly marcherIds: ReadonlySet<number>;
 }
 
@@ -66,14 +69,9 @@ async function readMoves(db: DbConnection | DbTransaction) {
     const { pages } = await readShowTiming(db);
     const flags = pageFlags(pages);
     const boxes = flags.flatMap((f) => (f.range ? [f.range] : []));
-    const timelines = await db
-        .select({
-            id: schema.timelines.id,
-            start: schema.timelines.start_beat,
-            end: schema.timelines.end_beat,
-        })
-        .from(schema.timelines)
-        .all();
+    const timelines = (await readNamedMoves(db)).map(
+        ({ id, start, end, page }) => ({ id, start, end, page }),
+    );
     const transitions = await db
         .select({
             id: schema.timeline_transitions.id,

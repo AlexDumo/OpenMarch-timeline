@@ -2,6 +2,7 @@ import { afterEach, expect } from "vitest";
 import { DbConnection, describeDbTests } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
@@ -18,6 +19,7 @@ import {
     saveShapeRecipeInTransaction,
 } from "@/db-functions/shapeRecipes";
 import { boxMembershipEdit } from "../placed/boxMembership";
+import { drawnTurnOf } from "../frame/drawnTurn";
 
 /**
  * Placed boxes stay true to the field through coordinate edits
@@ -66,19 +68,23 @@ const BOX = {
 };
 
 /** Places the box on page 2, like the Shape tool's Place */
-const place = async (db: DbConnection, ids: readonly number[]) => {
+const place = async (
+    db: DbConnection,
+    ids: readonly number[],
+    params: object = BOX,
+) => {
     await moveMarchersInTarget({
         db,
         target: PAGE2,
         moves: ids.map((marcherId, i) => ({ marcherId, ...SPOTS[i]! })),
-        afterWrite: async (tx, timelineId) => {
+        afterWrite: async (tx, beat) => {
             await saveShapeRecipeInTransaction({
                 tx,
-                timelineId,
+                beat,
                 recipe: {
                     kind: "block",
                     kindVersion: 1,
-                    params: BOX,
+                    params,
                     orderMode: "nearest",
                     reverse: false,
                 },
@@ -106,6 +112,7 @@ const edit = async (
             const [x, y] = resolver().positionAt(id, target.end);
             return { x, y };
         },
+        spansOf: (id) => resolverSpans(resolver(), id),
     });
     await moveMarchersInTarget({
         db,
@@ -182,6 +189,7 @@ describeDbTests("Placed box membership", (it) => {
                 const [px, py] = resolver().positionAt(id, PAGE2.end);
                 return { x: px, y: py };
             },
+            spansOf: (id) => resolverSpans(resolver(), id),
         });
         const result = await moveMarchersInTarget({
             db,
@@ -225,25 +233,72 @@ describeDbTests("Placed box membership", (it) => {
         expect(after).toHaveLength(2);
         expect(after.find((r) => r.id === placed!.id)).toEqual(placed);
         const copy = after.find((r) => r.id !== placed!.id)!;
-        expect(copy.timelineId).not.toBe(placed!.timelineId);
+        // At page 3's count, a mark of the same shape
+        expect(copy.beat).toBe(PAGE3.end);
+        expect(copy.shapeKey).toBe(placed!.shapeKey);
         expect(copy.members.map((m) => m.y)).toEqual([60, 60, 80, 80]);
     });
 
-    it("an edit on a later page that takes one member away offers no fill for a copy that kept no one", async ({
+    it("an edit on a later page that takes one member away copies the box there with the others, and offers to fill the hole", async ({
         db,
         marchersAndPages: _,
     }) => {
         const ids = await show(db);
         await place(db, ids);
-        // Only the moved marcher is in page 3's move, so the copy there has none of the others
+        const [placed] = await readAllShapeRecipes(db);
+        // Only the moved marcher has a row on page 3; the others stand still there and are listed
+        // all the same (ADR 0006 revision of 2026-11-22, §1.3)
         const leaves = await edit(db, PAGE3, [
             { marcherId: ids[1]!, x: 300, y: 300 },
         ]);
-        const stored = new Set(
-            (await readAllShapeRecipes(db)).map((r) => r.id),
-        );
-        for (const leave of leaves) expect(stored).toContain(leave.recipeId);
-        expect(leaves).toEqual([]);
+        const stored = await readAllShapeRecipes(db);
+        expect(stored.find((r) => r.id === placed!.id)).toEqual(placed);
+        expect(leaves).toHaveLength(1);
+        const [leave] = leaves;
+        const copy = stored.find((r) => r.id === leave!.recipeId)!;
+        expect(copy.beat).toBe(PAGE3.end);
+        expect(copy.shapeKey).toBe(placed!.shapeKey);
+        expect(leave!.left).toEqual([ids[1]]);
+        expect(copy.members.map((m) => m.marcherId)).toEqual([
+            ids[0],
+            ids[2],
+            ids[3],
+        ]);
+    });
+
+    it("a member drag keeps a mark's turn as drawn at its own count, and copies none to a later page's", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const ids = await show(db);
+        const WHOLE = 2 * Math.PI;
+        await place(db, ids, { ...BOX, drawnTurn: WHOLE });
+        const down = (by: number) =>
+            ids.map((marcherId, i) => ({
+                marcherId,
+                x: SPOTS[i]!.x,
+                y: SPOTS[i]!.y + by,
+            }));
+        // Its own page: the mark moves, still turned as it was
+        await edit(db, PAGE2, down(10));
+        const [own] = await readAllShapeRecipes(db);
+        expect(drawnTurnOf(own!.params)).toBe(WHOLE);
+        // Page 3: a new mark of the shape, which nobody turned from page 2's
+        await edit(db, PAGE3, down(30));
+        const copy = (await readAllShapeRecipes(db)).find(
+            (r) => r.beat === PAGE3.end,
+        )!;
+        expect(copy.shapeKey).toBe(own!.shapeKey);
+        expect(drawnTurnOf(copy.params)).toBeUndefined();
+        // A hole left on page 4 copies none either
+        await edit(db, { kind: "range", start: 25, end: 33 }, [
+            { marcherId: ids[1]!, x: 300, y: 300 },
+        ]);
+        const holed = (await readAllShapeRecipes(db)).find(
+            (r) => r.beat === 33,
+        )!;
+        expect(holed.members).toHaveLength(3);
+        expect(drawnTurnOf(holed.params)).toBeUndefined();
     });
 
     it("an edit that touches no box writes nothing of its own", async ({

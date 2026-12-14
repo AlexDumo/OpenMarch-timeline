@@ -137,14 +137,14 @@ describe("timelineErrorMessage", () => {
             pages: ["3"],
         });
         expect(timelineErrorMessage(one)).toBe(
-            "T1 is Held on Page 3. Clear this page to remove the hold, or drag inside it to move it.",
+            "T1 is Held on Page 3. Clear this page to remove the hold, or edit the page it starts from to move it.",
         );
         const many = new TimelineCommitViolationError([violation], {
             names: ["T1", "T2"],
             pages: ["3", "5"],
         });
         expect(timelineErrorMessage(many)).toBe(
-            "T1 and T2 are Held on Pages 3 and 5. Clear this page to remove the holds, or drag inside them to move them.",
+            "T1 and T2 are Held on Pages 3 and 5. Clear this page to remove the holds, or edit the page they start from to move them.",
         );
     });
 

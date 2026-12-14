@@ -27,26 +27,41 @@ export interface ModifiedTimelineArgs {
     endBeat?: number;
 }
 
-/** Every stored timeline with exactly the range `[start, end)`, oldest first. */
+/**
+ * Every stored timeline with exactly the range `[start, end)`: a page's own moves first
+ * (`timeline_page_moves`, ADR 0012 §8.2), then the oldest.
+ */
 export const timelinesWithRange = async (
-    tx: DbTransaction,
+    tx: DbConnection | DbTransaction,
     { start, end }: { start: number; end: number },
 ): Promise<DatabaseTimeline[]> =>
-    await tx
-        .select()
-        .from(schema.timelines)
-        .where(
-            and(
-                eq(schema.timelines.start_beat, start),
-                eq(schema.timelines.end_beat, end),
-            ),
-        )
-        .orderBy(asc(schema.timelines.id))
-        .all();
+    (
+        await tx
+            .select({
+                timeline: schema.timelines,
+                page: schema.timeline_page_moves.timeline_id,
+            })
+            .from(schema.timelines)
+            .leftJoin(
+                schema.timeline_page_moves,
+                eq(schema.timeline_page_moves.timeline_id, schema.timelines.id),
+            )
+            .where(
+                and(
+                    eq(schema.timelines.start_beat, start),
+                    eq(schema.timelines.end_beat, end),
+                ),
+            )
+            .orderBy(asc(schema.timelines.id))
+            .all()
+    )
+        .sort((a, b) => Number(a.page === null) - Number(b.page === null))
+        .map((r) => r.timeline);
 
 /**
- * The stored timeline with exactly this range, or undefined. There is at most one (UI-9 One
- * timeline per range); a file from before that rule could hold two, and then the oldest wins.
+ * The stored timeline with exactly this range, or undefined: the page's own move when one has it
+ * (a move split off it shares its range, UI-25), else the oldest. A range otherwise has one
+ * timeline (UI-9 One timeline per range).
  */
 export const findTimelineByRange = async (
     tx: DbTransaction,
@@ -158,8 +173,7 @@ export const updateTimelinesInTransaction = async ({
  * are RESTRICT, and the history trigger logs rows in deletion order, so deleting a parent first
  * would break undo. Shapes are shared and are left alone. Missing ids are ignored.
  *
- * A timeline in `keep` loses everything under it but its row stays, empty (`oldestOnSharedRange`).
- * It is still returned.
+ * A timeline in `keep` loses everything under it but its row stays, empty. It is still returned.
  */
 export const deleteTimelinesInTransaction = async ({
     timelineIds,
@@ -201,34 +215,6 @@ export const deleteTimelinesInTransaction = async ({
                       .returning(),
               );
     return [...keptRows, ...deleted];
-};
-
-/**
- * Of `timelineIds`, the ones that are the oldest over their range while a newer timeline outside
- * `timelineIds` shares it. On a page's box that oldest is the page's own timeline (UI-25), so
- * deleting it would make a move split off it the page's instead: callers empty it and keep it.
- */
-export const oldestOnSharedRange = async (
-    tx: DbTransaction,
-    timelineIds: Iterable<number>,
-): Promise<Set<number>> => {
-    const ids = new Set(timelineIds);
-    const out = new Set<number>();
-    if (ids.size === 0) return out;
-    const rows = await tx
-        .select()
-        .from(schema.timelines)
-        .where(inArray(schema.timelines.id, [...ids]))
-        .all();
-    for (const row of rows) {
-        const [oldest, ...newer] = await timelinesWithRange(tx, {
-            start: row.start_beat,
-            end: row.end_beat,
-        });
-        if (oldest?.id === row.id && newer.some((t) => !ids.has(t.id)))
-            out.add(row.id);
-    }
-    return out;
 };
 
 /** Whether timeline `id` is stored (UI-14: a stale button or field may name one that's gone). */

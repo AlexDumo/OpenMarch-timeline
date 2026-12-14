@@ -325,14 +325,18 @@ export const RIPPLE_END_STEPS = 2;
 
 /**
  * The end of the next form whose spot is within `RIPPLE_END_STEPS` of `at`, as the marcher
- * standing there now, or null: a finish there enters there (RP-4)
+ * standing there now, or null: a finish there enters there (RP-4). A placed loop has no ends: any
+ * of its spots is one (bean council P10).
  */
 export function rippleEndAt(follow: FollowDrag, at: XY): number | null {
     const form = follow.form;
     if (!form || !ripplesIn(follow)) return null;
     const radius = RIPPLE_END_STEPS * follow.step;
     let best: { id: number; d: number } | null = null;
-    for (const i of [0, form.ids.length - 1]) {
+    const ends = form.shape?.closed
+        ? form.ids.map((_, i) => i)
+        : [0, form.ids.length - 1];
+    for (const i of ends) {
         const p = form.spots[i]!;
         const d = Math.hypot(p[0] - at.x, p[1] - at.y);
         if (d <= radius && (!best || d < best.d))

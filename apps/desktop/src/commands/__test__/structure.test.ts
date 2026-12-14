@@ -26,6 +26,7 @@ import { getMeasures } from "@/db-functions/measures";
 import { deletePagesWithMoves } from "@/db-functions/pageDelete";
 import { deletePageFlags } from "@/db-functions/pageFlags";
 import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
+import { readNamedMoves } from "@/db-functions/timelineMoveNames";
 import {
     mergeMoves,
     splitMarchersIntoNewMove,
@@ -177,14 +178,10 @@ const agentOverMcp = () => {
 
 /** The stored moves: which are pages' own, and who is in each */
 async function movesOf(db: DbConnection) {
-    const timelines = await db
-        .select({
-            id: schema.timelines.id,
-            start: schema.timelines.start_beat,
-            end: schema.timelines.end_beat,
-        })
-        .from(schema.timelines)
-        .all();
+    // With which are pages' own (`timeline_page_moves`, ADR 0012 §8.2)
+    const timelines = (await readNamedMoves(db)).map(
+        ({ id, start, end, page }) => ({ id, start, end, page }),
+    );
     const boxes = (await flagsOf(db)).flatMap((f) =>
         f.range ? [f.range] : [],
     );

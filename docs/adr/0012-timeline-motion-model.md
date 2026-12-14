@@ -379,7 +379,8 @@ with #472)._ Part 2 of the holds design
 and answered the validator's questions on 2026-10-28). On a given count a marcher is **Set** (a
 keyframe), **Held** or **Not set**. A designer can mark a stretch where a marcher stands still as
 **Held**. Editing any count inside it then moves the whole hold, by editing the move that arrives at
-its start. An unmarked stretch is **Not set**: an edit inside it starts a new move there. Both are
+its start (_superseded by §8.4, 2026-12-13: only an edit starting before the hold does; a later
+one walks_). An unmarked stretch is **Not set**: an edit inside it starts a new move there. Both are
 holds to the resolver (spec R-6), so the mark is app data:
 
 - **A new table, `timeline_held_marks`,** created by migration 0030 (only `CREATE … IF NOT
@@ -401,8 +402,8 @@ holds to the resolver (spec R-6), so the mark is app data:
   spot. Which one follows from the rows (no stored anchor). It follows that row when the row is
   retimed, and goes when the row goes. There is no hold with nothing to grow out of: a marcher in a
   Not defined gap already stands at its last spot, so a hold starting later than the marcher's last
-  arrival would never differ in playback, and a hold that a drag inside could not move whole would
-  break the rule that editing inside a hold moves the whole hold, including where it arrives.
+  arrival would never differ in playback, and a hold with nothing to grow out of would have no
+  page whose edit moves the whole hold, including where it arrives (§8.4).
   The command that makes one is named **Hold from last keyframe** for that reason (it was Hold
   from previous page), and while it's highlighted in a menu or the palette the hold it would make
   sweeps out from that keyframe across the page row, then pulses.
@@ -480,6 +481,7 @@ holds to the resolver (spec R-6), so the mark is app data:
     window on a later page of a hold over several pages. That window starts inside the hold, so the
     drag adds a move on that page and ends the hold at the page's start, rather than moving the
     whole hold. A drag on the hold's first page starts at the hold's start, so it moves the hold.
+  - _Superseded by §8.4 (owner, 2026-12-13, #1460): a drag moves the whole hold only when its window starts before the hold (the page the hold grows out of); a window starting at the hold's start or later wins, and the marcher walks._
 - **Set as shown** (with Only Page N's and Remove keyframe's stays, which share its write) treats a
   Held marcher as decided: it is skipped and reported (`held`), and nothing is written inside the
   hold.
@@ -552,6 +554,7 @@ holds to the resolver (spec R-6), so the mark is app data:
   Expert window over a hold"). The timeline draws every Held hold plain, in Basic and Expert. During
   a drag the bars light what the edit changes (`dragLitRanges`): the whole bar for a drag that moves
   the hold, and from the start flag on where the window wins.
+  _Superseded by §8.4 (owner, 2026-12-13, #1460): a drag moves the whole hold only when its window starts before the hold (the page the hold grows out of); a window starting at the hold's start or later wins, and the marcher walks._
 - **A hold's start is fixed by this rule,** so a hold's bar has no start handle (fork #475's start
   drag, including from the starting spots, is removed); its end can still be dragged and split.
 - **Hold over the window** (Expert, "Hold from start flag to playhead"; review R8, fork #476) takes
@@ -650,6 +653,7 @@ passages of the 2026-10-30 amendment:
   (`shapePartlyHeld`). **This refusal is interim:** a recipe belongs to one move today, so it can't
   span two. It goes once shapes are stored at a count (ADR 0006, revision of 2026-11-22, step 6),
   where an edit of a shape is a drag of each member and each follows its own hold.
+  _The refusal is gone (#1460); a shape edit follows §8.4 like a lone drag._
 - **A shape shown on a later page with no hold is Not defined there**, in the hold bars, the
   field's look and the inspector. Nothing stored changes: "carried" was never stored, so existing
   files simply show those pages as Not defined, which is how edits there always behaved.
@@ -973,6 +977,30 @@ are in [CONTEXT.md](../../CONTEXT.md), under Motion.
   including moves drawn by hand. A move that crosses the page's edge is cut at the edge. This
   replaces the part of V-149 that kept "a track the user made".
 
+Three edge cases the rule above left open, settled by a design council on 2026-12-13 (fork #1458,
+PR #1739):
+
+- **A cut never changes who plays.** Split at playhead, Clear, a hold or any other cut leaves
+  both parts ranking as the move they were cut from. The part after the cut keeps the original
+  move's start for ranking ("ranks from", `timeline_assignments.rank_start_beat`, null for its
+  own start); the part before keeps the original's end ("ranks to", `rank_end_beat`), so the
+  same-start tie-break doesn't make it the shorter move. Both are counts, so the rewrite in
+  §8.1 moves them, and they never fall inside the row's own counts. They are cleared when the
+  designer moves that part's start (or end) edge or drags the whole part; joining the parts back
+  gives one row from the earlier start, with nothing stored. So in any stack, a cut at any count
+  leaves playback unchanged outside the span it removes.
+- **A drag on a merged page box edits the page's own move that ends at the box's flag.** After a
+  flag is deleted the merged page holds several of its own moves. A drag on its box sets the
+  spot of the marcher's own move ending at the flag; a marcher with none gets one from its last
+  landing inside the box to the flag. It never writes a move over the whole box under the
+  page's older, shorter moves, and a marcher's own moves on one page never overlap.
+- **Delete page and its moves doesn't stretch the parts it cuts.** They keep their counts and end
+  on the cut count, where the marcher stands. The page before still takes the deleted page's
+  counts, so its own move ending on the removed flag stretches over them.
+
+The notice on open also names the marchers whose follow-the-leader move into a stored shape
+became a direct move (§8.8), in one wording for both causes.
+
 **8.3 The four states**
 
 For one marcher on one page:
@@ -1000,20 +1028,26 @@ For one marcher on one page:
 - A hold means **the same spot on these pages**. It always starts where the marcher last landed
   and reaches back over Not defined pages to that landing (2026-11-09, built). So a Not defined
   stretch can follow a hold but never come before one.
-- **One rule for edits: any edit to a held marcher moves the whole hold**, whether the marcher is
-  dragged alone or its shape is edited. The landing spot changes on every page of the hold.
-  Members who aren't held walk as normal.
-  - A shape whose members are all held changes on every page of the hold, and nobody walks.
-  - In a shape with some held members, a held member stands on its new spot on the earlier page
-    too. It stays listed in the earlier page's shape and is shown off its spot there (ADR 0006
-    §9.1: membership changes only when the shape is edited at that count).
-  - The edit is not refused once shapes are stored at a count; `shapePartlyHeld` is interim.
-  - Expert's rule is unchanged: a move added inside a hold ends the hold there.
-  - **Decided, to be confirmed by trying it in a build** (owner, 2026-12-06). When quizzed, the
-    owner's first answer was twice that a held member walks to its new spot. The rule changes an
-    earlier page while the designer looks at a later one, so #1460 puts a build in front of the
-    owner before it ships. The alternative on the table is that a shape edit ends the hold at
-    that page and the rest of the hold continues from the new spot.
+- **One rule for edits: an edit never changes anything at or before its start** (owner decided
+  B, "walks", after trying both rules in a build, 2026-12-13, #1460). The start is Expert's start
+  flag, or in Basic the start of the page being edited. A held marcher the edit moves walks to its
+  new spot during the edit, and the rest of the hold continues from that spot, its hold style
+  kept. The same rule covers a marcher dragged alone and a shape edit. Members who aren't held
+  walk as normal.
+  - Only an edit that starts before the hold moves the whole hold: editing the page the hold grows
+    out of ("Held · since Page N") moves its landing spot, so the spot changes on every page of
+    the hold. In Expert a start flag before the hold's start does the same; a start flag at the
+    hold's start or later walks.
+  - A shape whose members are all held walks as a whole, and the pages before the edit stay as
+    they were.
+  - A held member the edit leaves where it stands (a shape's pivot, the side a box widens from)
+    doesn't walk: its hold and hold style stay whole.
+  - The edit is never refused. `shapePartlyHeld` is gone (#1460).
+  - The rule is `windowWinsOverHold` in `apps/desktop/src/timeline/heldRules.ts`.
+  - History: on 2026-12-06 the owner first decided that any edit moves the whole hold ("A, the
+    hold moves"), to be confirmed in a build because it changes an earlier page while the designer
+    looks at a later one. #1460 built both rules behind the lab's Version switch; after trying
+    them the owner picked B, and A and the switch were deleted.
 - Hold from last keyframe holds exactly the selected marchers. A box is never held as a whole.
 - The resolver's `hold` span means any standing still and is an internal word.
 

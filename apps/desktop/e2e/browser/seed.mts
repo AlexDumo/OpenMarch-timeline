@@ -4,8 +4,8 @@
  *
  * Positions are stored the way the app stores them: page 0's are the
  * marchers' homes, and each later page is one timeline holding one transition
- * over the page's beats, with a destination per marcher (as convert on open
- * writes a page move).
+ * over the page's beats, with a destination per marcher, labelled as the
+ * page's own move (as convert on open writes a page move).
  */
 
 /** A marcher id with where it stands on a page, in field units. */
@@ -82,6 +82,8 @@ export function seedShowSql(show: SeedShow): string[] {
                          `(${marcher}, ${id}, ${slot}, ${start}, ${end})`,
                  )
                  .join(", ")}`,
+            // The page made this move (ADR 0012 §8.2), as convert on open labels it
+            `INSERT INTO timeline_page_moves (timeline_id, page_id) VALUES (${id}, ${id})`,
         );
     });
     // The app drains the change log in its own writes; seeded rows are already

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { createResolver, type Resolver } from "@openmarch/core";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
-import { GOLDEN_FIXTURES } from "@/timeline/fixtures/goldenFixtures";
+import { followTheLeaderShow } from "@/timeline/fixtures/goldenFixtures";
 import {
     resolverSpans,
     useTimelineResolverStore,
@@ -27,9 +27,8 @@ import { useStartFlagOverlay } from "../three/useStartFlagOverlay";
 const fieldProperties =
     FieldPropertiesTemplates.HIGH_SCHOOL_FOOTBALL_FIELD_WITH_END_ZONES;
 
-/** G6: four marchers on a line at beat 4, following the leader to beat 12 */
-const g6 = (): Resolver =>
-    createResolver(GOLDEN_FIXTURES.find((g) => g.name === "G6")!.build().show);
+/** The follow-the-leader show: four marchers on a line at beat 4, following the leader to beat 12 */
+const g6 = (): Resolver => createResolver(followTheLeaderShow());
 const MARCHERS = [1, 2, 3, 4];
 
 /** The resolver, counting how often it is asked where a marcher is */

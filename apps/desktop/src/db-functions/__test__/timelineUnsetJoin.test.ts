@@ -4,11 +4,6 @@ import { describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
 import { convertPagesToTimeline } from "@/test/convertPages";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
-import {
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineTransitionsInTransaction,
-} from "../timelineTransitionsInTransaction";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { splitMarchersIntoNewMove } from "../timelineSplitMoves";
@@ -246,79 +241,6 @@ describeDbTests(
             });
         });
 
-        it("a follow-the-leader move joins with its members still in it, and plays as before the split", async ({
-            db,
-            marchersAndPages: _,
-        }) => {
-            await convertPagesToTimeline(db);
-            const { timeline, transition, members } = await page2(db);
-            await transactionWithHistory(db, "ftl", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
-                    tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [100, 300],
-                                    [900, 340],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: transition.id,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-                await updateTimelineTransitionsInTransaction({
-                    tx,
-                    modifiedTransitions: [
-                        {
-                            id: transition.id,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                        },
-                    ],
-                });
-            });
-            const r0 = await resolverOf(db);
-            await splitTimelineAtBeat({
-                db,
-                timelineId: timeline.id,
-                beat: 13,
-            });
-
-            const result = await unsetMarchersAt({
-                db,
-                beat: 13,
-                marcherIds: members,
-            });
-
-            // Joining keeps everyone in the move it was in, so nobody is skipped
-            expect(result.joined).toEqual(members);
-            const r1 = await resolverOf(db);
-            for (const id of members)
-                for (let beat = 9; beat <= 17; beat += 0.5) {
-                    const [x0, y0] = r0.positionAt(id, beat);
-                    const [x1, y1] = r1.positionAt(id, beat);
-                    expect(x1).toBeCloseTo(x0, 6);
-                    expect(y1).toBeCloseTo(y0, 6);
-                }
-            expect(
-                await db
-                    .select()
-                    .from(schema.timeline_transitions)
-                    .where(eq(schema.timeline_transitions.id, transition.id))
-                    .get(),
-            ).toMatchObject({
-                path_style: "follow_the_leader",
-                start_beat: 9,
-                end_beat: 17,
-            });
-        });
-
         it("a shape recipe of the move after the split stays with it, members and all", async ({
             db,
             marchersAndPages: _,
@@ -341,7 +263,7 @@ describeDbTests(
                         .where(eq(schema.timelines.id, timeline.id));
                     return await saveShapeRecipeInTransaction({
                         tx,
-                        timelineId: timeline.id,
+                        beat: timeline.end_beat,
                         recipe: {
                             kind: "line",
                             kindVersion: 1,
@@ -371,7 +293,8 @@ describeDbTests(
                 .from(schema.timeline_shape_recipes)
                 .where(eq(schema.timeline_shape_recipes.id, recipeId))
                 .get();
-            expect(recipe?.timeline_id).toBe(timeline.id);
+            // It stands at the count the move ends at, which the split doesn't change
+            expect(recipe?.beat).toBe(timeline.end_beat);
             const recipeMembers = (
                 await db
                     .select({

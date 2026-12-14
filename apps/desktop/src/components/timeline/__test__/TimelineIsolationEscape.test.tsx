@@ -32,7 +32,14 @@ beforeEach(() => {
     store.reset();
     store.setPageBoxes([{ start: 0, end: 8 }]);
     store.setStoredTimelines([
-        { id: 7, name: "Move 1", start: 2, end: 5, marcherIds: new Set([1]) },
+        {
+            id: 7,
+            name: "Move 1",
+            start: 2,
+            end: 5,
+            marcherIds: new Set([1]),
+            page: false,
+        },
     ]);
 });
 

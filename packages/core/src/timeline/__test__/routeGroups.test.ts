@@ -97,7 +97,6 @@ function groupShow(
     const offs = offsets ?? homes.map((h) => sub(h, from));
     return {
         marchers: homes.map((home, i) => ({ id: i + 1, home })),
-        shapes: {},
         transitions: Object.fromEntries(
             homes.map((_, i) => [
                 i + 1,
@@ -105,7 +104,6 @@ function groupShow(
                     id: i + 1,
                     start: 0,
                     end: 16,
-                    dest: null,
                     points: [ends[i]!],
                     slots: 1,
                     style: "direct",
@@ -475,7 +473,6 @@ describe("group paths (spec R-14 group schedule, v0.9 step 15)", () => {
                         id: 1,
                         start: 0,
                         end: 16,
-                        dest: null,
                         points: ends,
                         slots: n,
                         style: k % 2 ? "arc" : "direct",
@@ -522,7 +519,6 @@ describe("group paths (spec R-14 group schedule, v0.9 step 15)", () => {
 
 const tImg = (t: TransitionRow): RowImage => ({
     id: t.id,
-    dest: t.dest,
     style: t.style,
     params: t.params ? clone(t.params) : null,
     order: t.order,

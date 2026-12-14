@@ -77,7 +77,8 @@ function placedLine(id: number, ids: number[], y: number, x0 = 100): PlacedBox {
     const slots = lineTool.shape.generate(params, ids.length, ctx);
     const recipe: PlacedRecipe = {
         id,
-        timelineId: 10,
+        beat: 8,
+        shapeKey: id,
         kind: "line",
         kindVersion: 2,
         params: { ...params, spots: ids.length },
@@ -93,7 +94,6 @@ function placedLine(id: number, ids: number[], y: number, x0 = 100): PlacedBox {
     const at = new Map(recipe.members.map((m) => [m.marcherId, m]));
     return boxesAt({
         recipes: [recipe],
-        endBeatOf: () => 8,
         beat: 8,
         positionOf: (mid) => at.get(mid),
     })[0]!;

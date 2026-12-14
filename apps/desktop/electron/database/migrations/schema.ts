@@ -516,29 +516,48 @@ export const timelines = sqliteTable(
     (_table) => [...beatRangeChecks("timelines")],
 );
 
-/** A formation that transitions move marchers into (spec §5.1 `shapes`, §5.2 geometry). */
-export const timeline_shapes = sqliteTable(
-    "timeline_shapes",
+/**
+ * Which moves a page made (ADR 0012 §8.2, fork #1458): one row per timeline that is a page's own
+ * move, naming the page that made it. Every path that makes a page's move writes its row when it
+ * makes it (`timelinePageMoves.ts`), so nothing guesses from ranges. A page's own move sits under
+ * every move drawn by hand (spec §6.2 L-1); the layer module reads this table for that. App data
+ * beside the motion tables: not in `timeline_change_log`, never read by the resolver. The
+ * timeline is the key and cascades, so deleting a move deletes its row. `page_id` is set to NULL
+ * if its page goes without the edit pointing the row at another page; the move stays the
+ * page's own.
+ */
+export const timeline_page_moves = sqliteTable(
+    "timeline_page_moves",
     {
-        id: integer().primaryKey(),
-        name: text(),
-        /** line, freehand, circle, box or block */
-        kind: text().notNull(),
-        /** JSON geometry, by kind (spec §5.2) */
-        geometry: text().notNull(),
+        timeline_id: integer()
+            .primaryKey()
+            .references(() => timelines.id, { onDelete: "cascade" }),
+        page_id: integer().references(() => pages.id, {
+            onDelete: "set null",
+        }),
     },
-    (_table) => [
+    (table) => [
+        integerTypeCheck("timeline_page_moves", "timeline_id"),
         check(
-            "timeline_shapes_kind_check",
-            sql`kind IN ('line', 'freehand', 'circle', 'box', 'block')`,
+            "timeline_page_moves_page_id_type_check",
+            sql`page_id IS NULL OR typeof(page_id) = 'integer'`,
         ),
-        check("timeline_shapes_geometry_check", sql`json_valid(geometry)`),
-        // I-S1 (partial): a numeric circle radius in (0, 1e6] and start_angle in [0, 2π)
-        check(
-            "timeline_shapes_circle_check",
-            sql`kind <> 'circle' OR (coalesce(json_type(geometry, '$.radius'), '') IN ('integer', 'real') AND json_extract(geometry, '$.radius') > 0 AND json_extract(geometry, '$.radius') <= 1e6 AND coalesce(json_type(geometry, '$.start_angle'), '') IN ('integer', 'real') AND json_extract(geometry, '$.start_angle') >= 0 AND json_extract(geometry, '$.start_angle') < 6.283185307179586)`,
-        ),
+        index("timeline_page_moves_page").on(table.page_id),
     ],
+);
+
+/**
+ * The marchers whose playback changed when the file was opened and its moves were labelled
+ * (ADR 0012 §8.2, fork #1458): the open writes them, the app names them in one notice and then
+ * deletes the rows. Bookkeeping, not show data: no history, not in the change log.
+ */
+export const timeline_stacking_notice = sqliteTable(
+    "timeline_stacking_notice",
+    {
+        marcher_id: integer()
+            .primaryKey()
+            .references(() => marchers.id, { onDelete: "cascade" }),
+    },
 );
 
 /**
@@ -582,10 +601,6 @@ export const timeline_transitions = sqliteTable(
         timeline_id: integer()
             .notNull()
             .references(() => timelines.id, { onDelete: "restrict" }),
-        /** NULL: slots are placed individually in `timeline_slot_destinations` (D-16) */
-        dest_shape_id: integer().references(() => timeline_shapes.id, {
-            onDelete: "restrict",
-        }),
         /**
          * direct, arc or follow_the_leader. `route` (v0.9) is retired since v0.10 (I-R2′): no
          * transition has it, and the CHECK keeps it only so the table isn't rebuilt
@@ -609,10 +624,6 @@ export const timeline_transitions = sqliteTable(
     (table) => [
         integerTypeCheck("timeline_transitions", "timeline_id"),
         check(
-            "timeline_transitions_dest_shape_id_type_check",
-            sql`dest_shape_id IS NULL OR typeof(dest_shape_id) = 'integer'`,
-        ),
-        check(
             "timeline_transitions_path_style_check",
             sql`path_style IN ('direct', 'arc', 'follow_the_leader', 'route')`,
         ),
@@ -630,11 +641,11 @@ export const timeline_transitions = sqliteTable(
             sql`slot_count BETWEEN 1 AND 10000`,
         ),
         ...beatRangeChecks("timeline_transitions"),
-        // I-T5′ (pathways step 4): follow-the-leader follows a path, so it needs a destination
-        // shape or a trail route (then the line through its slots' destinations, R-13′)
+        // I-T5′ (pathways step 4; #505): follow-the-leader follows a trail route, then the line
+        // through its slots' destinations (R-13′). Stored shapes, its other path, are gone (0033)
         check(
-            "timeline_transitions_ftl_shape_check",
-            sql`dest_shape_id IS NOT NULL OR route_id IS NOT NULL OR path_style <> 'follow_the_leader'`,
+            "timeline_transitions_ftl_route_check",
+            sql`route_id IS NOT NULL OR path_style <> 'follow_the_leader'`,
         ),
         // I-T2 (partial): an arc carries a numeric bulge with |bulge| <= 0.5 (minor arcs only)
         check(
@@ -650,9 +661,8 @@ export const timeline_transitions = sqliteTable(
         // so the table isn't rebuilt.
         check(
             "timeline_transitions_route_check",
-            sql`path_style <> 'route' OR (route_id IS NOT NULL AND dest_shape_id IS NULL AND slot_count = 1)`,
+            sql`path_style <> 'route' OR (route_id IS NOT NULL AND slot_count = 1)`,
         ),
-        index("timeline_idx_tr_shape").on(table.dest_shape_id),
         index("timeline_idx_tr_route").on(table.route_id),
         index("timeline_idx_tr_timeline").on(table.timeline_id),
     ],
@@ -769,6 +779,14 @@ export const timeline_assignments = sqliteTable(
         start_beat: integer().notNull(),
         end_beat: integer().notNull(),
         layer: integer().notNull().default(0),
+        /**
+         * A cut never changes who plays (ADR 0012 §8.2, 2026-12-13): the part after a cut ranks
+         * from the start of the row it was cut from (null: its own start), and the part before
+         * ranks to that row's end (null: its own end). Beat ordinals, rewritten with the counts
+         * (§8.1). No CHECK, so 0033 adds them without rebuilding the table.
+         */
+        rank_start_beat: integer(),
+        rank_end_beat: integer(),
     },
     (table) => [
         integerTypeCheck("timeline_assignments", "marcher_id"),
@@ -869,18 +887,27 @@ export const timeline_held_marks = sqliteTable(
 
 /**
  * A placed shape's **recipe** (ADR 0006): the Shape tool kind and parameters that laid out its
- * marchers at the end of a move (`timeline_id`), or their homes (`NULL`), so the shape can be
- * reopened and edited. The positions themselves are ordinary destinations; this row only
- * remembers how they were made. App data: not in `timeline_change_log`, never read by the
- * resolver. Deleted with its move.
+ * marchers at count `beat` (0 for the starting spots), so the shape can be reopened and edited.
+ * A recipe stands at a count, not in a move (ADR 0006 revision of 2026-11-22, "a shape is a
+ * formation at a count"): its members arrive there however and whenever they do. The positions
+ * themselves are ordinary destinations; this row only remembers how they were made. App data:
+ * not in `timeline_change_log`, never read by the resolver.
  */
 export const timeline_shape_recipes = sqliteTable(
     "timeline_shape_recipes",
     {
         id: integer().primaryKey(),
-        timeline_id: integer().references(() => timelines.id, {
-            onDelete: "cascade",
-        }),
+        /**
+         * The count the formation is defined at, in the units of `timelines.end_beat`; 0 is the
+         * starting spots. A shape is always at a whole count; an order mark's can fall partway
+         * through one, so the column is `REAL`.
+         */
+        beat: real().notNull(),
+        /**
+         * Which shape this recipe is a mark of (§9.2): every mark of one shape carries the id of
+         * its first mark. Not a foreign key: the first mark can go while later ones stay.
+         */
+        shape_key: integer().notNull(),
         /** The Shape tool kind's id: line, arc, circle, curve, block, ... */
         kind: text().notNull(),
         /** The kind's generator version when placed */
@@ -894,8 +921,14 @@ export const timeline_shape_recipes = sqliteTable(
             .notNull()
             .default(sql`(CURRENT_TIMESTAMP)`),
     },
-    (_table) => [
+    (table) => [
         check("timeline_shape_recipes_params_check", sql`json_valid(params)`),
+        check(
+            "timeline_shape_recipes_beat_check",
+            sql`typeof(beat) IN ('integer', 'real') AND beat >= 0`,
+        ),
+        index("timeline_shape_recipes_beat").on(table.beat),
+        index("timeline_shape_recipes_shape_key").on(table.shape_key),
     ],
 );
 

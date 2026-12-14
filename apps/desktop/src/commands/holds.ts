@@ -215,10 +215,8 @@ const WARNING_KEYS = {
     already_defined: "commands.holds.warnings.alreadyDefined",
     mid_move: "commands.holds.warnings.midMove",
     expert_moves: "commands.holds.warnings.expertMoves",
-    in_shape: "commands.holds.warnings.inShape",
     follows_leader: "commands.holds.warnings.followsLeader",
     no_arrival: "commands.holds.warnings.noArrival",
-    arrival_in_shape: "commands.holds.warnings.arrivalInShape",
     arrival_follows_leader: "commands.holds.warnings.arrivalFollowsLeader",
     not_held: "commands.holds.warnings.notHeld",
     no_keyframe: "commands.holds.warnings.noKeyframe",
@@ -250,12 +248,10 @@ const HOLD_SKIP_CODES: Record<
     held: "already_held",
     crossesFlag: "mid_move",
     expertMoves: "expert_moves",
-    shape: "in_shape",
     followLeader: "follows_leader",
     followLeaderOrder: "follows_leader",
     noArrival: "no_arrival",
     endsWithoutArriving: "no_arrival",
-    arrivalShape: "arrival_in_shape",
     arrivalFollowLeader: "arrival_follows_leader",
 };
 

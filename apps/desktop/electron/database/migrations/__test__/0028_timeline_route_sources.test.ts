@@ -16,13 +16,20 @@ import {
     DrizzleMigrationService,
     readTaggedMigrations,
 } from "../../services/DrizzleMigrationService";
-import { LANE_MODEL_USER_VERSION, readUserVersion } from "../../fileVersion";
+import {
+    readUserVersion,
+    SHAPE_AT_COUNT_USER_VERSION,
+} from "../../fileVersion";
 import {
     createNewTimelineShow,
     migrationsFolder,
     withDb,
 } from "../../__test__/convertOnOpenFixtures";
-import { migrationAt } from "../../__test__/migrationRollback";
+import {
+    migrationAt,
+    rollBackMigrationsFrom,
+    SHAPE_AT_COUNT_MIGRATION,
+} from "../../__test__/migrationRollback";
 
 const SOURCES_MIGRATION = migrationAt(28);
 
@@ -45,20 +52,44 @@ const ROUTE = JSON.stringify({
     points: [{ id: "p", at: [20, 15] }],
 });
 
-/** Every row of the timeline tables, for "nothing else changed" */
-const timelineRows = (db: DatabaseSync) =>
+const TIMELINE_TABLES = [
+    "timelines",
+    "timeline_transitions",
+    "timeline_assignments",
+    "timeline_slot_destinations",
+    "timeline_routes",
+    "timeline_lanes",
+];
+
+/**
+ * The columns of each timeline table that 0028 keeps: those the file has before it, less
+ * `dest_shape_id`, which 0033 drops after it (#505). Columns a later migration adds, such as
+ * 0033's rank counts on `timeline_assignments` (ADR 0012 §8.2, #1458), aren't this migration's
+ * result, so the test doesn't compare them.
+ */
+const keptColumns = (db: DatabaseSync) =>
     Object.fromEntries(
-        [
-            "timelines",
-            "timeline_transitions",
-            "timeline_assignments",
-            "timeline_slot_destinations",
-            "timeline_routes",
-            "timeline_lanes",
-        ].map((t) => [
+        TIMELINE_TABLES.map((t) => [
+            t,
+            (
+                db.prepare("SELECT name FROM pragma_table_info(?)").all(t) as {
+                    name: string;
+                }[]
+            )
+                .map((c) => c.name)
+                .filter((c) => c !== "dest_shape_id"),
+        ]),
+    );
+
+/** Every row of the timeline tables, in `columns`, for "nothing else changed" */
+const timelineRows = (db: DatabaseSync, columns: Record<string, string[]>) =>
+    Object.fromEntries(
+        TIMELINE_TABLES.map((t) => [
             t,
             db
-                .prepare(`SELECT * FROM ${t} ORDER BY id`)
+                .prepare(
+                    `SELECT ${columns[t]!.map((c) => `\`${c}\``).join(", ")} FROM ${t} ORDER BY id`,
+                )
                 .all()
                 .map((r) => ({ ...r })),
         ]),
@@ -67,6 +98,8 @@ const timelineRows = (db: DatabaseSync) =>
 /** A new show put back to before 0028: two group lanes on one route, version 11, no table */
 async function fileBefore0028(file: string) {
     await createNewTimelineShow(file);
+    // 0032 too, so opening runs every later migration again, as for a real older file
+    rollBackMigrationsFrom(file, SHAPE_AT_COUNT_MIGRATION.idx);
     withDb(file, (db) => {
         db.exec("DROP TABLE timeline_route_sources");
         db.prepare(
@@ -118,11 +151,13 @@ describe(`Migration ${SOURCES_MIGRATION.tag}`, () => {
 
     it("a file from before it keeps every row and its version; opening again is a no-op", async () => {
         await fileBefore0028(file);
-        const before = withDb(file, timelineRows);
+        const columns = withDb(file, keptColumns);
+        const before = withDb(file, (db) => timelineRows(db, columns));
         await open(file);
         withDb(file, (db) => {
-            expect(timelineRows(db)).toEqual(before);
-            expect(readUserVersion(db)).toBe(LANE_MODEL_USER_VERSION);
+            expect(timelineRows(db, columns)).toEqual(before);
+            // 0028 leaves it at 11; 0032 writes every file as 26
+            expect(readUserVersion(db)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             expect(
                 db.prepare("SELECT * FROM timeline_route_sources").all(),
             ).toEqual([]);

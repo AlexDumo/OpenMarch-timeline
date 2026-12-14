@@ -51,17 +51,9 @@ const SKIP_WORDS: Record<
         key: "timeline.holdFromPrevious.expertMoves",
         defaultValue: "{names}: Expert moves on this page",
     },
-    shape: {
-        key: "timeline.holdFromPrevious.shape",
-        defaultValue: "{names}: in a shape on this page",
-    },
     followLeader: {
         key: "timeline.holdFromPrevious.followLeader",
         defaultValue: "{names}: follows the leader on this page",
-    },
-    arrivalShape: {
-        key: "timeline.holdFromPrevious.arrivalShape",
-        defaultValue: "{names}: the move before {page} ends in a shape",
     },
     arrivalFollowLeader: {
         key: "timeline.holdFromPrevious.arrivalFollowLeader",
@@ -161,7 +153,7 @@ export async function holdFromPreviousOn(
  * What **Hold from last keyframe** would make on a page, for the pulsing bars while it's hovered:
  * for each selected marcher it would change, from what last put them there (`holdReachBack`, as
  * the command reaches) to the end of the page. Null when it would change no one. A marcher only
- * the command can rule out (a shape's move, say) shows here and is skipped, and named, on the click.
+ * the command can rule out (a follow-the-leader move, say) shows here and is skipped, and named, on the click.
  *
  * @param rowsOf a marcher's rows
  * @param showStart where the show's first page starts

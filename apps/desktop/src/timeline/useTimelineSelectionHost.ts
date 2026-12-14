@@ -17,15 +17,22 @@ import type { TimelineViewTables } from "./timelineViewModel";
 export async function readStoredTimelineMemberships(
     db: DbConnection | DbTransaction,
 ): Promise<StoredTimelineMembership[]> {
-    const timelines = await db
-        .select({
-            id: schema.timelines.id,
-            start: schema.timelines.start_beat,
-            end: schema.timelines.end_beat,
-            name: schema.timelines.name,
-        })
-        .from(schema.timelines)
-        .all();
+    const timelines = (
+        await db
+            .select({
+                id: schema.timelines.id,
+                start: schema.timelines.start_beat,
+                end: schema.timelines.end_beat,
+                name: schema.timelines.name,
+                pageMove: schema.timeline_page_moves.timeline_id,
+            })
+            .from(schema.timelines)
+            .leftJoin(
+                schema.timeline_page_moves,
+                eq(schema.timeline_page_moves.timeline_id, schema.timelines.id),
+            )
+            .all()
+    ).map(({ pageMove, ...t }) => ({ ...t, page: pageMove !== null }));
     const rows = await db
         .select({
             timelineId: schema.timeline_transitions.timeline_id,
@@ -98,7 +105,13 @@ export function storedTimelineMembershipsFromTables(
         set.add(a.marcher);
     }
     return tables.timelines
-        .map((t) => ({ id: t.id, start: t.start, end: t.end, name: t.name }))
+        .map((t) => ({
+            id: t.id,
+            start: t.start,
+            end: t.end,
+            name: t.name,
+            page: t.page,
+        }))
         .sort((a, b) => a.start - b.start || a.id - b.id)
         .map((t) => ({
             ...t,

@@ -1559,6 +1559,189 @@ const shots = [
         },
     },
     {
+        id: "shapes-open-spot",
+        kind: "still",
+        // An open spot with its label (ADR 0006 §9.1). Four guard marchers in open field are
+        // grouped where they stand at the end of Page 3 (page id 11), G20 is split off into a
+        // move of its own, and that move's end is dragged 3 counts into Page 4. G20 now reaches
+        // its spot late, so at Page 3's end its spot is an open ring, "G20 · late, arrives Page 4
+        // count 3", with the label in clear field to its right, and the shape stays drawn
+        async setup({ page, wait }) {
+            const box = (id) =>
+                page.locator(`[data-timeline-range-page="${id}"]`).first();
+            const selectPage = async (id) => {
+                await box(id).click({ position: { x: 8, y: 13 } });
+                await wait(1200);
+            };
+            const byLabel = async () =>
+                new Map((await marchers(page)).map((m) => [m.label, m]));
+            await page.waitForFunction(
+                () => (window.fieldTest?.marchers().length ?? 0) > 0,
+                null,
+                { timeout: 60000 },
+            );
+            await wait(2500);
+            await tidy(page);
+            await selectPage(11);
+            const b = await box(11).boundingBox();
+            const first = Number(
+                await box(11).getAttribute("data-timeline-range-start"),
+            );
+            const last = Number(
+                await box(11).getAttribute("data-timeline-range-end"),
+            );
+            const perCount = b.width / (last - first);
+            // The four grouped at the page's end, where they stand
+            const labels = ["G13", "G15", "G18", "G20"];
+            const all = await byLabel();
+            await page.mouse.click(all.get(labels[0]).x, all.get(labels[0]).y);
+            await page.keyboard.down("Shift");
+            for (const l of labels.slice(1))
+                await page.mouse.click(all.get(l).x, all.get(l).y);
+            await page.keyboard.up("Shift");
+            await ensureSelected(page, labels);
+            await page.keyboard.press("Control+G");
+            await wait(1500);
+            await page.keyboard.press("Escape");
+            await wait(600);
+            // G20 alone (Ctrl-click inside the shape), split off into a move of its own
+            const late = (await byLabel()).get("G20");
+            await page.keyboard.down("Control");
+            await page.mouse.click(late.x, late.y);
+            await page.keyboard.up("Control");
+            await ensureSelected(page, ["G20"]);
+            await page.keyboard.press("Control+KeyK");
+            await wait(800);
+            await page.keyboard.type(
+                "Split selected marchers into a new move",
+                {
+                    delay: 20,
+                },
+            );
+            await wait(800);
+            await page.keyboard.press("Enter");
+            await wait(1500);
+            await page.keyboard.press("Escape");
+            await wait(600);
+            // That move's end dragged 3 counts into Page 4, with the playhead away from it
+            await selectPage(9);
+            const clip = await page
+                .locator("[data-timeline-range-track]")
+                .first()
+                .boundingBox();
+            const end = {
+                x: clip.x + clip.width - 2,
+                y: clip.y + clip.height / 2,
+            };
+            await quickDrag(
+                page,
+                end,
+                { x: end.x + perCount * 3, y: end.y },
+                12,
+            );
+            await wait(1500);
+            // Back at Page 3's end, the shape selected so its outline, ring and label show
+            await selectPage(11);
+            const other = (await byLabel()).get("G15");
+            await page.mouse.click(other.x, other.y);
+            await wait(1200);
+            await page.mouse.move(800, 990);
+            await wait(600);
+            await tidy(page);
+            const ring = page.locator('[data-testid="placedOpenSpot"]').first();
+            await ring.waitFor({ timeout: 10000 });
+            const r = await ring.boundingBox();
+            const now = await byLabel();
+            const points = [
+                ...labels.map((l) => now.get(l)),
+                { x: r.x, y: r.y },
+                { x: r.x + r.width, y: r.y + r.height },
+            ];
+            const x = Math.min(...points.map((p) => p.x));
+            const y = Math.min(...points.map((p) => p.y));
+            const right = Math.max(...points.map((p) => p.x));
+            const bottom = Math.max(...points.map((p) => p.y));
+            return {
+                box: inside(
+                    grow({ x, y, width: right - x, height: bottom - y }, 90),
+                    await fieldBox(page),
+                ),
+            };
+        },
+    },
+    {
+        id: "shapes-diamonds",
+        kind: "still",
+        // Shape diamonds on the timeline (ADR 0006 §8.7). The show (shows/shape-diamonds.dots,
+        // built the way e2e/browser/tests/shape-diamonds.spec.mts's setUp builds its show, with
+        // the trumpets near the front sideline and the baritones above them): four baritones on
+        // a Line and eight trumpets in a Box placed on Page 2, the Box nudged on Page 4. At Page
+        // 4's flag,
+        // the Box selected: its two diamonds lit and joined along the page row's top edge. The
+        // Line lists none of the selected marchers, so it has none. The box stands near the front
+        // sideline, just above the timeline, so the shot takes the box and the timeline from
+        // Page 2's flag to Page 4's, and both read at guide size
+        show: "scripts/docs-media/shows/shape-diamonds.dots",
+        async setup({ page, wait }) {
+            await page.waitForFunction(
+                () => (window.fieldTest?.marchers().length ?? 0) > 0,
+                null,
+                { timeout: 60000 },
+            );
+            await wait(2500);
+            await tidy(page);
+            await page.getByTestId("timeline-readout").click();
+            const go = page.getByRole("textbox", {
+                name: "Go to a page, measure or rehearsal mark",
+            });
+            await go.fill("m9");
+            await go.press("Enter");
+            await wait(1200);
+            const trumpets = async () =>
+                unionOf(
+                    ...(await marchers(page)).filter((m) =>
+                        /^T\d+$/.test(m.label),
+                    ),
+                );
+            const t1 = (await marchers(page)).find((m) => m.label === "T1");
+            await page.mouse.click(t1.x, t1.y);
+            await wait(1200);
+            // The pointer off the field and the timeline: over the field it lights what it's on
+            await page.mouse.move(1430, 900);
+            const lit = page.locator(
+                '[data-testid^="timeline-shape-mark-"][data-state="lit"]',
+            );
+            await lit.first().waitFor({ timeout: 10000 });
+            await wait(600);
+            await tidy(page);
+            // The selected box's floating editor, faded with the pointer away, would sit beside
+            // the box; it isn't what this picture is about. A rule, as the bar sets its own style
+            await page.addStyleTag({
+                content:
+                    '[data-testid="placed-box-readout"] { visibility: hidden !important; }',
+            });
+            await wait(400);
+            // The box, and the page row from before Page 2's flag to past Page 4's, with the
+            // playhead's head above and the ruler's counts below
+            const diamonds = await Promise.all(
+                (await lit.all()).map((d) => d.boundingBox()),
+            );
+            const row = unionOf(...diamonds);
+            // Wide enough for where its marchers start the move, drawn faintly beside it
+            const box = grow(await trumpets(), 70);
+            const x = Math.min(box.x, row.x - 70);
+            const right = Math.max(box.x + box.width, row.x + row.width + 70);
+            return {
+                box: {
+                    x,
+                    y: box.y,
+                    width: right - x,
+                    height: row.y + 62 - box.y,
+                },
+            };
+        },
+    },
+    {
         id: "shapes-box-editor",
         kind: "still",
         // An open 4 × 3 box's floating editor, both rows, menus closed

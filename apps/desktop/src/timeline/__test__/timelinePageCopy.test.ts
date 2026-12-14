@@ -13,12 +13,8 @@ import {
     type TimelineMoveResult,
 } from "@/db-functions/timelineMoves";
 import { TimelineEditRefusedError } from "../timelineEditRefusals";
-import { createTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
 import { saveShapeRecipeInTransaction } from "@/db-functions/shapeRecipes";
-import {
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineTransitionsInTransaction,
-} from "@/db-functions/timelineTransitions";
+import { followTrailRouteInTransaction } from "@/db-functions/__test__/storedShapeSpots";
 import type Page from "@/global/classes/Page";
 import {
     setMarchersToNeighborPage,
@@ -83,7 +79,6 @@ const tableRows = async (
 const timelineRows = (db: DbConnection) =>
     tableRows(db, [
         schema.marchers,
-        schema.timeline_shapes,
         schema.timeline_transitions,
         schema.timeline_assignments,
         schema.timeline_slot_destinations,
@@ -555,63 +550,6 @@ describeDbTests("set marchers to the previous or next page", (it) => {
             expect(positionAt(1, beat), `beat ${beat}`).toEqual(held);
     });
 
-    it("a shape-backed transition switches to individual destinations", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        await convertPagesToTimeline(db);
-        await startTimelineResolver(db);
-        const pages = await sortedPages(db);
-        const page = pages[3]!;
-        const previous = pages[2]!;
-        const endBeat = pageEndBeat(page);
-        const transition = await pageMoveEndingAt(db, endBeat);
-        await transactionWithHistory(db, "shape", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "circle",
-                        geometry: {
-                            center: [400, 300],
-                            radius: 77.7,
-                            start_angle: 0.3,
-                            clockwise: true,
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId: transition.id,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-        });
-        await timelineResolverSettled();
-        const onShape = positionsAt(endBeat);
-        const target = positionAt(2, pageEndBeat(previous));
-
-        await runTimeline(db, {
-            page,
-            pages,
-            direction: "previous",
-            scope: "selected",
-            selected: [2],
-        });
-
-        const after = await db
-            .select()
-            .from(schema.timeline_transitions)
-            .where(eq(schema.timeline_transitions.id, transition.id))
-            .get();
-        expect(after!.dest_shape_id).toBeNull();
-        const positions = positionsAt(endBeat);
-        for (const id of resolver().marcherIds())
-            expect(positions[id], `marcher ${id}`).toEqual(
-                id === 2 ? target : onShape[id],
-            );
-    });
-
     it("Clear this page leaves a follow-the-leader member in its move and names it; nothing else to do writes nothing", async ({
         db,
         marchersAndPages: _,
@@ -622,37 +560,9 @@ describeDbTests("set marchers to the previous or next page", (it) => {
         const page = pages[3]!;
         const endBeat = pageEndBeat(page);
         const transition = await pageMoveEndingAt(db, endBeat);
-        await transactionWithHistory(db, "ftl", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 0],
-                                [500, 0],
-                            ],
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId: transition.id,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-            await updateTimelineTransitionsInTransaction({
-                tx,
-                modifiedTransitions: [
-                    {
-                        id: transition.id,
-                        pathStyle: "follow_the_leader",
-                        pathParams: { waypoints: [] },
-                    },
-                ],
-            });
-        });
+        await transactionWithHistory(db, "ftl", (tx) =>
+            followTrailRouteInTransaction(tx, transition.id, [0, 0], [500, 0]),
+        );
         await timelineResolverSettled();
         const before = await timelineRows(db);
         const undoBefore = (await undoRows(db)).length;
@@ -803,7 +713,7 @@ describeDbTests("Clear this page on a converted show (holds 4, #469)", (it) => {
         await db.transaction((tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: pageMove.id,
+                beat: pageMove.end_beat,
                 recipe: {
                     kind: "line",
                     kindVersion: 1,

@@ -41,7 +41,6 @@ const snapshot = (): TimelineSnapshot => ({
         { id: 1, home: [0, 0] },
         { id: 2, home: [100, 0] },
     ],
-    shapes: {},
     transitions: {
         1: move(1, [100, 0]),
         2: move(2, [0, 0]),
@@ -62,7 +61,6 @@ function move(id: number, to: [number, number]) {
         id,
         start: 1,
         end: 17,
-        dest: null,
         points: [to],
         slots: 1,
         style: "direct" as const,

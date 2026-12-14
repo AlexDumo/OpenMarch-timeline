@@ -6,7 +6,6 @@ import {
     readAllShapeRecipes,
     type StoredShapeRecipe,
 } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import {
     hasHeldMarksTable,
     readHeldMarks,
@@ -56,7 +55,6 @@ import {
 import { drawnSpots, layRows, rowFrame } from "@/shapes/line/lineRows";
 import { rowsOf } from "@/shapes/line/rowsParams";
 import { boxesAt, type PlacedBox } from "@/shapes/placed/placedBox";
-import { partlyHeldAt } from "@/shapes/tool/shapePlacement";
 import type { ToolEnv } from "@/shapes/tool/toolKind";
 import type { XY } from "@/shapes/types";
 import type { CommandRefusal } from "./result";
@@ -219,32 +217,9 @@ export function shapeMemberRefusal(refusal: CommandRefusal): CommandRefusal {
     };
 }
 
-/**
- * Refusal when `memberIds` are only partly Held at `plan`, matching `commitBox`'s up-front
- * `partlyHeldAt` check so edits and dry runs agree with the person's tool.
- */
-export async function partlyHeldRefusal(
-    db: DbConnection | DbTransaction,
-    memberIds: readonly number[],
-    plan: CanvasEditPlan,
-): Promise<CommandRefusal | undefined> {
-    if (memberIds.length < 2 || !(await hasHeldMarksTable(db)))
-        return undefined;
-    const marks = await readHeldMarks(db, memberIds);
-    if (!partlyHeldAt(memberIds, plan, marks)) return undefined;
-    return shapeMemberRefusal(
-        timelineRefusal(
-            new TimelineEditRefusedError("shapePartlyHeld", {
-                marcherIds: [...memberIds].sort((a, b) => a - b),
-            }),
-        ),
-    );
-}
-
 /** Pure reconstruction of placed shapes standing at `beat` from already-read DB snapshots */
 export function placedShapesFromSnapshot(
     recipes: readonly StoredShapeRecipe[],
-    ends: ReadonlyMap<number, number>,
     beat: number,
     resolver: Pick<Resolver, "positionAt">,
     /** An isolated move's plan to read its members from; left out, the one being edited */
@@ -253,7 +228,6 @@ export function placedShapesFromSnapshot(
     if (recipes.length === 0) return [];
     return boxesAt({
         recipes,
-        endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
         beat,
         positionOf: (id) => {
             try {
@@ -276,12 +250,7 @@ export async function readPlacedShapesAt(
     resolver: Pick<Resolver, "positionAt">,
 ): Promise<PlacedBox[]> {
     const recipes = await readAllShapeRecipes(db);
-    if (recipes.length === 0) return [];
-    const ends = await readTimelineEndBeats(
-        db,
-        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
-    );
-    return placedShapesFromSnapshot(recipes, ends, beat, resolver);
+    return placedShapesFromSnapshot(recipes, beat, resolver);
 }
 
 /** Rows metadata in steps for a Line or Arc that has rows, or undefined for a single line */

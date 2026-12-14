@@ -3,7 +3,7 @@ import {
     createResolver,
     createTimelineOracleForTesting,
     validatePathParams,
-    validateShapeGeometry,
+    validateRouteGeometry,
     type TimelineSnapshot,
 } from "@openmarch/core";
 import type { TimelineFixture } from "../fixtures/fixtureTypes";
@@ -39,14 +39,6 @@ const expectStorable = ({ show, timelines }: TimelineFixture) => {
     const marcherIds = new Set(show.marchers.map((m) => m.id));
     expect(marcherIds.size).toBe(show.marchers.length);
 
-    for (const [id, shape] of Object.entries(show.shapes)) {
-        const result = validateShapeGeometry(shape.kind, shape.geometry);
-        expect(
-            result.ok,
-            `shape ${id}: ${JSON.stringify(shape)} ${JSON.stringify(result)}`,
-        ).toBe(true);
-    }
-
     for (const t of Object.values(show.transitions)) {
         const what = `transition ${t.id}`;
         expect(isInt(t.start) && isInt(t.end) && t.end > t.start, what).toBe(
@@ -54,18 +46,9 @@ const expectStorable = ({ show, timelines }: TimelineFixture) => {
         );
         expect(t.slots, what).toBeGreaterThan(0);
         expect(validatePathParams(t.style, t.params).ok, what).toBe(true);
-        if (t.dest === null) {
-            expect(t.style, what).not.toBe("follow_the_leader");
-            expect(t.points, what).toHaveLength(t.slots);
-        } else {
-            const shape = show.shapes[t.dest];
-            expect(shape, what).toBeDefined();
-            if (shape!.kind === "block") {
-                expect(t.style, what).not.toBe("follow_the_leader");
-                const g = shape!.geometry;
-                expect(g.rows * g.cols, what).toBeGreaterThanOrEqual(t.slots);
-            }
-        }
+        // Every slot has its spot (D-16); a follow-the-leader move with no trail is stored as a
+        // direct one (`loadTimelineFixture`)
+        expect(t.points, what).toHaveLength(t.slots);
     }
 
     const slotsTaken = new Set<string>();
@@ -140,14 +123,13 @@ const expectResolverMatchesOracle = (show: TimelineSnapshot) => {
 };
 
 describe("fixture registry", () => {
-    it("offers G1 to G13 (with G8b) and the QA-SC scenarios", () => {
+    it("offers G1 to G13 (with G8b), the QA-SC scenarios and the frame sample", () => {
         expect(TIMELINE_FIXTURES.map((f) => f.name)).toEqual([
             "G1",
             "G2",
             "G3",
             "G4",
             "G5",
-            "G6",
             "G7",
             "G8",
             "G8b",
@@ -160,11 +142,12 @@ describe("fixture registry", () => {
             "QA-SC-03",
             "QA-SC-05",
             "QA-SC-11",
+            "Turning box",
         ]);
     });
 
     it("finds a fixture by name, case-insensitively, and names the known ones otherwise", () => {
-        expect(buildTimelineFixture("g6").name).toBe("G6");
+        expect(buildTimelineFixture("g7").name).toBe("G7");
         expect(buildTimelineFixture("qa-sc-11", 7).name).toBe(
             "QA-SC-11 (seed 7)",
         );
@@ -172,9 +155,10 @@ describe("fixture registry", () => {
     });
 
     it("builds a fresh show on every call", () => {
-        const a = buildTimelineFixture("G6");
+        const a = buildTimelineFixture("G7");
+        const n = a.show.assignments.length;
         a.show.assignments.pop();
-        expect(buildTimelineFixture("G6").show.assignments).toHaveLength(8);
+        expect(buildTimelineFixture("G7").show.assignments).toHaveLength(n);
     });
 });
 
@@ -203,11 +187,57 @@ describe("fixed fixtures", () => {
         expectAt("G1", 1, 4, [4, 0]);
         expectAt("G3", 1, 8, [7, 6]);
         expectAt("G4", 1, 10, [8, 0]);
-        expectAt("G6", 4, 8, [6, 4]);
-        expectAt("G7", 1, 8, [6, -4]);
-        expectAt("G12", 4, 10, [8, 9]);
+        // Slot order (R-13′): M1 leads from (0, -4) towards (6, 2), as the core's G7 expects
+        expectAt("G7", 1, 8, [3 + 1.5 * Math.SQRT2, 1.5 * Math.SQRT2 - 1]);
+        // M4 resumes straight to its own slot's spot (R-11), as the core's G12 expects
+        expectAt("G12", 4, 10, [8, 6]);
         expectAt("G13", 2, 14, [10.5, 14]);
         expectAt("G13", 3, 20, [4, 14]);
+    });
+});
+
+describe("Turning box (R-21 frames)", () => {
+    const { show } = buildTimelineFixture("Turning box");
+    const resolver = createResolver(show);
+    const d2 = (a: readonly number[], b: readonly number[]) =>
+        Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+
+    it("gives every marcher of every move its own lane on a route with a valid frame", () => {
+        const routes = Object.values(show.routes ?? {});
+        expect(routes).toHaveLength(48);
+        for (const r of routes) {
+            expect(r.geometry.frame).toBeDefined();
+            expect(validateRouteGeometry(r.geometry)).toEqual({ ok: true });
+        }
+        const lanes = Object.values(show.lanes ?? {});
+        expect(lanes).toHaveLength(48);
+        expect(new Set(lanes.map((l) => l.route)).size).toBe(48);
+        expect(lanes.every((l) => l.offset === null)).toBe(true);
+    });
+
+    it("wheels about its planted front-left corner, each marcher on a circle about it", () => {
+        const corner = show.marchers[0]!.home;
+        for (let b = 0; b <= 8; b += 0.25) {
+            expect(resolver.positionAt(1, b)).toEqual(corner);
+            for (const { id, home } of show.marchers)
+                expect(
+                    Math.abs(
+                        d2(resolver.positionAt(id, b), corner) -
+                            d2(home, corner),
+                    ),
+                ).toBeLessThan(1e-9);
+        }
+    });
+
+    it("lands every marcher on its spot at the end of each move", () => {
+        for (const t of Object.values(show.transitions))
+            show.assignments
+                .filter((a) => a.transition === t.id)
+                .forEach((a) =>
+                    expect(resolver.positionAt(a.marcher, t.end)).toEqual(
+                        t.points![a.slot],
+                    ),
+                );
     });
 });
 
@@ -221,20 +251,10 @@ describe("QA-SC-11 generator", () => {
 
         expect(show.marchers).toHaveLength(250);
         expect(transitions).toHaveLength(200);
-        expect(Object.keys(show.shapes)).toHaveLength(120);
         // A timeline per range on each of the 10 tracks (C-11)
         expect(new Set(timelines!.map((l) => l.name)).size).toBe(10);
         for (const l of timelines!)
             expect(l.transitions.length).toBeGreaterThan(0);
-
-        const kinds = new Set(Object.values(show.shapes).map((s) => s.kind));
-        expect([...kinds].sort()).toEqual([
-            "block",
-            "box",
-            "circle",
-            "freehand",
-            "line",
-        ]);
 
         const share = (style: string) =>
             transitions.filter((t) => t.style === style).length /

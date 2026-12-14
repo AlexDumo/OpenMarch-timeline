@@ -51,7 +51,8 @@ function placed(params: CircleParams, n: number): PlacedBox<CircleParams> {
     const spots = circleShape.generate(params, n, CTX);
     const recipe: PlacedRecipe = {
         id: 1,
-        timelineId: 3,
+        beat: 0,
+        shapeKey: 1,
         kind: circleShape.id,
         kindVersion: circleShape.version,
         params: { ...params, spots: n },
@@ -67,7 +68,6 @@ function placed(params: CircleParams, n: number): PlacedBox<CircleParams> {
     const at = new Map(recipe.members.map((m) => [m.marcherId, m]));
     const [box] = boxesAt({
         recipes: [recipe],
-        endBeatOf: () => 0,
         beat: 0,
         positionOf: (id) => at.get(id),
     });

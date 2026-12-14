@@ -15,7 +15,7 @@ import {
  * is shown (`translateTimelineText`).
  */
 
-/** A page box, previous flag to flag (UI-9), as `[start, end)` spec beats, with its page's name. */
+/** A page box, first count to flag (`pageFlags`), as `[start, end)` spec beats, with its page's name. */
 export interface NamedPageBox {
     readonly start: number;
     readonly end: number;
@@ -29,6 +29,8 @@ export interface NamedMove {
     readonly start: number;
     readonly end: number;
     readonly name?: string | null;
+    /** A page's own move (`timeline_page_moves`), which a page box stands for */
+    readonly page: boolean;
 }
 
 /** A `[start, end)` range of spec beats. */

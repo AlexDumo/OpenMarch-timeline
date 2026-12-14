@@ -11,7 +11,10 @@
  * - agree with the uncached oracle to `EPS` (P-3).
  *
  * The show generator and the edit kinds follow the reference, plus marcher
- * insert and delete. No v0.1 rules.
+ * insert and delete. No v0.1 rules. Stored destination shapes are gone (ADR
+ * 0012 §8.8): every transition stores its spots as individual points (D-16),
+ * mostly the spots a random shape gives its slots, and the reference's shape
+ * edits are edits of a transition's spots (`slot_destinations` changes).
  */
 import { createOracle } from "../oracle";
 import { createCachedResolver } from "../resolver";
@@ -20,17 +23,16 @@ import type {
     ChangeBatch,
     PathParams,
     RowImage,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
 } from "../types";
+import { shapeSpots, type ShapeSpotsGeometry } from "./shapeSpots";
 import { mulberry32, type Rand } from "./showGenerators";
 
 /** Tolerance against the oracle (the reference fuzzer's). */
 export const EPS = 1e-6;
 const SHOW = 32;
-const SHAPE_IDS = 6;
 
 type Change = ChangeBatch["changes"][number];
 const clone = <T>(x: T): T => structuredClone(x);
@@ -38,7 +40,6 @@ const clone = <T>(x: T): T => structuredClone(x);
 const aImg = (r: AssignmentRow): RowImage => ({ ...r });
 const tImg = (t: TransitionRow): RowImage => ({
     id: t.id,
-    dest: t.dest,
     style: t.style,
     params: t.params ? clone(t.params) : null,
     order: t.order,
@@ -46,9 +47,7 @@ const tImg = (t: TransitionRow): RowImage => ({
     start: t.start,
     end: t.end,
 });
-const sImg = (id: number, s: ShapeRow): RowImage => ({ id, ...clone(s) });
-const ptsOf = (t: TransitionRow): XY[] =>
-    t.dest == null ? (t.points ?? []) : [];
+const ptsOf = (t: TransitionRow): XY[] => t.points ?? [];
 
 /** slot_destinations images under the transition id (spec 10.2). */
 function pointChanges(tid: number, before: XY[], after: XY[]): Change[] {
@@ -103,7 +102,6 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
     const pt = (): XY => [ri(-10, 10), ri(-10, 10)];
     const db: TimelineSnapshot = {
         marchers: [],
-        shapes: {},
         transitions: {},
         assignments: [],
     };
@@ -111,7 +109,7 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
     let nextT = 1;
     let nextMarcher = 1;
 
-    const randShape = (): ShapeRow => {
+    const randShape = (): ShapeSpotsGeometry => {
         const k = pick(["line", "freehand", "circle", "box"] as const);
         if (k === "line") {
             const a = pt();
@@ -149,7 +147,9 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
             },
         };
     };
-    for (let i = 1; i <= SHAPE_IDS; i++) db.shapes[i] = randShape();
+    /** `n` spots: a random shape's (R-13 sampling), or one random point each */
+    const randSpots = (n: number): XY[] =>
+        R() < 0.3 ? Array.from({ length: n }, pt) : shapeSpots(randShape(), n);
     const nMarchers = ri(4, 7);
     for (let i = 0; i < nMarchers; i++)
         db.marchers.push({ id: nextMarcher++, home: pt() });
@@ -170,20 +170,17 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
             "follow_the_leader",
             "follow_the_leader",
         ] as const);
+        const slots = ri(1, 5);
         const t: TransitionRow = {
             id: nextT++,
             start: s,
             end: e,
-            dest: ri(1, SHAPE_IDS),
-            slots: ri(1, 5),
+            points: randSpots(slots),
+            slots,
             style,
             order: R() < 0.8 ? "inherit" : "slot",
             params: randParams(style),
         };
-        if (style !== "follow_the_leader" && R() < 0.3) {
-            t.dest = null;
-            t.points = Array.from({ length: t.slots }, pt);
-        }
         db.transitions[t.id] = t;
         return t;
     };
@@ -308,38 +305,24 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
                 },
             ];
         },
-        moveShape() {
-            const id = ri(1, SHAPE_IDS);
-            const s = db.shapes[id]!;
+        moveSpots() {
+            // Every spot of a transition moves together (as moving a shape did)
+            const ts = Object.values(db.transitions);
+            if (!ts.length) return null;
+            const t = pick(ts);
             const d: XY = [ri(-4, 4), ri(-4, 4)];
-            const before = sImg(id, s);
-            const g = clone(s.geometry) as unknown as Record<string, unknown>;
-            if ("points" in g)
-                g.points = (g.points as XY[]).map((p) => shiftXY(p, d));
-            if ("center" in g) g.center = shiftXY(g.center as XY, d);
-            if ("origin" in g) g.origin = shiftXY(g.origin as XY, d);
-            s.geometry = g as unknown as typeof s.geometry;
-            return [
-                {
-                    table: "shapes",
-                    rowId: id,
-                    before,
-                    after: sImg(id, s),
-                },
-            ];
+            const before = ptsOf(t);
+            t.points = before.map((p) => shiftXY(p, d));
+            return pointChanges(t.id, before, t.points);
         },
-        reshape() {
-            const id = ri(1, SHAPE_IDS);
-            const before = sImg(id, db.shapes[id]!);
-            db.shapes[id] = randShape();
-            return [
-                {
-                    table: "shapes",
-                    rowId: id,
-                    before,
-                    after: sImg(id, db.shapes[id]!),
-                },
-            ];
+        replaceSpots() {
+            // Every spot of a transition replaced (as reshaping a shape did)
+            const ts = Object.values(db.transitions);
+            if (!ts.length) return null;
+            const t = pick(ts);
+            const before = ptsOf(t);
+            t.points = randSpots(t.slots);
+            return pointChanges(t.id, before, t.points);
         },
         style() {
             const ts = Object.values(db.transitions);
@@ -348,10 +331,6 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
             const before = clone(t);
             t.style = pick(["direct", "arc", "follow_the_leader"] as const);
             t.params = randParams(t.style);
-            if (t.style === "follow_the_leader" && t.dest == null) {
-                t.dest = ri(1, SHAPE_IDS); // I-T5: FTL needs a shape
-                delete t.points;
-            }
             return transitionUpdate(before, t);
         },
         params() {
@@ -385,42 +364,18 @@ export function makeFuzzWorld(seed: number): FuzzWorld {
             if (n < 1 || n === t.slots) return null;
             const before = clone(t);
             t.slots = n;
-            if (t.dest == null) {
-                // place new slots in the same edit
-                const pts = (t.points ?? []).slice(0, n);
-                while (pts.length < n) pts.push(pt());
-                t.points = pts;
-            }
-            return transitionUpdate(before, t);
-        },
-        dest() {
-            // Switch between a shape and individual placement (both ways), or
-            // re-point to another shape.
-            const ts = Object.values(db.transitions);
-            if (!ts.length) return null;
-            const t = pick(ts);
-            const before = clone(t);
-            if (
-                t.dest != null &&
-                t.style !== "follow_the_leader" &&
-                R() < 0.5
-            ) {
-                t.dest = null;
-                t.points = Array.from({ length: t.slots }, pt);
-            } else {
-                t.dest = ri(1, SHAPE_IDS);
-                delete t.points;
-            }
+            // place new slots in the same edit
+            const pts = ptsOf(t).slice(0, n);
+            while (pts.length < n) pts.push(pt());
+            t.points = pts;
             return transitionUpdate(before, t);
         },
         movePoint() {
             // One individually placed destination: a slot_destinations change.
-            const ts = Object.values(db.transitions).filter(
-                (t) => t.dest == null,
-            );
+            const ts = Object.values(db.transitions);
             if (!ts.length) return null;
             const t = pick(ts);
-            const before = (t.points ?? []).map((q): XY => [q[0], q[1]]);
+            const before = ptsOf(t).map((q): XY => [q[0], q[1]]);
             const pts = before.map((q): XY => [q[0], q[1]]);
             pts[ri(0, t.slots - 1)] = pt();
             t.points = pts;

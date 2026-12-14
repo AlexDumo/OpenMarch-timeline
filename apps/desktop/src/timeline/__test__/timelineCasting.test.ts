@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { ShapeRow, TransitionRow, XY } from "@openmarch/core";
+import type { TransitionRow, XY } from "@openmarch/core";
 import {
     castDistance,
     castSlots,
     MAX_CAST_SLOTS,
     nearestSlots,
-    shapeSlotPoints,
     transitionSlotPoints,
 } from "../timelineCasting";
 
@@ -111,7 +110,6 @@ describe("transitionSlotPoints", () => {
         id: 1,
         start: 0,
         end: 8,
-        dest: null,
         slots: 2,
         style: "direct",
         order: "slot",
@@ -128,30 +126,11 @@ describe("transitionSlotPoints", () => {
                         [3, 4],
                     ],
                 }),
-                {},
             ),
         ).toEqual([
             [1, 2],
             [3, 4],
         ]);
-    });
-
-    it("samples a shape, one point per slot from its start to its end (R-13)", () => {
-        const points = transitionSlotPoints(row({ dest: 9, slots: 3 }), {
-            9: {
-                kind: "line",
-                geometry: {
-                    points: [
-                        [0, 0],
-                        [40, 0],
-                    ],
-                },
-            },
-        });
-        expect(points).toHaveLength(3);
-        expect(points[0]![0]).toBeCloseTo(0);
-        expect(points[1]![0]).toBeCloseTo(20);
-        expect(points[2]![0]).toBeCloseTo(40);
     });
 });
 
@@ -219,69 +198,5 @@ describe("a marcher that never moves in the transition", () => {
         expect(
             castDistance([{ id: 1, xy: null }], [[0, 0]], new Map([[1, 0]])),
         ).toBe(0);
-    });
-});
-
-const LINE: ShapeRow = {
-    kind: "line",
-    geometry: {
-        points: [
-            [0, 0],
-            [10, 0],
-        ],
-    },
-};
-const BLOCK: ShapeRow = {
-    kind: "block",
-    geometry: { origin: [0, 0], rows: 2, cols: 2, spacing: [2, 3] },
-};
-
-const near = (actual: readonly XY[], expected: readonly XY[]) => {
-    expect(actual).toHaveLength(expected.length);
-    actual.forEach((p, i) => {
-        expect(p[0]).toBeCloseTo(expected[i]![0], 9);
-        expect(p[1]).toBeCloseTo(expected[i]![1], 9);
-    });
-};
-
-describe("shapeSlotPoints (R-13)", () => {
-    it("samples a line evenly, end to end", () => {
-        expect(shapeSlotPoints(LINE, 3)).toEqual([
-            [0, 0],
-            [5, 0],
-            [10, 0],
-        ]);
-        expect(shapeSlotPoints(LINE, 1)).toEqual([[0, 0]]);
-    });
-
-    it("fills a block row by row", () => {
-        expect(shapeSlotPoints(BLOCK, 3)).toEqual([
-            [0, 0],
-            [2, 0],
-            [0, 3],
-        ]);
-    });
-
-    it("spaces a circle's slots around it from the start angle", () => {
-        near(
-            shapeSlotPoints(
-                {
-                    kind: "circle",
-                    geometry: {
-                        center: [0, 0],
-                        radius: 10,
-                        start_angle: 0,
-                        clockwise: false,
-                    },
-                },
-                4,
-            ),
-            [
-                [10, 0],
-                [0, 10],
-                [-10, 0],
-                [0, -10],
-            ],
-        );
     });
 });

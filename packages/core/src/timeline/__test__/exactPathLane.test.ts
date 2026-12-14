@@ -10,7 +10,7 @@ import {
     TICKS_PER_BEAT,
     type ExactPath,
 } from "../exactPath";
-import { exactPathsOf } from "../exactPathConvert";
+import { EXACT_DEFAULT_TOLERANCE, exactPathsOf } from "../exactPathConvert";
 import { createOracle } from "../oracle";
 import { createCachedResolver } from "../resolver";
 import type { TimelineSnapshot, XY } from "../types";
@@ -47,7 +47,6 @@ function show(path: ExactPath = PATH): TimelineSnapshot {
         id,
         start,
         end,
-        dest: null,
         points: [to],
         slots: 1,
         style: "direct" as const,
@@ -56,7 +55,6 @@ function show(path: ExactPath = PATH): TimelineSnapshot {
     });
     return {
         marchers: [{ id: 1, home: path.from }],
-        shapes: {},
         transitions: { 1: move(1, 0, 8, END), 2: move(2, 8, 12, [30, 30]) },
         assignments: [
             {
@@ -399,6 +397,27 @@ describe("the converter copies a stored exact path (EP-C6)", () => {
                     exactPointAt(whole!.path, tick),
                     stretchedResolver.positionAt(1, tick / TICKS_PER_BEAT),
                     0.1125,
+                ),
+            ).toBe(true);
+    });
+
+    it("samples a stored path its route carries in a frame (R-21): the bare path isn't what plays", () => {
+        const host = show();
+        host.routes![1]!.geometry.frame = {
+            at: [12, 6],
+            to: [14, 4],
+            turn: Math.PI / 2,
+        };
+        const resolver = createCachedResolver(clone(host));
+        const [first] = exactPathsOf(host, resolver);
+        expect(first).toMatchObject({ transitionId: 1, start: 0, end: 8 });
+        expect(first!.path).not.toEqual(PATH);
+        for (let tick = 0; tick <= 8 * TICKS_PER_BEAT; tick += 7)
+            expect(
+                near(
+                    exactPointAt(first!.path, tick),
+                    resolver.positionAt(1, tick / TICKS_PER_BEAT),
+                    EXACT_DEFAULT_TOLERANCE,
                 ),
             ).toBe(true);
     });

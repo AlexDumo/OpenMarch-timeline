@@ -9,7 +9,6 @@ export * from "./sectionAppearance";
 export * from "./tag";
 export * from "./timelineErrors";
 export * from "./timelines";
-export * from "./timelineShapes";
 export * from "./timelineTransitions";
 export * from "./timelineAssignments";
 export * from "./marcherHome";

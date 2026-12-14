@@ -12,12 +12,12 @@ import type {
     ChangeBatch,
     InvalidationReport,
     RowImage,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
 } from "../types";
 import { P, row, tr } from "./fixtures";
+import { lineSpots, shapeSpots } from "./shapeSpots";
 
 export const clone = <T>(x: T): T => structuredClone(x);
 
@@ -86,64 +86,24 @@ export function expectAgrees(r: CachedResolver, host: TimelineSnapshot) {
 // ---------------------------------------------------------------------------
 
 /**
- * A show that exercises every cache: an order-free box, an FTL that inherits
- * from it (with a steal, a resume and a late joiner), an arc to individual
- * destinations, an FTL onto a circle that inherits the arc's slot order, and
- * an FTL onto a box that inherits from that FTL.
+ * A show that exercises every cache: a line, an FTL out of it (with a steal, a
+ * resume and a late joiner), an arc to individual destinations, an FTL into
+ * spots round a circle, and an FTL into spots round a box. Every destination
+ * is an individual point (D-16); the spots are the ones the show's stored
+ * shapes gave before those were removed (ADR 0012 §8.8).
  */
 // The show is data, kept in one place so its comments stay next to it.
 // eslint-disable-next-line max-lines-per-function
 export function richShow(): TimelineSnapshot {
     const ids = [1, 2, 3, 4, 5];
-    const shapes: Record<number, ShapeRow> = {
-        1: {
-            kind: "line",
-            geometry: {
-                points: [
-                    [0, 0],
-                    [6, 0],
-                ],
-            },
-        },
-        2: {
-            kind: "line",
-            geometry: {
-                points: [
-                    [6, 2],
-                    [6, 8],
-                ],
-            },
-        },
-        5: P(10, 10),
-        6: {
-            kind: "circle",
-            geometry: {
-                center: [0, 20],
-                radius: 4,
-                start_angle: 1,
-                clockwise: false,
-            },
-        },
-        7: { kind: "box", geometry: { origin: [-5, -5], width: 4, height: 3 } },
-        8: {
-            kind: "freehand",
-            geometry: {
-                points: [
-                    [-8, 0],
-                    [-8, 6],
-                    [-2, 6],
-                ],
-            },
-        },
-    };
     const transitions: Record<number, TransitionRow> = {
-        1: tr(1, 0, 4, 1, { slots: 4 }),
-        2: tr(2, 4, 12, 2, {
+        1: tr(1, 0, 4, lineSpots([0, 0], [6, 0], 4), { slots: 4 }),
+        2: tr(2, 4, 12, lineSpots([6, 2], [6, 8], 5), {
             slots: 5,
             style: "follow_the_leader",
             params: { waypoints: [] },
         }),
-        5: tr(5, 6, 8, 5),
+        5: tr(5, 6, 8, P(10, 10)),
         6: tr(6, 12, 16, null, {
             slots: 5,
             style: "arc",
@@ -156,12 +116,12 @@ export function richShow(): TimelineSnapshot {
                 [6, 12],
             ],
         }),
-        7: tr(7, 16, 24, 6, {
+        7: tr(7, 16, 24, circleSpots(), {
             slots: 5,
             style: "follow_the_leader",
             params: { waypoints: [[0, 14]] },
         }),
-        8: tr(8, 24, 30, 7, {
+        8: tr(8, 24, 30, boxSpots(), {
             slots: 6,
             style: "follow_the_leader",
             params: { waypoints: [] },
@@ -179,17 +139,33 @@ export function richShow(): TimelineSnapshot {
     ];
     return {
         marchers: ids.map((id) => ({ id, home: [2 * id, -1] as XY })),
-        shapes,
         transitions,
         assignments,
     };
 }
 
+/** richShow's T7 spots: 5 round the circle at (0, 20), radius 4, from angle 1 */
+export const circleSpots = (
+    center: XY = [0, 20],
+    radius = 4,
+    start_angle = 1,
+    clockwise = false,
+): XY[] =>
+    shapeSpots(
+        {
+            kind: "circle",
+            geometry: { center, radius, start_angle, clockwise },
+        },
+        5,
+    );
+/** richShow's T8 spots: 6 round the 4 × 3 box at (-5, -5) */
+export const boxSpots = (origin: XY = [-5, -5], width = 4, height = 3): XY[] =>
+    shapeSpots({ kind: "box", geometry: { origin, width, height } }, 6);
+
 export type Change = ChangeBatch["changes"][number];
 export const aImg = (r: AssignmentRow): RowImage => ({ ...r });
 export const tImg = (t: TransitionRow): RowImage => ({
     id: t.id,
-    dest: t.dest,
     style: t.style,
     params: t.params ? clone(t.params) : null,
     order: t.order,
@@ -269,7 +245,7 @@ export class Editor {
             before: null,
             after: tImg(t),
         });
-        this.logPoints(t.id, [], t.dest == null ? (t.points ?? []) : []);
+        this.logPoints(t.id, [], t.points ?? []);
     }
     updateTransition(id: number, patch: Partial<Omit<TransitionRow, "id">>) {
         const old = this.host.transitions[id]!;
@@ -281,9 +257,7 @@ export class Editor {
             before: tImg(old),
             after: tImg(neu),
         });
-        const pts = (t: TransitionRow) =>
-            t.dest == null ? (t.points ?? []) : [];
-        this.logPoints(id, pts(old), pts(neu));
+        this.logPoints(id, old.points ?? [], neu.points ?? []);
     }
     /** Deletes a transition and, as the foreign keys cascade, its rows. */
     deleteTransition(id: number) {
@@ -293,7 +267,7 @@ export class Editor {
             this.deleteRow(r.id);
         const old = this.host.transitions[id]!;
         delete this.host.transitions[id];
-        this.logPoints(id, old.dest == null ? (old.points ?? []) : [], []);
+        this.logPoints(id, old.points ?? [], []);
         this.changes.push({
             table: "transitions",
             rowId: id,
@@ -321,15 +295,11 @@ export class Editor {
             });
         }
     }
-    updateShape(id: number, shape: ShapeRow) {
-        const old = this.host.shapes[id]!;
-        this.host.shapes[id] = shape;
-        this.changes.push({
-            table: "shapes",
-            rowId: id,
-            before: { id, ...clone(old) },
-            after: { id, ...clone(shape) },
-        });
+    /** Moves a transition's individual destinations, as the app does: slot_destinations only. */
+    movePoints(id: number, points: XY[]) {
+        const old = this.host.transitions[id]!;
+        this.host.transitions[id] = { ...old, points };
+        this.logPoints(id, old.points ?? [], points);
     }
     insertMarcher(id: number, home: XY) {
         this.host.marchers.push({ id, home });
@@ -419,7 +389,7 @@ export const NOTIFY_CASES: NotifyCase[] = [
         },
     },
     {
-        name: "assignment delete: a founder leaves the FTL (targets shift)",
+        name: "assignment delete: a founder leaves the FTL",
         edit: (e) => e.deleteRow(e.findRow(1, 2).id),
     },
     {
@@ -482,17 +452,8 @@ export const NOTIFY_CASES: NotifyCase[] = [
         },
     },
     {
-        name: "shape geometry: the FTL destination line moves",
-        edit: (e) =>
-            e.updateShape(2, {
-                kind: "line",
-                geometry: {
-                    points: [
-                        [7, 1],
-                        [9, 9],
-                    ],
-                },
-            }),
+        name: "destinations: the FTL's spots move to another line",
+        edit: (e) => e.movePoints(2, lineSpots([7, 1], [9, 9], 5)),
         report: (r) =>
             expect(r.localRecomputed).toEqual({
                 destinations: [2],
@@ -500,58 +461,45 @@ export const NOTIFY_CASES: NotifyCase[] = [
             }),
     },
     {
-        name: "shape geometry: the circle's radius and direction change",
+        name: "destinations: the FTL's spots move round another circle, the other way",
+        edit: (e) => e.movePoints(7, circleSpots([1, 21], 5, 4, true)),
+    },
+    {
+        name: "destinations: the FTL's box spots move onto a freehand path",
         edit: (e) =>
-            e.updateShape(6, {
-                kind: "circle",
-                geometry: {
-                    center: [1, 21],
-                    radius: 5,
-                    start_angle: 4,
-                    clockwise: true,
-                },
+            e.movePoints(
+                8,
+                shapeSpots(
+                    {
+                        kind: "freehand",
+                        geometry: {
+                            points: [
+                                [-5, -5],
+                                [0, -8],
+                                [3, -2],
+                            ],
+                        },
+                    },
+                    6,
+                ),
+            ),
+    },
+    {
+        name: "upstream destinations: the line's spots move (G7 lead-in)",
+        edit: (e) => e.movePoints(1, lineSpots([0, -4], [6, -4], 4)),
+    },
+    {
+        name: "slot_count grows, with a spot for the new slot",
+        edit: (e) =>
+            e.updateTransition(2, {
+                slots: 6,
+                points: [...e.host.transitions[2]!.points!, [6, 10]],
             }),
     },
     {
-        name: "shape kind: the box becomes a freehand path",
-        edit: (e) =>
-            e.updateShape(7, {
-                kind: "freehand",
-                geometry: {
-                    points: [
-                        [-5, -5],
-                        [0, -8],
-                        [3, -2],
-                    ],
-                },
-            }),
-    },
-    {
-        name: "upstream shape: the box's line moves (G7 lead-in)",
-        edit: (e) =>
-            e.updateShape(1, {
-                kind: "line",
-                geometry: {
-                    points: [
-                        [0, -4],
-                        [6, -4],
-                    ],
-                },
-            }),
-    },
-    {
-        name: "slot_count grows",
-        edit: (e) => e.updateTransition(2, { slots: 6 }),
-    },
-    {
-        name: "dest_shape_id switches to another shape",
-        edit: (e) => e.updateTransition(7, { dest: 8 }),
-    },
-    {
-        name: "a shaped transition switches to individual destinations",
+        name: "the upstream transition's destinations all change",
         edit: (e) =>
             e.updateTransition(1, {
-                dest: null,
                 points: [
                     [1, 1],
                     [2, 2],
@@ -569,12 +517,8 @@ export const NOTIFY_CASES: NotifyCase[] = [
         },
     },
     {
-        name: "individual destinations switch to a shape",
-        edit: (e) => e.updateTransition(6, { dest: 8, points: undefined }),
-    },
-    {
-        name: "path_style: direct becomes FTL (the next FTL inherits from it)",
-        solo: true, // the sequence has already made T1 shapeless (I-T5)
+        name: "path_style: direct becomes FTL (the next FTL starts from its targets)",
+        solo: true, // kept out of the sequence, so T1 stays direct there
         edit: (e) =>
             e.updateTransition(1, {
                 style: "follow_the_leader",
@@ -604,7 +548,7 @@ export const NOTIFY_CASES: NotifyCase[] = [
         },
     },
     {
-        name: "order_mode: inherit becomes slot",
+        name: "order_mode: inherit becomes slot (the order is the slots' either way, R-13′)",
         edit: (e) => e.updateTransition(2, { order: "slot" }),
     },
     {
@@ -675,7 +619,7 @@ export const NOTIFY_CASES: NotifyCase[] = [
         name: "coalescing: a transition edited and then deleted in one batch",
         solo: true,
         edit: (e) => {
-            e.updateTransition(5, { dest: 1, slots: 1 });
+            e.updateTransition(5, { points: [[3, 3]], slots: 1 });
             e.deleteTransition(5);
         },
     },

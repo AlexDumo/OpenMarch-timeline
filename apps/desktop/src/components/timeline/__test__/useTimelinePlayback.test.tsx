@@ -16,6 +16,7 @@ import {
     pageFlags,
     playbackStep,
     previewBounds,
+    selectionOfPage,
 } from "@/timeline/timelinePlayhead";
 import {
     loopBounds,
@@ -67,6 +68,24 @@ describe("pages as flags", () => {
             { id: 2, flag: 17, range: { start: 9, end: 17 } },
         ]);
         expect(pageFlags([])).toEqual([]);
+    });
+
+    it("starts a page's box at its own first count after a count-in, as the page grid does", () => {
+        // Page 1 starts on beat 5: beats 1-4 are a count-in that belongs to no page
+        const countIn = pagesOf([0], [5, 6, 7, 8], [9, 10, 11, 12]);
+        const flags = pageFlags(countIn);
+        expect(flags.map((f) => f.range)).toEqual([
+            null,
+            { start: 5, end: 9 },
+            { start: 9, end: 13 },
+        ]);
+        expect(selectionOfPage(flags[1]!)).toEqual({
+            kind: "range",
+            start: 5,
+            end: 9,
+        });
+        expect(navigationTarget(countIn, 0, "next-page")?.page.id).toBe(1);
+        expect(navigationTarget(countIn, 9, "previous-page")?.page.id).toBe(0);
     });
 
     it("finds the page containing or ending at the playhead", () => {
@@ -158,6 +177,7 @@ describe("play", () => {
                 start: 3,
                 end: 9,
                 marcherIds: new Set([1]),
+                page: false,
             },
         ]);
         store().isolate(1);
@@ -518,6 +538,7 @@ describeDbTests("useTimelinePlayback", (it) => {
                     start: 9,
                     end: 17,
                     marcherIds: new Set([1]),
+                    page: false,
                 },
             ]);
             store().isolate(1);
@@ -630,6 +651,7 @@ describeDbTests("useTimelinePlayback", (it) => {
                     start: 9,
                     end: 17,
                     marcherIds: new Set([1]),
+                    page: false,
                 },
             ]);
             store().isolate(1);

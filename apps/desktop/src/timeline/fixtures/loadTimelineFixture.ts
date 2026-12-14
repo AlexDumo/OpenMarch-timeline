@@ -5,20 +5,35 @@ import { transactionWithHistory } from "@/db-functions/history";
 import { createMarchersInTransaction } from "@/db-functions/marcher";
 import { updateMarcherHomesInTransaction } from "@/db-functions/marcherHome";
 import { createTimelinesInTransaction } from "@/db-functions/timelines";
-import { createTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
 import {
     createTimelineTransitionsInTransaction,
     type TimelinePathParams,
 } from "@/db-functions/timelineTransitions";
 import { createTimelineAssignmentsInTransaction } from "@/db-functions/timelineAssignments";
-import type { PathParams, TransitionRow } from "@openmarch/core";
+import { assertValid } from "@/db-functions/timelineErrors";
+import {
+    markExactPathModelInTransaction,
+    markLaneModelInTransaction,
+} from "@/db-functions/timelineLanes";
+import {
+    checkExactPath,
+    validateLaneOffset,
+    validateRouteGeometry,
+    type PathParams,
+    type TransitionRow,
+} from "@openmarch/core";
 import type { FixtureTimeline, TimelineFixture } from "./fixtureTypes";
 
 /**
  * Writes a fixture into the open file (docs/timeline/phases/05-rendering.md P5.7): new marchers,
- * timelines, shapes, transitions and assignments, through the timeline db-functions, as ONE
- * undoable edit. Existing rows are left alone, so a fixture can be loaded into any file; its
- * marchers get a drill prefix of their own, numbered after any that already use it.
+ * timelines, transitions and assignments, through the timeline db-functions, as ONE
+ * undoable edit. A follow-the-leader move with no trail is written as a direct move to the same
+ * spots, as migration 0033 writes one into a stored shape: a stored follow-the-leader move needs a
+ * trail (I-T5′). The fixture's timelines are moves drawn by hand (no page labels them), so their
+ * layers are worked out from the rule when the edit ends (ADR 0012 §8.2). Existing rows are left alone, so a fixture can be loaded into any file; its
+ * marchers get a drill prefix of their own, numbered after any that already use it. A fixture's
+ * routes and the lanes on them (spec v0.10 J.1) are written too, frames and exact paths included;
+ * a follow-the-leader trail route is not.
  */
 
 /** The drill prefix of fixture marchers. */
@@ -35,17 +50,23 @@ export interface LoadTimelineFixtureOptions {
 /** The database id of each fixture id, by table. */
 export interface LoadedTimelineFixture {
     marchers: Map<number, number>;
-    shapes: Map<number, number>;
     transitions: Map<number, number>;
     timelines: Map<number, number>;
     assignments: Map<number, number>;
+    routes: Map<number, number>;
+    lanes: Map<number, number>;
 }
+
+/** The style a transition is stored with: follow-the-leader needs a trail, else it goes direct. */
+const storedStyle = (t: TransitionRow): TransitionRow["style"] =>
+    t.style === "follow_the_leader" && t.route == null ? "direct" : t.style;
 
 /** Path params in the db-functions' shape: one of `{bulge}`, `{waypoints}` or null, by style. */
 const pathParamsFor = (t: TransitionRow): TimelinePathParams => {
     const params: PathParams | null = t.params;
-    if (t.style === "arc") return { bulge: params?.bulge ?? 0 };
-    if (t.style === "follow_the_leader")
+    const style = storedStyle(t);
+    if (style === "arc") return { bulge: params?.bulge ?? 0 };
+    if (style === "follow_the_leader")
         return { waypoints: params?.waypoints ?? [] };
     return null;
 };
@@ -98,10 +119,11 @@ export async function writeTimelineFixtureInTransaction({
     const { show } = fixture;
     const loaded: LoadedTimelineFixture = {
         marchers: new Map(),
-        shapes: new Map(),
         transitions: new Map(),
         timelines: new Map(),
         assignments: new Map(),
+        routes: new Map(),
+        lanes: new Map(),
     };
     const need = (map: Map<number, number>, id: number, what: string) => {
         const mapped = map.get(id);
@@ -149,19 +171,7 @@ export async function writeTimelineFixtureInTransaction({
             timelineOf.set(t, createdTimelines[i]!.id);
     });
 
-    // Shapes
-    const shapeIds = Object.keys(show.shapes).map(Number);
-    const createdShapes = await createTimelineShapesInTransaction({
-        tx,
-        newShapes: shapeIds.map((id) => ({
-            name: `${fixture.name} S${id}`,
-            kind: show.shapes[id]!.kind,
-            geometry: show.shapes[id]!.geometry,
-        })),
-    });
-    shapeIds.forEach((id, i) => loaded.shapes.set(id, createdShapes[i]!.id));
-
-    // Transitions, each with its shape or its individual destinations
+    // Transitions, each with its individual destinations
     const transitions = Object.values(show.transitions);
     const createdTransitions = await createTimelineTransitionsInTransaction({
         tx,
@@ -170,14 +180,8 @@ export async function writeTimelineFixtureInTransaction({
             startBeat: t.start + beatOffset,
             endBeat: t.end + beatOffset,
             slotCount: t.slots,
-            destination:
-                t.dest === null
-                    ? { kind: "individual", points: t.points ?? [] }
-                    : {
-                          kind: "shape",
-                          shapeId: need(loaded.shapes, t.dest, "shape"),
-                      },
-            pathStyle: t.style,
+            destination: { kind: "individual", points: t.points ?? [] },
+            pathStyle: storedStyle(t),
             pathParams: pathParamsFor(t),
             orderMode: t.order,
         })),
@@ -185,6 +189,47 @@ export async function writeTimelineFixtureInTransaction({
     transitions.forEach((t, i) =>
         loaded.transitions.set(t.id, createdTransitions[i]!.id),
     );
+
+    // Routes, then the lanes that walk them (spec v0.10 J.1)
+    for (const [id, route] of Object.entries(show.routes ?? {})) {
+        assertValid(validateRouteGeometry(route.geometry), "route");
+        if (route.exact && checkExactPath(route.exact).length > 0)
+            throw new Error(
+                `${fixture.name}: route ${id} has a broken exact path`,
+            );
+        const created = (await tx
+            .insert(schema.timeline_routes)
+            .values({
+                geometry: JSON.stringify(route.geometry),
+                exact_path: route.exact ? JSON.stringify(route.exact) : null,
+            })
+            .returning()
+            .get())!;
+        loaded.routes.set(Number(id), created.id);
+    }
+    for (const [id, lane] of Object.entries(show.lanes ?? {})) {
+        assertValid(validateLaneOffset(lane.offset), "lane");
+        const created = (await tx
+            .insert(schema.timeline_lanes)
+            .values({
+                transition_id: need(
+                    loaded.transitions,
+                    lane.transition,
+                    "transition of lane",
+                ),
+                slot_index: lane.slot,
+                route_id: need(loaded.routes, lane.route, "route of lane"),
+                offset_x: lane.offset?.[0] ?? null,
+                offset_y: lane.offset?.[1] ?? null,
+                adjust: lane.adjust ? JSON.stringify(lane.adjust) : null,
+            })
+            .returning()
+            .get())!;
+        loaded.lanes.set(Number(id), created.id);
+    }
+    if (loaded.lanes.size > 0) await markLaneModelInTransaction(tx);
+    if (Object.values(show.routes ?? {}).some((r) => r.exact))
+        await markExactPathModelInTransaction(tx);
 
     // Assignments
     const createdAssignments = await createTimelineAssignmentsInTransaction({

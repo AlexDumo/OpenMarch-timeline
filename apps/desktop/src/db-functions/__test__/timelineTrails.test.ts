@@ -48,7 +48,6 @@ keepFixturesInPageMode("its tests convert the show themselves");
 
 const TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -247,7 +246,6 @@ describeDbTests("Follow a drawn trail (AP-T1 to AP-T6)", (it) => {
             .get())!;
         expect(transition).toMatchObject({
             timeline_id: f.timeline.id,
-            dest_shape_id: null,
             path_style: "follow_the_leader",
             order_mode: "slot",
             route_id: result.routeId,

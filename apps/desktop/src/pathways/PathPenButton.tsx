@@ -15,16 +15,29 @@ export const TOOL_BUTTON =
 /**
  * The toolbar's Path pen (pathways step 1): runs `pathPen` (P), lit while it draws. With no marcher
  * selected it's greyed and its tooltip says why; with several it draws a group path (step 15).
- * Follow sits beside it.
+ * Follow sits beside it; with a placed loop shape selected, or one of its marchers (`slides`), it
+ * slides the shape round (bean council D7).
  */
-export function PathPenButton({ performers }: { performers: number }) {
-    // Lit for the kind being drawn: a path, or a trail (Follow, pathways step 4)
+export function PathPenButton({
+    performers,
+    slides = false,
+}: {
+    performers: number;
+    slides?: boolean;
+}) {
+    // Lit for the kind being drawn: a path, or a trail (Follow, pathways step 4) or a slide
     const drawing = usePathPenStore(
-        (s) => s.session?.phase === "drawing" && !s.session.target.trail,
+        (s) =>
+            s.session?.phase === "drawing" &&
+            !s.session.target.trail &&
+            !s.session.slide,
     );
     const following = usePathPenStore(
-        (s) => s.session?.phase === "drawing" && !!s.session.target.trail,
+        (s) =>
+            s.session?.phase === "drawing" &&
+            (!!s.session.target.trail || !!s.session.slide),
     );
+    const followRefused = performers < 2 && !slides;
     const followLabel = tolgee.t("actions.path.follow", "Follow");
     const refusal = penRefusal(performers);
     const label = tolgee.t("actions.path.pen", "Path pen");
@@ -56,23 +69,28 @@ export function PathPenButton({ performers }: { performers: number }) {
             </Tip>
             <Tip
                 label={
-                    performers < 2
+                    followRefused
                         ? `${followLabel}: ${tolgee.t(
                               "pathways.refusals.followTwo",
                               "Select the marchers of a line (two or more) to follow a trail",
                           )}`
-                        : tolgee.t(
-                              "pathways.toolbar.followTip",
-                              "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
-                          )
+                        : slides
+                          ? tolgee.t(
+                                "pathways.toolbar.followSlideTip",
+                                "Follow: drag any marcher round the selected shape, and everyone slides round it with them",
+                            )
+                          : tolgee.t(
+                                "pathways.toolbar.followTip",
+                                "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
+                            )
                 }
-                action={performers < 2 ? undefined : "followTrail"}
+                action={followRefused ? undefined : "followTrail"}
             >
                 <span {...orderHover}>
                     <ActionButton
                         action="followTrail"
                         tooltip=""
-                        disabled={performers < 2}
+                        disabled={followRefused}
                         aria-pressed={following}
                         aria-label={followLabel}
                         data-testid="toolbar-follow-trail"

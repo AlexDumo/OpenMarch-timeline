@@ -197,7 +197,6 @@ describeDbTests("gap 8: the delete toast's Undo after a later edit", (it) => {
             "timeline_slot_destinations",
             "timeline_assignments",
             "timeline_transitions",
-            "timeline_shapes",
             "timelines",
         ])
             await db.run(sql.raw(`DELETE FROM ${table}`));

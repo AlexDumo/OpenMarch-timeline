@@ -9,6 +9,7 @@ import {
 import { changeFiles, type BoxParams } from "../box/boxGeometry";
 import { samePivot, type ShapeFrame } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
+import { sameDrawnTurn } from "../frame/drawnTurn";
 import {
     centerPivot,
     dragShape,
@@ -21,9 +22,12 @@ import type { AnyToolKind, ToolEnv } from "../tool/toolKind";
 import type { ShapeContext, Slot, XY } from "../types";
 import type { PlacedBox } from "./placedBox";
 import { sameParams } from "./commitBox";
-import { distributionOf } from "../distribute/modes";
 import { leastTravelOnto } from "../leastTravel";
 import { placedAlong, placedOrderChoice } from "./placedOrder";
+import { distributionOf } from "../distribute/modes";
+import { layoutOf } from "./layoutOf";
+
+export { layoutOf };
 
 /**
  * A selected placed shape, edited in place (docs/timeline/research/shapes/07-placed-boxes.md): its
@@ -74,7 +78,14 @@ export function pressLive(live: LiveBox, at: XY, env: ToolEnv): LiveBox | null {
 export function moveLive(live: LiveBox, at: XY, env: ToolEnv): LiveBox {
     const g = live.gesture;
     if (!g) return live;
-    const params = dragShape(live.box.kind, live.box.spots, g, at, env);
+    const params = dragShape(
+        live.box.kind,
+        live.box.spots,
+        g,
+        at,
+        env,
+        live.params,
+    );
     return { ...live, params, pointer: at };
 }
 
@@ -88,15 +99,6 @@ const sameFrame = (a: ShapeFrame, b: ShapeFrame) =>
     a.flipY === b.flipY;
 
 /**
- * How a closed shape is filled, as text to compare; empty for an open kind. The box's file count
- * is in it, so a change of count across reads as a new layout.
- */
-const layoutOf = (kind: AnyToolKind, params: unknown, spots: number) => {
-    const d = distributionOf(kind, params, spots);
-    return d ? JSON.stringify(d) : "";
-};
-
-/**
  * Whether `a` and `b` are the same shape as far as anyone can see: the same frame, pivot, fill
  * and numbers. What a kind keeps besides (a recipe's old fields) doesn't count, so a press that
  * changes nothing saves nothing.
@@ -105,6 +107,8 @@ function sameShape(kind: AnyToolKind, spots: number, a: unknown, b: unknown) {
     return (
         sameFrame(kind.frameOf(a, spots), kind.frameOf(b, spots)) &&
         samePivot(pivotOf(a), pivotOf(b)) &&
+        // Turned a whole turn round is the same frame, but a move to it wheels (#355)
+        sameDrawnTurn(a, b) &&
         layoutOf(kind, a, spots) === layoutOf(kind, b, spots) &&
         // A line's corner moves inside the same frame (#524)
         JSON.stringify(kind.outline?.(a, spots)) ===
@@ -119,10 +123,20 @@ function sameShape(kind: AnyToolKind, spots: number, a: unknown, b: unknown) {
 export const clearLiveSelection = (live: LiveBox): LiveBox =>
     live.selected ? { ...live, selected: null } : live;
 
-/** Whether `params` lays `box` out on a new lattice, so its members are laid out again */
+/** How a closed shape is filled, as text to compare; empty for an open kind */
+const fillOf = (kind: AnyToolKind, params: unknown, spots: number): string => {
+    const d = distributionOf(kind, params, spots);
+    return d ? JSON.stringify(d) : "";
+};
+
+/**
+ * Whether `params` fills `box` on a new lattice, so its members are dealt out again. Only the fill
+ * counts here, not {@link layoutOf}'s other numbers: a Line's slant or rows apart, or a group's
+ * stretch, moves members along with their spots.
+ */
 export const newLayout = (box: PlacedBox, params: unknown): boolean =>
-    layoutOf(box.kind, params, box.spots) !==
-    layoutOf(box.kind, box.params, box.spots);
+    fillOf(box.kind, params, box.spots) !==
+    fillOf(box.kind, box.params, box.spots);
 
 /**
  * A click as the field editor tells it: `double` for a double-click's second click, and `ownFirst`
@@ -270,6 +284,10 @@ export const liveFiles = (
  * so the fewest marchers move: any holes close up (a slot number means another place in a
  * different grid). A Line is laid out again in its recipe's order (#528), on its own spots: Keep
  * order and Reverse follow the members' order along it as saved, and any holes stay.
+ *
+ * A member's spot is the one `box` lists it on: at a count the shape is only carried onto, the
+ * spot it stands on (`boxesAt`, ADR 0006 §9.3), so the first edit there keeps members swapped by
+ * hand, or slid round the shape, where they stand rather than sending them back.
  */
 export function liveTargets(
     box: PlacedBox,

@@ -20,7 +20,7 @@ import { sampleMarcherPath } from "./timelineSamples";
  *   stolen out, R-4) or F only resumes it with a catch-up (`resume`, D-12): F's planned path for it
  *   over those beats, gray and dashed. Planned means as if nothing had stolen it: a throwaway
  *   resolver over F's transitions alone, with every member starting where it really is at F's start
- *   (the `sampleShape` pattern in `timelineMoveHelpers.ts`).
+ *   (a resolver over a throwaway show).
  * - **context**: the move that takes the member out of F, drawn over its own whole span (one hop),
  *   in that move's color, so a move that runs past F's end shows.
  * - **origin**, **destination**, **ghost end** and **forks**: where the member starts, where it
@@ -89,8 +89,8 @@ export interface BuildFocusSceneInput {
     };
     /** Every assignment row in F */
     readonly members: readonly FocusMemberSlot[];
-    /** The host's snapshot: F's transitions and the shapes they use are read from it */
-    readonly snapshot: Pick<TimelineSnapshot, "transitions" | "shapes">;
+    /** The host's snapshot: F's transitions are read from it */
+    readonly snapshot: Pick<TimelineSnapshot, "transitions">;
     /** The timeline each transition belongs to, for context colors */
     readonly timelineOfTransition: ReadonlyMap<number, number>;
     /** A timeline's color, as the strip draws it */
@@ -120,8 +120,7 @@ const sample = (
 /**
  * F's planned paths: a resolver over F's rows only, where each member holds at its real position
  * at F's start and then follows its rows in F as if no other move took it. Null when a row's
- * transition isn't in the snapshot. Known gap: a follow-the-leader transition that inherits its
- * order from a transition outside F falls back to slot order here (D-ORDER-FALLBACK).
+ * transition isn't in the snapshot.
  */
 export function planResolver(
     input: Pick<
@@ -144,7 +143,6 @@ export function planResolver(
             id,
             home: resolver.positionAt(id, timeline.start),
         })),
-        shapes: snapshot.shapes,
         transitions,
         assignments: members.map((m, i) => ({
             id: i + 1,

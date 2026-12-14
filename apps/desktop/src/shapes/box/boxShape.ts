@@ -2,6 +2,8 @@ import { blockKind, type BlockParams } from "../kinds/block";
 import { distribute } from "../distribute/distribute";
 import { rectRegion, type Region } from "../distribute/region";
 import type { ShapeKind, Slot, XY } from "../types";
+import { OUTLINE_MIN } from "../distribute/outline";
+import { polygonLoop, type KindLoop } from "../geometry/loop";
 import {
     boxCorners,
     boxDistribution,
@@ -100,3 +102,14 @@ export const boxShape: ShapeKind<BoxParams> = {
         return [[...corners, corners[0]!]];
     },
 };
+
+/**
+ * The box's loop (`ToolKind.loop`): in Outline, round its edge from spot to spot in slot order,
+ * every corner holding one, so the legs are straight. Null in Files and Spread, for fewer than
+ * {@link OUTLINE_MIN} (a line across the front) and for a recipe from before box v1.
+ */
+export function boxLoop(p: BoxParams, n: number): KindLoop | null {
+    if (isPreBox(p) || n < OUTLINE_MIN) return null;
+    if (boxDistribution(p).mode !== "outline") return null;
+    return polygonLoop(boxSpots(p, n));
+}

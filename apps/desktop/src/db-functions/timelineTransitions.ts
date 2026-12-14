@@ -1,11 +1,9 @@
 import type { DbConnection } from "./types";
 import { transactionWithHistory } from "./history";
 import {
-    setTimelineTransitionDestinationInTransaction,
     updateTimelineTransitionsInTransaction,
     type DatabaseTimelineTransition,
     type ModifiedTimelineTransitionArgs,
-    type TimelineTransitionDestination,
 } from "./timelineTransitionsInTransaction";
 
 export * from "./timelineTransitionsInTransaction";
@@ -33,21 +31,3 @@ export const updateTimelineTransition = async ({
     );
     return row!;
 };
-
-/** `setTimelineTransitionDestinationInTransaction` as one undoable edit (P8.3). */
-export const setTimelineTransitionDestination = async ({
-    db,
-    transitionId,
-    destination,
-}: {
-    db: DbConnection;
-    transitionId: number;
-    destination: TimelineTransitionDestination;
-}): Promise<DatabaseTimelineTransition> =>
-    await transactionWithHistory(db, "setTimelineTransitionDestination", (tx) =>
-        setTimelineTransitionDestinationInTransaction({
-            tx,
-            transitionId,
-            destination,
-        }),
-    );

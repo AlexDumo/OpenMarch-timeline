@@ -20,6 +20,7 @@ import type {
 } from "../types";
 import { validatePathParams } from "../validate";
 import { mulberry32 } from "./showGenerators";
+import { lineSpots, shapeSpots } from "./shapeSpots";
 // @ts-expect-error: the spec's reference implementation is plain JavaScript
 import { makeOracle } from "../../../../../docs/timeline/ref/oracle.mjs";
 
@@ -48,7 +49,8 @@ const geometry = (
 
 /**
  * M1, M2, M3 stand on a line at (0,0), (4,0), (8,0) and follow the leader over [0, 16) into the
- * line (20,10) to (20,22). Slot order, so M3 leads. `points` are the trail route's.
+ * line (20,10) to (20,22): one end spot per slot, evenly along it. Slot order, so M3 leads.
+ * `points` are the trail route's.
  */
 function trailShow(
     points: RoutePoint[] | null,
@@ -56,23 +58,12 @@ function trailShow(
 ): TimelineSnapshot {
     return {
         marchers: HOMES.map((home, i) => ({ id: i + 1, home })),
-        shapes: {
-            1: {
-                kind: "line",
-                geometry: {
-                    points: [
-                        [20, 10],
-                        [20, 22],
-                    ],
-                },
-            },
-        },
         transitions: {
             1: {
                 id: 1,
                 start: 0,
                 end: 16,
-                dest: 1,
+                points: lineSpots([20, 10], [20, 22], over.slots ?? 3),
                 slots: 3,
                 style: "follow_the_leader",
                 order: "slot",
@@ -384,7 +375,7 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
             id: t.id,
             start: t.start,
             end: t.end,
-            dest: t.dest,
+            points: t.points,
             slots: t.slots,
             style: t.style,
             order: t.order,
@@ -495,26 +486,28 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
                         : { waypoints: [] },
                 order: R() < 0.5 ? "slot" : "inherit",
             });
-            const shape = R();
-            if (shape < 0.3) {
-                // no shape (R-13′): the end spots, unevenly spaced
-                const t = db.transitions[1]!;
-                t.dest = null;
-                t.points = [
+            const spots = R();
+            if (spots < 0.3)
+                // the end spots, unevenly spaced
+                db.transitions[1]!.points = [
                     [20, 10],
                     [22, 13],
                     [20, 22],
                 ];
-            } else if (shape < 0.6)
-                db.shapes[1] = {
-                    kind: "circle",
-                    geometry: {
-                        center: [30, 20],
-                        radius: 6,
-                        start_angle: 1,
-                        clockwise: R() < 0.5,
+            else if (spots < 0.6)
+                // the end spots round a circle (R-13′: the line through them)
+                db.transitions[1]!.points = shapeSpots(
+                    {
+                        kind: "circle",
+                        geometry: {
+                            center: [30, 20],
+                            radius: 6,
+                            start_angle: 1,
+                            clockwise: R() < 0.5,
+                        },
                     },
-                };
+                    3,
+                );
             const res = createCachedResolver(clone(db));
             const oracle = createOracle(clone(db));
             const speed = 400 / 16; // far above any member's speed here
@@ -552,18 +545,17 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
                         ? { waypoints: [], reverse: true }
                         : { waypoints: [] },
             });
-            const shape = R();
-            if (shape < 0.4) {
-                const t = db.transitions[1]!;
-                t.dest = null;
-                t.points = [
+            const spots = R();
+            if (spots < 0.4) {
+                db.transitions[1]!.points = [
                     [20, 10],
                     [22, 13],
                     [20, 22],
                 ];
-            } else if (shape < 0.7) {
-                // a vacant slot, into the shape
+            } else if (spots < 0.7) {
+                // a vacant slot, at the line's far end
                 db.transitions[1]!.slots = 4;
+                db.transitions[1]!.points = lineSpots([20, 10], [20, 22], 4);
             }
             // Sometimes a gap in the line, or a join partway
             const gap = R();
@@ -585,13 +577,13 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
         }
     }, 30_000);
 
-    it("QA-TR-15: Reverse into a shape with a vacant slot, worked by hand (R-12′)", () => {
-        // QA-TR-1's line, trail and end line, with four slots for three marchers: the samples are
+    it("QA-TR-15: Reverse into end spots with a vacant slot, worked by hand (R-12′, R-13′)", () => {
+        // QA-TR-1's line, trail and end line, with four slots for three marchers: the spots are
         // (20,10), (20,14), (20,18) and (20,22). Reversed, M1 leads from (0,0); the line-up runs
         // (8,0), (4,0), (0,0), so startDist is 0, 4, 8 for M3, M2, M1; the drawn part is 14 + 10
-        // + √180 to the far end (20,22), the entrance, so destOffset = 32 + √180. Member q of
-        // m = 3 takes sample 2 − q, entered from the far end: M3 sample 2 (4 in), M2 sample 1
-        // (8 in), M1 sample 0 (12 in). The entrance's own spot, sample 3, is left vacant.
+        // + √180 to the far end (20,22), the entrance, so destOffset = 32 + √180. Each member
+        // takes its own slot's spot, entered from the far end: M3 slot 2 (4 in), M2 slot 1
+        // (8 in), M1 slot 0 (12 in). The entrance's own spot, slot 3, is left vacant.
         const db = trailShow(TWO_CORNERS, {
             slots: 4,
             params: { waypoints: [], reverse: true },
@@ -651,9 +643,9 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
         [26, 21],
     ];
     const spotsShow = (over: Partial<TransitionRow> = {}) =>
-        trailShow(TWO_CORNERS, { dest: null, points: SPOTS, ...over });
+        trailShow(TWO_CORNERS, { points: SPOTS, ...over });
 
-    it("QA-TR-11: with no shape the line runs through the end spots, and each member lands on its own, bit for bit (R-13′)", () => {
+    it("QA-TR-11: the line runs through the end spots, and each member lands on its own, bit for bit (R-13′)", () => {
         for (const [name, r] of both(spotsShow())) {
             const e = r.ftlEntry(1);
             // destOffset 30; the spots are 0, 3 and 13 along the line through them
@@ -712,7 +704,7 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
                 }
     });
 
-    it("QA-TR-13: with no shape every row ends on its own slot's spot, whoever is missing or joins late (R-13′)", () => {
+    it("QA-TR-13: every row ends on its own slot's spot, whoever is missing or joins late (R-13′)", () => {
         // M2 gone: its spot stays empty, the line-up skips it, nobody else's end moves
         const gap = spotsShow();
         gap.assignments = gap.assignments.filter((r) => r.marcher !== 2);
@@ -731,7 +723,7 @@ describe("follow a drawn trail (spec R-9′, pathways step 4)", () => {
             expect(same(r.positionAt(1, 16), SPOTS[0]!)).toBe(true);
             expect(same(r.positionAt(3, 16), SPOTS[2]!)).toBe(true);
         }
-        // `inherit` is not read with no shape: the order is the slots'
+        // `inherit` is not read: the order is the slots'
         const inherit = spotsShow({ order: "inherit" });
         for (const [, r] of both(inherit))
             expect(r.ftlEntry(1).orderSource).toEqual({

@@ -5,10 +5,13 @@ import { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
 import { refuse } from "./timelineErrors";
 import { setTimelineRangeInTransaction } from "./timelineTransitionsInTransaction";
-import { updateTimelineAssignmentsInTransaction } from "./timelineAssignments";
-import { pageTakeoverRefusal, readPageBoxes } from "./timelineMoveNames";
-import { pageTimelineIds } from "@/timeline/timelineViewModel";
+import { readPageMoveIds } from "./timelinePageMoves";
+import {
+    deriveLayersInTransaction,
+    liftToTemporaryLayersInTransaction,
+} from "./timelineLayers";
 import { ensureCountsInTransaction } from "./endlessCounts";
+import { clearRankEdgesInTransaction } from "./timelineAssignments";
 import { SHOW_START_BEAT } from "@/timeline/timeMap";
 
 /**
@@ -64,15 +67,12 @@ export interface TimelineResizeLimits {
     /**
      * The ranges of other stored timelines that share a marcher with this one; a resize can't land
      * on one (resize-move E8; spec §6.2 L-4: one marcher can't have two moves over the same
-     * counts). A move with none of the same marchers may share a range (UI-25, owner 2026-10-18),
-     * except a page's own move this one would take over (`pageTakeover`, `pageMoveTakenOver`)
+     * counts). A move with none of the same marchers may share a range (UI-25, owner 2026-10-18)
      */
     readonly taken: readonly {
         readonly timelineId: number;
         readonly start: number;
         readonly end: number;
-        /** Landing here would make this move the page's own move (`pageMoveTakenOver`) */
-        readonly pageTakeover?: boolean;
     }[];
 }
 
@@ -88,9 +88,9 @@ export interface ResizeRow {
 export interface ResizeOtherRow extends ResizeRow {
     readonly timelineId: number;
     /**
-     * The row is in a page's own timeline (the one its page box stands for, UI-25). A move grows
-     * over those whatever their layer: it goes above them (`growOverLayers`), and the page's
-     * move for that marcher catches up after it (owner, 2026-10-16)
+     * The row is in a page's own move (`timeline_page_moves`). A move grows over those whatever
+     * their layer: a move drawn by hand ranks above them (ADR 0012 §8.2), and the page's move for
+     * that marcher catches up after it (owner, 2026-10-16)
      */
     readonly pageMove?: boolean;
 }
@@ -98,8 +98,7 @@ export interface ResizeOtherRow extends ResizeRow {
 /**
  * Whether row `a` of a move over `range` may be raised over a page's own moves: not when the
  * marcher has another row over the move at a higher layer, which the raised row would then
- * override (that row may be a page's own move too). Both `timelineResizeLimits` and
- * `growOverLayers` follow it, so a resize never raises a row it wasn't let through for.
+ * override (that row may be a page's own move too).
  */
 const canRiseOverPageMoves = (
     a: ResizeRow,
@@ -140,8 +139,7 @@ const tighter = (
  * edge do.
  *
  * A page's own moves (`pageMove`) don't stop an edge either, whatever their layer (owner,
- * 2026-10-16, for a move split off a page, which sits on the page's layer): the resize puts the
- * marcher's row above them (`growOverLayers`). Unless the marcher has another row over the move
+ * 2026-10-16): a move drawn by hand ranks above them (ADR 0012 §8.2). Unless the marcher has another row over the move
  * at a higher layer than its own, which the raised row would then override: then they stop it
  * as any move does.
  */
@@ -307,17 +305,7 @@ async function readResizeInputs(
             .where(ne(L.id, timelineId))
             .all()
     ).map((t) => ({ timelineId: t.timelineId, start: t.start, end: t.end }));
-    const pages = pageTimelineIds(
-        [
-            ...taken.map((t) => ({ id: t.timelineId, ...t })),
-            {
-                id: timelineId,
-                start: timeline.start_beat,
-                end: timeline.end_beat,
-            },
-        ],
-        await readPageBoxes(db),
-    );
+    const pages = await readPageMoveIds(db);
     return {
         timelineId,
         start: timeline.start_beat,
@@ -332,14 +320,9 @@ async function readResizeInputs(
         others: others.map((o) =>
             pages.has(o.timelineId) ? { ...o, pageMove: true } : o,
         ),
-        // Only moves with one of the same marchers: the rest may share the range (L-4). But not a
-        // newer page's own move, which landing on its counts would take over (UI-25)
-        taken: taken.flatMap((t) =>
-            others.some((o) => o.timelineId === t.timelineId)
-                ? [t]
-                : pages.has(t.timelineId) && timelineId < t.timelineId
-                  ? [{ ...t, pageTakeover: true }]
-                  : [],
+        // Only moves with one of the same marchers: the rest may share the range (L-4)
+        taken: taken.filter((t) =>
+            others.some((o) => o.timelineId === t.timelineId),
         ),
     };
 }
@@ -351,43 +334,6 @@ export async function readTimelineResizeLimits(
 ): Promise<TimelineResizeLimits | null> {
     const inputs = await readResizeInputs(db, timelineId);
     return inputs && timelineResizeLimits(inputs);
-}
-
-/**
- * The layer each of a resized move's rows goes to (by assignment id), for the rows the new range
- * grows over a page's own moves at the same or a higher layer: one above the highest of them, so
- * the move overrides them there and the page's move catches up after it (R-5). Rows that grow
- * over nothing of the kind keep their layer, and so do rows that can't rise
- * (`canRiseOverPageMoves`): they grow underneath, as over any higher move, and
- * `timelineResizeLimits` stopped their edges at the page moves beyond.
- */
-export function growOverLayers(
-    own: readonly (ResizeRow & { readonly id: number })[],
-    others: readonly ResizeOtherRow[],
-    from: { readonly start: number; readonly end: number },
-    to: { readonly start: number; readonly end: number },
-): Map<number, number> {
-    const out = new Map<number, number>();
-    for (const a of own) {
-        if (!canRiseOverPageMoves(a, others, from)) continue;
-        // The part of the new range this row gains (R-E1: rows anchored at a moved edge follow it)
-        const grown: { start: number; end: number }[] = [];
-        if (a.start === from.start && to.start < from.start)
-            grown.push({ start: to.start, end: from.start });
-        if (a.end === from.end && to.end > from.end)
-            grown.push({ start: from.end, end: to.end });
-        let layer = a.layer;
-        for (const o of others)
-            if (
-                o.pageMove &&
-                o.marcherId === a.marcherId &&
-                o.layer >= a.layer &&
-                grown.some((g) => o.start < g.end && g.start < o.end)
-            )
-                layer = Math.max(layer, o.layer + 1);
-        if (layer !== a.layer) out.set(a.id, layer);
-    }
-    return out;
 }
 
 /**
@@ -424,10 +370,7 @@ export function timelineResizeRefusal(
         }
     }
     const same = limits.taken.find((t) => t.start === start && t.end === end);
-    if (same)
-        return same.pageTakeover
-            ? pageTakeoverRefusal()
-            : text.t("timeline.refusals.resize.sameCounts");
+    if (same) return text.t("timeline.refusals.resize.sameCounts");
     return null;
 }
 
@@ -462,23 +405,32 @@ export async function resizeTimelineInTransaction({
         return { timelineId, from, to: from };
     const refusal = timelineResizeRefusal(limits, start, end);
     if (refusal) refuse(refusal);
-    // Over a page's own moves the rows go above them first, so the new range overlaps nothing on
-    // their layer (I-A3) and overrides those moves there
-    const raised = growOverLayers(inputs.own, inputs.others, from, {
-        start,
-        end,
-    });
-    if (raised.size > 0)
-        await updateTimelineAssignmentsInTransaction({
-            tx,
-            modifiedAssignments: [...raised].map(([id, layer]) => ({
-                id,
-                layer,
-            })),
-        });
+    // The rows go to temporary layers first, so the new range overlaps nothing on their layer
+    // (I-A3); their real layers are worked out from the rule after (spec §6.2 L-6)
+    await liftToTemporaryLayersInTransaction(
+        tx,
+        inputs.own.map((a) => a.id),
+    );
     // A move may run past the show's end; the counts it lands on are stored (endless counts)
     await ensureCountsInTransaction({ tx, through: end });
     await setTimelineRangeInTransaction({ tx, timelineId, start, end });
+    // A part of a cut move whose edge the designer moves ranks from that edge again (ADR 0012
+    // §8.2: a cut never changes who plays, until the designer moves the part)
+    if (start !== from.start)
+        await clearRankEdgesInTransaction(
+            tx,
+            inputs.own.filter((a) => a.start === from.start).map((a) => a.id),
+            { start: true, end: false },
+        );
+    if (end !== from.end)
+        await clearRankEdgesInTransaction(
+            tx,
+            inputs.own.filter((a) => a.end === from.end).map((a) => a.id),
+            { start: false, end: true },
+        );
+    await deriveLayersInTransaction(tx, [
+        ...new Set(inputs.own.map((a) => a.marcherId)),
+    ]);
     return { timelineId, from, to: { start, end } };
 }
 

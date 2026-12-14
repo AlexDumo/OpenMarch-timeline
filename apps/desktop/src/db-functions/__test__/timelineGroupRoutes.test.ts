@@ -19,7 +19,6 @@ import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { deleteTimeline } from "../timelineCommands";
 import { transactionWithHistory } from "../history";
 import { laneOffset, type DatabaseTimelineLane } from "../timelineLanes";
-import { setTimelineTransitionDestinationInTransaction } from "../timelineTransitionsInTransaction";
 import { removeAssignmentRowsInTransaction } from "../timelineMembership";
 import { drawRoute, readRoutes, removeRoute } from "../timelineRoutes";
 import { redrawPath, refitPath } from "../timelinePathEdits";
@@ -45,7 +44,6 @@ keepFixturesInPageMode("its tests convert the show themselves");
 
 const TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -1032,87 +1030,5 @@ describeDbTests("Group paths (AP-R8 to AP-R10)", (it) => {
             },
         ]);
         await expectOneUndoStep(db, before);
-    });
-
-    it("on a shaped move a group path writes only lanes: the move stays a shape, a reshape moves the walkers' end spots, Remove path leaves the shape (QA-AP-L1)", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        await convertPagesToTimeline(db);
-        const timeline = await page2(db);
-        const tr = (
-            await db
-                .select()
-                .from(schema.timeline_transitions)
-                .where(eq(schema.timeline_transitions.timeline_id, timeline.id))
-                .all()
-        )[0]!;
-        const block = (cols: number, spacing: number) =>
-            JSON.stringify({
-                origin: [250, 150],
-                rows: 4,
-                cols,
-                spacing: [spacing, spacing],
-            });
-        const shapeId = await transactionWithHistory(
-            db,
-            "shape",
-            async (tx) => {
-                const shape = (await tx
-                    .insert(schema.timeline_shapes)
-                    .values({
-                        kind: "block",
-                        geometry: block(Math.ceil(tr.slot_count / 4), 22.5),
-                    })
-                    .returning()
-                    .get())!;
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: tr.id,
-                    destination: { kind: "shape", shapeId: shape.id },
-                });
-                return shape.id;
-            },
-        );
-        const ids = (await resolverOf(db)).marcherIds().slice(0, 4);
-        const shaped = positions(await resolverOf(db), 30);
-        const before = await dataOf(db);
-        const drawn = await drawGroupRoute({
-            db,
-            timelineId: timeline.id,
-            marcherIds: ids,
-            points: await groupPoints(db, ids),
-        });
-        expect((await dataOf(db))["timeline_transitions"]).toEqual(
-            before["timeline_transitions"],
-        );
-        expect((await dataOf(db))["timeline_assignments"]).toEqual(
-            before["timeline_assignments"],
-        );
-        expect(
-            (await transitionOf(db, drawn.transitions[ids[0]!]!)).dest_shape_id,
-        ).toBe(shapeId);
-        await expectOneUndoStep(db, before);
-
-        // Reshape the end shape: the path walkers land on their new spots (step 15 froze them)
-        await transactionWithHistory(db, "reshape", (tx) =>
-            tx
-                .update(schema.timeline_shapes)
-                .set({ geometry: block(Math.ceil(tr.slot_count / 4), 30) })
-                .where(eq(schema.timeline_shapes.id, shapeId)),
-        );
-        const reshaped = await resolverOf(db);
-        const index = reshaped.marcherIds().indexOf(ids[3]!);
-        expect(reshaped.positionAt(ids[3]!, 17)).not.toEqual(
-            shaped[index]![68],
-        );
-        const lanes = await db.select().from(schema.timeline_lanes).all();
-        expect(lanes).toHaveLength(4);
-        expect((await performUndo(db)).success).toBe(true);
-
-        // Remove path: the block walks straight into its shape again, bit for bit as before
-        await removeRoute({ db, routeId: drawn.routeId });
-        expect(positions(await resolverOf(db), 30)).toEqual(shaped);
-        expect(await dataOf(db)).toEqual(before);
     });
 });

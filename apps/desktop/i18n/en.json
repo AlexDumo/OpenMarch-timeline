@@ -234,6 +234,10 @@
             "centerPivotKeywords": "pivot center centre reset turn flip around",
             "arc": "Shape: Arc",
             "discard": "Shape: Discard",
+            "removeFromShape": "Remove from shape",
+            "removeFromShapeKeywords": "remove take out drop open spot empty ring member shape",
+            "matchPreviousPage": "Make shape match previous page",
+            "matchPreviousPageKeywords": "match previous page same revert carry mark diamond shape change",
             "pickByHand": "Shape: Pick who goes where by hand",
             "previewMove": "Shape: Preview the move",
             "previewMoveKeywords": "preview play watch walk move stop"
@@ -438,6 +442,8 @@
             "followKeywords": "follow leader trail line snake file ftl reverse path",
             "reverse": "Reverse leader",
             "removeTrail": "Remove trail",
+            "unlinkFromShape": "Unlink from shape",
+            "unlinkFromShapeKeywords": "walk round shape link follow detach circle",
             "followPreview": "Preview the follow walk",
             "followEndsTrail": "Follow: ends from the trail",
             "followEndsKeep": "Follow: keep end spots",
@@ -676,7 +682,7 @@
             "title": "Split a page"
         },
         "deletePages": {
-            "description": "Deletes pages, as one undo step. With `moves` \"keep\", only the page flags go: each deleted page's counts join the page after it, and everyone's motion stays the same (this is how pages merge). With `moves` \"delete\", the pages' own moves go too and the page before each takes its counts: performers no longer go to the deleted pages' positions, so the pages after them may look different; the result counts those pages. Later pages are renumbered. The first page (Home, the starting positions) can't be deleted.",
+            "description": "Deletes pages, as one undo step. With `moves` \"keep\", only the page flags go: each deleted page's counts join the page after it, and everyone's motion stays the same (this is how pages merge). With `moves` \"delete\", every move inside the pages' counts goes too, moves drawn by hand included, a move that crosses a deleted page's edge is cut there, and the page before each takes its counts: performers no longer go to the deleted pages' positions, so the pages after them may look different; the result counts those pages. Later pages are renumbered. The first page (Home, the starting positions) can't be deleted.",
             "refusedHome": "The first page (Home) holds the starting positions and can't be deleted.",
             "step": "{count, plural, one {Delete a page} other {Delete # pages}}",
             "stepWithMoves": "{count, plural, one {Delete a page and its moves} other {Delete # pages and their moves}}",
@@ -755,7 +761,6 @@
             "unchanged": "These marchers already stand in this shape here, so nothing changed.",
             "warnings": {
                 "bigSteps": "These marchers would need steps bigger than the field's step size limit to reach their spots in the page's counts.",
-                "notInShape": "In Basic mode these marchers are on their spots, but aren't part of the shape: their last position on the page is at another count than the others'.",
                 "offField": "These marchers would stand off the field.",
                 "sameSpot": "These marchers would stand on the same spot.",
                 "tooClose": "These marchers would stand closer than one step apart."
@@ -838,7 +843,6 @@
                 "notFitted": "These marchers don't stand in a line, curve or arc where the page starts, so the line's order can't be told. Set it with set_marcher_order, or place them in a line first.",
                 "notOneMove": "The line can't end in one move on that page, so nothing was changed.",
                 "partWay": "Some of these marchers are in this move for only some of its counts, so they can't follow a trail here.",
-                "sharedShape": "This move takes these marchers into a shape they share with marchers not named, so they can't follow a trail on their own. Name the whole shape's line.",
                 "spotShared": "Another marcher shares a spot with one of these in this move. Include the marchers who share it.",
                 "takenOver": "Some of these marchers are taken over at the start of this move, so they would never walk a path in it.",
                 "tooShort": "The trail is too short. Give points farther from the leader."
@@ -948,10 +952,8 @@
                 "alreadyDefined": "These marchers already have a position of their own here, so they were left as they were.",
                 "alreadyHeld": "These marchers are already {heldLower} here, so they were left as they were.",
                 "arrivalFollowsLeader": "The move these marchers would hold from follows the leader, so they weren't {heldLower}.",
-                "arrivalInShape": "The move these marchers would hold from ends in a shape, so they weren't {heldLower}.",
                 "expertMoves": "These marchers' moves here overlap or use paths the hold can't take back, so they weren't {heldLower}.",
                 "followsLeader": "These marchers follow the leader here, so they weren't changed.",
-                "inShape": "These marchers are in a shape here, so they weren't {heldLower}.",
                 "midMove": "These marchers are partway through a move that runs across the page's edge, so they weren't changed.",
                 "noArrival": "The move before these marchers' hold ends without arriving there, so there is nothing to hold from.",
                 "noKeyframe": "These marchers have no position of their own at that count, so there was nothing to unset.",
@@ -2804,13 +2806,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Close up",
-                "hint": "Their spots stay empty. Undo puts them back.",
-                "many": "{count, plural, one {# left the box} other {# left the box}}",
-                "one": "{name} left the box",
-                "resplit": "Re-split"
-            },
             "params": {
                 "fewerAcross": "One fewer across",
                 "moreAcross": "One more across",
@@ -3041,7 +3036,6 @@
             "name": "{shape} {size}",
             "layoutSize": "{layout, select, full {Full} stagger {Stagger} rounded {Rounded} notched {Notched} other {Short back}} {size}",
             "editError": "Couldn't edit the shape",
-            "fillError": "Couldn't fill the shape",
             "summary": {
                 "empty": "{count, plural, one {# empty} other {# empty}}",
                 "steps": "{count, plural, one {{interval} step} other {{interval} steps}}"
@@ -3049,21 +3043,38 @@
             "groupError": "Couldn't group the marchers",
             "groupNeedsTwo": "Select 2 or more marchers to group them",
             "ungroupError": "Couldn't ungroup the shape",
-            "ungroupIsolated": "Ungroup this shape outside isolation: it comes from an earlier page",
-            "droppedAtFlag": {
-                "many": "{count, plural, one {# marcher isn't part of the shape at this flag anymore} other {# marchers aren't part of the shape at this flag anymore}}",
-                "one": "{name} isn't part of the shape at this flag anymore"
-            },
-            "leftOut": {
-                "hint": "A shape holds only marchers whose last mid-page position on this page is at the same count. Remove the positions that differ, then place the shape again.",
-                "many": "{count, plural, one {# marcher is on its spot, but isn't part of the shape} other {# marchers are on their spots, but aren't part of the shape}}",
-                "one": "{name} is on its spot, but isn't part of the shape"
-            },
-            "leftShape": {
-                "many": "{count, plural, one {# left the {shape, select, block {box} circle {circle} other {shape}}} other {# left the {shape, select, block {box} circle {circle} other {shape}}}}",
-                "one": "{name} left the {shape, select, block {box} circle {circle} other {shape}}"
-            },
             "selectWholeShape": "Select {shape, select, block {box} circle {circle} other {shape}}",
+            "matchPrevious": {
+                "error": "Couldn't make the shape match the previous page",
+                "playing": "Pause to change the shape",
+                "toolOpen": "Place or discard the open shape first",
+                "isolated": "Leave the isolated move to match the previous page",
+                "noShape": "Select a shape first",
+                "noMarkHere": "The shape doesn't change here, so it already matches the previous page",
+                "firstMark": "This is the shape's first page, so there's no previous page to match"
+            },
+            "walkRound": {
+                "isolated": "Leave the isolated move to walk the shape round",
+                "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
+                "changesHere": "The shape changes on this page. Go to a later page to walk it round",
+                "changesAtEnd": "The shape changes where this walk ends. Choose “Make shape match previous page” there, then Follow again",
+                "pageOne": "Page 1 has no move to walk round in. Go to a later page"
+            },
+            "removeFromShape": {
+                "error": "Couldn't remove the marcher from the shape",
+                "isolated": "This shape has marchers in other moves. Edit it outside isolation.",
+                "needsOpenSpot": "Select a marcher whose spot in a shape is open",
+                "oneShape": "Select open spots in one shape at a time"
+            },
+            "open": {
+                "onTheWay": "{name} · on the way",
+                "late": "{name} · late, arrives {where}",
+                "takenOver": "{name} · taken over at {where}",
+                "left": "{name} · left at {where}",
+                "empty": "{name} · empty, in another shape",
+                "away": "{name} · not on its spot",
+                "count": "count {count}"
+            },
             "splitFilled": "A filled closed line can't be split yet",
             "splitRows": "A line with rows can't be split yet",
             "splitGroup": "A group can't be split",
@@ -3073,7 +3084,6 @@
             "splitEnd": "Open this menu between two marchers to split there",
             "splitError": "Couldn't split the shape",
             "splitLoose": "{count} loose",
-            "splitIsolated": "Split this shape outside isolation: it comes from an earlier page",
             "pick": {
                 "noMove": "Nobody walks into this shape here. Go to a page that moves into it."
             }
@@ -3113,7 +3123,8 @@
             "scale": {
                 "apart": "{spacings} apart",
                 "size": "{count, plural, one {{sizes} step} other {{sizes} steps}}"
-            }
+            },
+            "turnedAsDrawn": "{degrees}° · turned {turn}°"
         },
         "kinds": {
             "arc": {
@@ -3556,7 +3567,6 @@
     "timeline": {
         "edit": {
             "inShapeOrFollowTheLeader": "{shapeCount, plural, =0 {} one {{shapeNames} is in a shape} other {{shapeNames} are in a shape}}{leaderCount, plural, =0 {} other {{shapeCount, plural, =0 {} other {, and }}}}{leaderCount, plural, =0 {} one {{leaderNames} follows the leader} other {{leaderNames} follow the leader}}{orderCount, plural, =0 {} other {{shapeCount, plural, =0 {{leaderCount, plural, =0 {} other {, and }}} other {, and }}}}{orderCount, plural, =0 {} one {{orderNames} shares a curved move with a follow-the-leader order} other {{orderNames} share a curved move with a follow-the-leader order}}, so {count, plural, one {it keeps its} other {they keep their}} move here.",
-            "shapePartlyHeld": "These marchers aren't all Held from the same keyframe here. Hold all of them from one keyframe, or none, to place or change a shape.",
             "passThrough": {
                 "catchUp": "Now catches up to the set at the end of {caughtUp}",
                 "stopAtEnd": {
@@ -3585,11 +3595,11 @@
             "destinationShapeUnsuitable": "That destination doesn't fit the transition. A follow-the-leader transition can't end on a block, and a block needs at least as many places as the transition has slots.",
             "followLeaderBlock": "A follow-the-leader transition can't end on a block. Choose a line, curve, circle or box instead.",
             "followLeaderNeedsShape": "A follow-the-leader transition needs a shape to follow.",
-            "heldConflict": "{count, plural, =1 {{names} is {held} on {pages}. {clearThisPage} to remove the hold, or drag inside it to move it.} other {{names} are {held} on {pages}. {clearThisPage} to remove the holds, or drag inside them to move them.}}",
+            "heldConflict": "{count, plural, =1 {{names} is {held} on {pages}. {clearThisPage} to remove the hold, or edit the page it starts from to move it.} other {{names} are {held} on {pages}. {clearThisPage} to remove the holds, or edit the page they start from to move them.}}",
             "heldHoldsOverlap": "A marcher can't have two {held} holds over the same counts.",
             "heldPages": "{count, plural, =1 {Page {pages}} other {Pages {pages}}}",
             "legacyConvertedTimeline": "This file was converted to timelines by an earlier development build, which put several page moves in one timeline, so it can't be edited. Convert it again: open its backup (the file saved next to it before the conversion).",
-            "moveInHeldHold": "That would put a move inside a {held} hold. {clearThisPage} to remove the hold, or drag inside it to move it.",
+            "moveInHeldHold": "That would put a move inside a {held} hold. {clearThisPage} to remove the hold, or edit the page it starts from to move it.",
             "notJoined": {
                 "marcherCount": "{count, plural, one {# marcher} other {# marchers}}",
                 "message": "{names} couldn't join their moves: {reason}.",
@@ -3626,7 +3636,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}: the move before {page} follows the leader",
-            "arrivalShape": "{names}: the move before {page} ends in a shape",
             "count": "{count, plural, one {# marcher} other {# marchers}}",
             "crossesFlag": "{names}: a move runs across one of the page's flags",
             "done": "{names} {held} on {page}",
@@ -3636,7 +3645,6 @@
             "held": "{names}: already {held} here",
             "none": "Nobody {held} on {page}",
             "notHeldReasons": "Not {heldLower}: {reasons}",
-            "shape": "{names}: in a shape on this page",
             "holdError": "Couldn't hold the marchers",
             "paused": "Pause to change holds",
             "styleNoneHeld": "No selected marcher is Held at the playhead",
@@ -3655,6 +3663,11 @@
                 "keep": "Couldn't keep the marchers on the page",
                 "readKept": "Couldn't read the kept spots"
             }
+        },
+        "shapeMarks": {
+            "title": "{shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} · Page {page}, count {count}",
+            "stackTitle": "{shapes, plural, other {# shapes}} · Page {page}, count {count}",
+            "matchPreviousOf": "Make {shape, select, block {box} circle {circle} arc {arc} line {line} group {group} other {shape}} ({who}) match previous page"
         },
         "keyframes": {
             "detail": "{set} of {total} selected",
@@ -3837,7 +3850,8 @@
             "beats": "Beats {from}–{to}",
             "pages": "Pages {from}–{to}",
             "pageCounts": "Page {page}, counts {from}–{to}",
-            "pageToPage": "Page {fromPage} count {from} to page {toPage} count {to}"
+            "pageToPage": "Page {fromPage} count {from} to page {toPage} count {to}",
+            "home": "Home"
         },
         "where": {
             "page": "Page {page}",
@@ -4018,7 +4032,6 @@
             "member": "a marcher joins or leaves here",
             "stopsAt": "stops at {name}",
             "taken": "{name} already has these counts",
-            "takenMerge": "{name} already has these counts; merge into it instead",
             "change": "{before} → {after, plural, one {# count} other {# counts}}",
             "changeNamed": "{label}: {before} → {after, plural, one {# count} other {# counts}}",
             "throughFlags": "{count, plural, one {through # page flag} other {through # page flags}}",
@@ -4029,7 +4042,6 @@
             "range": "Pages {first}–{last}"
         },
         "refusals": {
-            "pageTakeover": "Landing on exactly this page's counts would make this move the page's own move. Merge it into the page instead.",
             "resize": {
                 "memberChange": "A marcher joins or leaves this move partway; the edge can't pass that count.",
                 "minimum": "A move is at least 1 count long.",
@@ -4042,7 +4054,6 @@
                 "allSelected": "Every marcher in {move} is selected. Select only the ones to split off.",
                 "noneSelected": "Select marchers in {move} to split them into a new move.",
                 "selectToSplit": "select the marchers to split off",
-                "sharedShape": "{count, plural, =1 {{marchers} moves into one shape together with {others}, so they can't be split apart. Select them all, or none of them.} other {{marchers} move into one shape together with {others}, so they can't be split apart. Select them all, or none of them.}}",
                 "followTogether": "{count, plural, =1 {{marchers} follows the leader together with {others}, so they can't be split apart. Select them all, or none of them.} other {{marchers} follow the leader together with {others}, so they can't be split apart. Select them all, or none of them.}}"
             },
             "members": {
@@ -4102,9 +4113,6 @@
                 "tooEarly": "the timeline starts at beat {start}, so it can't move {count, plural, one {# beat} other {# beats}} earlier",
                 "tooLate": "the timeline can't move past beat {max}"
             },
-            "shapes": {
-                "selectToMove": "select the marchers to move into the shape"
-            },
             "ripple": {
                 "noCounts": "this change would leave {what} with no counts; delete or shorten it first",
                 "outsideShow": "this change would move {what} outside the show"
@@ -4144,7 +4152,6 @@
                 "partWay": "{marcher} is in this move for only some of its counts, so it can't follow a trail here",
                 "hasPath": "{marcher} walks a drawn path in this move. Remove the path, then choose Follow",
                 "alreadyFollows": "{marcher} already follows a trail in this move. Select that whole line, and nobody else, to draw its trail again",
-                "sharedShape": "{move} takes these marchers into a shape they share with marchers who aren't selected, so they can't follow a trail on their own",
                 "notYet": "{move} follows a drawn trail, which this edit can't keep yet. Remove the trail first",
                 "split": "{move} can't be split at a count while a line follows a trail. Remove the trail first, or split before choosing Follow",
                 "removeTrailFirst": "{move} follows a drawn trail: remove the trail first",
@@ -4155,20 +4162,31 @@
                 "evenTooWide": "Even spacing can be at most {limit} steps here, or someone would walk backward",
                 "noSpots": "Keep end spots needs every marcher in one move with spots there",
                 "notAForm": "Their end spots don't stand in a line, curve or arc, so the line can't ripple into them",
-                "formLoop": "Their end spots close into a loop (a circle or a box outline). Rippling around an outline comes in a later step",
+                "formLoop": "Their end spots close into a loop (a circle or a box outline). Place these marchers on it as one shape to ripple onto its outline",
                 "formFold": "Their end spots fold back close to themselves (a sharp V, or rows through a box), so the line would pass close by itself. Rippling along a snake comes in a later step",
                 "formOverlap": "Their end spots lie on the line where it stands, so the line would walk back through itself. Move the end spots off the line first",
                 "notOneMove": "{marcher} can't join the rest of the line in one move here, so nothing was changed",
                 "noWindow": "Move the playhead past the start flag to drag out a trail",
-                "reverseAlong": "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead."
+                "reverseAlong": "Reverse leader is off for a line that ends along its trail, as one dragged out of a line or rippled onto a shape does. Start the trail from the other end instead.",
+                "reverseOnto": "Reverse leader is off for a line rippled onto a shape. Remove the trail and ripple in from the other end instead."
+            },
+            "layers": {
+                "sameCounts": "{marcher} would have two moves over exactly the same counts in {move}, so neither could play over the other. Change the counts of one of them first."
+            },
+            "walk": {
+                "noMove": "A walk round a shape needs a move. Go to a later page",
+                "notPlaced": "The shape isn't placed where the walk starts",
+                "changesInside": "The shape changes during this move. A walk goes round the shape as it stands",
+                "changesAtEnd": "The shape changes where this move ends. Make the shape match the previous page there, then walk it round again",
+                "noLoop": "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
+                "spots": "A walk goes 1 to {most} spots round, either way",
+                "noneOnSpot": "No marcher in the shape stands on their spot where the walk starts"
             }
         },
         "expertHolds": {
             "held": "{names}: already {heldLower} from the start flag to the playhead",
-            "shape": "{names}: in a shape between the start flag and the playhead",
             "followLeader": "{names}: follows the leader between the start flag and the playhead",
             "followLeaderOrder": "{names}: shares a curved move with a follow-the-leader order",
-            "arrivalShape": "{names}: the hold would start where a shape ends",
             "arrivalFollowLeader": "{names}: the hold would start where a follow-the-leader move ends",
             "endsWithoutArriving": "{names}: the last move before the start flag ends without arriving there",
             "count": "{count, plural, one {# marcher} other {# marchers}}",
@@ -4205,7 +4223,8 @@
             "moves": "Moves",
             "movesHidden": "Moves hidden",
             "showMoves": "Show Moves"
-        }
+        },
+        "stackingNotice": "Moves now stack by one rule: a move drawn by hand plays over a page's own move, and of two moves drawn by hand, the one that starts later plays. A follow-the-leader move that ended in a shape now goes straight to its spots. {count, plural, one {{marchers} now moves differently in places.} other {{marchers} now move differently in places.}}"
     },
     "titlebar": {
         "menu": "Menu",
@@ -6375,7 +6394,9 @@
             "drawPath": "Draw path",
             "rejoinCount": "Rejoin {count}",
             "more": "More path commands",
-            "looseLabel": "{count} paths"
+            "looseLabel": "{count} paths",
+            "slideSpots": "{count, plural, one {spot} other {spots}}",
+            "slideSpotsTip": "How far round the shape everyone slides, in spots: type it or drag it. Below 0 goes the other way; {lap} is once round"
         },
         "menu": {
             "pointType": "Corner type",
@@ -6397,7 +6418,8 @@
             "remove": "Couldn't remove the path",
             "adjust": "Couldn't bend this line",
             "refit": "Couldn't re-fit the path",
-            "reverse": "Couldn't reverse the trail"
+            "reverse": "Couldn't reverse the trail",
+            "slide": "Couldn't slide the shape round"
         },
         "refusals": {
             "noMove": "{marcher} has no move at the playhead to draw a path on",
@@ -6405,7 +6427,9 @@
             "selectOne": "Select a marcher to draw a path for",
             "twoMoves": "These marchers are in different moves at the playhead: select marchers of one move to draw a group path",
             "followTwo": "Select the marchers of a line (two or more) to follow a trail",
-            "followTwoMoves": "These marchers are in different moves at the playhead: select marchers of one move to follow a trail"
+            "followTwoMoves": "These marchers are in different moves at the playhead: select marchers of one move to follow a trail",
+            "followShapeTooEarly": "They aren't in a shape until the end of this move. Go to the next page to follow from there",
+            "walkReverse": "A walk round a shape has no leader. Follow again and slide the other way."
         },
         "banner": {
             "drawingPoints": "{marcher}'s path: click for a corner, drag to draw · Right-click or <keys></keys> removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
@@ -6413,12 +6437,14 @@
             "groupDrawing": "Group path for {count} marchers: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "trailDrawing": "Trail for {count} marchers, {marcher} leading: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "rippleDrawing": "Ripple in, {marcher} leading: click an end of the form to go straight in, or click for corners first · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
-            "followGrab": "Follow: drag a trail out of either end of the line · <esc></esc> to leave"
+            "followGrab": "Follow: drag a trail out of either end of the line · <esc></esc> to leave",
+            "slide": "Follow round {shape}: drag any marcher along it, or type how far in spots · <esc></esc> to leave"
         },
         "toolbar": {
             "path": "Path",
             "record": "Record",
             "followTip": "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
+            "followSlideTip": "Follow: drag any marcher round the selected shape, and everyone slides round it with them",
             "order": "Order",
             "setOrderTip": "Set order: drag through the selected marchers from the leader to the tail, or click the leader and move over the rest",
             "reverseOrderTip": "Reverse order: the tail leads",
@@ -6448,7 +6474,8 @@
             "leader": "Leads the line",
             "follower": "Follows the leader",
             "dragEnd": "Drag a trail out of this end",
-            "grabEnd": "Drag from an end of the line"
+            "grabEnd": "Drag from an end of the line",
+            "slide": "Drag round the shape: everyone slides with it"
         },
         "lanes": {
             "hover": "{marcher}'s line",
@@ -6510,6 +6537,21 @@
             "alone": "This marcher is alone on its path: Edit path changes it",
             "severalSelected": "Click one of them again to pick just that marcher, then edit their line",
             "noneSelected": "Select a marcher on the group path to edit their line"
+        },
+        "slide": {
+            "count": "{count, plural, one {{spots} spot} other {{spots} spots}}",
+            "countLaps": "{count, plural, one {{spots} spot} other {{spots} spots}} · {laps, plural, one {# lap} other {# laps}}"
+        },
+        "walk": {
+            "followsPage": "Follows {shape} (page {page})",
+            "followsCount": "Follows {shape} (count {count})",
+            "shape": "Shape",
+            "followsTip": "This path walks round the shape. Change the shape there and the walk follows it",
+            "ontoTip": "This trail leads the line onto the shape and along its outline. Change the shape there and the trail follows it",
+            "unlinkPlaying": "Pause to unlink from the shape",
+            "unlinkDrawing": "Finish or cancel the path first",
+            "unlinkNoWalk": "Select a marcher walking round a shape",
+            "unlinkError": "Couldn't unlink from the shape"
         }
     },
     "help": {

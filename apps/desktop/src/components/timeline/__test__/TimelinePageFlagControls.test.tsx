@@ -366,6 +366,21 @@ describe("the selection after Delete page and its moves (lead default)", () => {
         ).toEqual({ kind: "home" });
     });
 
+    it("the first page after a count-in: the next page's own box, which keeps its start", () => {
+        // Page "1" [5, 9) after a count-in, page "2" [9, 17)
+        const countIn = [
+            { id: 1, beats: [{ index: 0 }] },
+            { id: 2, beats: [5, 6, 7, 8].map((index) => ({ index })) },
+            {
+                id: 3,
+                beats: Array.from({ length: 8 }, (_, i) => ({ index: 9 + i })),
+            },
+        ];
+        expect(selectionAfterDeleteWithMoves(countIn, 2, range(5, 9))).toEqual(
+            range(9, 17),
+        );
+    });
+
     it("leaves another selection alone", () => {
         expect(
             selectionAfterDeleteWithMoves(PAGES4, 3, range(1, 9)),
@@ -420,19 +435,22 @@ describe("clips only for timelines off the page boxes (UI-10)", () => {
         expect(timelinesOffPages([t(1, 9)], [])).toEqual([t(1, 9)]);
     });
 
-    it("keeps the clip of a move split off a page's timeline: the box stands for the oldest (UI-25)", () => {
+    it("keeps the clip of a move split off a page's timeline: the box stands for the page's own move (UI-25)", () => {
         const t = (
             linkId: number,
             startBeatIndex: number,
             endBeatIndex: number,
+            page = false,
         ) => ({
             linkId,
             startBeatIndex,
             endBeatIndex,
+            ...(page ? { page } : {}),
         });
+        // 3 and 4 are pages' own moves (`timeline_page_moves`, ADR 0012 §8.2), whatever their ids
         expect(
             timelinesOffPages(
-                [t(7, 9, 17), t(3, 9, 17), t(9, 9, 17), t(4, 1, 9)],
+                [t(7, 9, 17), t(3, 9, 17, true), t(9, 9, 17), t(4, 1, 9, true)],
                 PAGES,
             ),
         ).toEqual([t(7, 9, 17), t(9, 9, 17)]);

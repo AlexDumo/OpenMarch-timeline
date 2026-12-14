@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import { DbTransaction } from "./types";
 import { mapDbErrors, refuse, TimelineWriteError } from "./timelineErrors";
@@ -6,8 +6,9 @@ import { deleteTimelineTransitionsInTransaction } from "./timelineTransitions";
 import { moveInSentence } from "@/timeline/timelineRangeWords";
 import { SHOW_START_BEAT } from "@/timeline/timeMap";
 import { readPageGrid, type GridPage, type PageGrid } from "./timelinePageGrid";
-import { rippleOrderMarksInTransaction } from "./shapeRecipes";
+import { rippleShapeRecipesInTransaction } from "./shapeRecipes";
 import { retimeExactPathsInTransaction } from "./timelineLanes";
+import { readPageMoveIds, readPageMoves } from "./timelinePageMoves";
 import {
     readHeldMarkArrivals,
     type HeldMarkArrival,
@@ -56,17 +57,18 @@ export {
  *   beat was deleted moves to the next surviving beat (a start) or the previous one (an end).
  *
  * **When a page goes away** (deleted, or its start beat is deleted), its page moves go with it:
- * each shapeless transition whose assignments are all layer 0 and cover it, and that ends at the
- * page's flag or lies inside its box (what the converter writes, and every such move a merged box
- * holds after flag deletes, `isPageMove`), is deleted with its assignments and destinations. Any
- * other transition is never deleted here; one that would lose all its beats refuses the edit
- * instead (`E-ARGS`, naming it and its timeline). The page before then ends where the deleted page
+ * each transition of a page's own move (`timeline_page_moves`, ADR 0012 §8.2) that lies inside
+ * its box is deleted with its assignments and destinations. Any other transition is never deleted
+ * here; one that would lose all its beats refuses the edit instead (`E-ARGS`, naming it and its
+ * timeline). **Delete page and its moves** clears the page's counts of every move before it
+ * deletes the page (`deletePagesWithMovesInTransaction`), so this rule is what Yank and a deleted
+ * start beat do. The page before then ends where the deleted page
  * ended, so its move stretches over the deleted page's beats, as in page mode (where those
  * coordinates are lost and the earlier page's move runs until the next page starts). A marcher's
  * row that would stretch into its next row at the same layer (a track, or a move crossing the
  * deleted page's flag) stops where that row starts instead.
  * A timeline left with no transition goes too (C-11: a timeline is the container for its moves),
- * and so does an empty page timeline that its page box no longer keeps
+ * and so does an empty page move that its page box no longer keeps
  * (`deleteStrayEmptyTimelinesInTransaction`); any other empty timeline ripples as usual.
  *
  * **Held marks** (`timeline_held_marks`, ADR 0012 amendment 2026-10-30, part 2) move with the
@@ -241,6 +243,8 @@ export class GridEdgeMap {
 // ---------------------------------------------------------------------------
 
 type Range = [number, number];
+/** A row's rank counts: `rank_start_beat` and `rank_end_beat`, null where they are its own. */
+type RankRange = [number | null, number | null];
 
 const union = (a: Range, b: Range): Range => [
     Math.min(a[0], b[0]),
@@ -261,29 +265,18 @@ const checkBeats = (r: Range, what: TimelineTextArg) => {
 };
 
 /**
- * A page move of `page`, which goes when the page goes: a shapeless transition whose assignments
- * are all at layer 0 and cover the whole transition, that lies entirely inside the page's box.
- * That is what the converter writes for a page and what a drag over a page writes where the
- * marcher has no move yet (stored files may also hold such moves from older builds' holds for
- * added pages). After flag deletes merge pages, the merged box holds several of them, and they all
- * go. Any other transition stays, and the edit is refused if it would lose its beats: a track the
- * user made, and a window move that starts before the box, even one ending at the page's flag
- * (owner decision V-149: Delete page and its moves keeps longer moves).
+ * A transition of a page's own move that lies inside `page`'s box, which goes when the page goes.
+ * After flag deletes merge pages, the merged box holds several, and they all go. Any other
+ * transition stays, and the edit is refused if it would lose its beats.
  */
 const isPageMove = (
-    t: { start_beat: number; end_beat: number; dest_shape_id: number | null },
-    rows: readonly { start_beat: number; end_beat: number; layer: number }[],
+    t: { timeline_id: number; start_beat: number; end_beat: number },
+    pageMoves: ReadonlyMap<number, number | null>,
     page: GridPage,
 ) =>
-    t.dest_shape_id === null &&
+    pageMoves.has(t.timeline_id) &&
     t.start_beat >= page.start &&
-    t.end_beat <= page.end &&
-    rows.every(
-        (a) =>
-            a.layer === 0 &&
-            a.start_beat === t.start_beat &&
-            a.end_beat === t.end_beat,
-    );
+    t.end_beat <= page.end;
 
 /** The timeline rows the ripple rewrites, as read from the database. */
 export interface RippleRows {
@@ -297,6 +290,17 @@ export interface RippleRows {
      * being converted)
      */
     marks?: readonly HeldMarkArrival[];
+    /**
+     * Each page's own move by timeline id, with the page that made it (`null` once that page is
+     * gone; `timeline_page_moves`). None in a file without the table.
+     */
+    pageMoves?: ReadonlyMap<number, number | null>;
+    /**
+     * Timelines (by id) whose end stays on its count when it sits there, instead of following the
+     * page that ends there: the parts **Delete page and its moves** cut (ADR 0012 §8.2), which end
+     * on the cut count rather than stretch with the page before (`keepEndOnCountInTransaction`)
+     */
+    keptEnds?: ReadonlyMap<number, number>;
 }
 
 /** Reads every timeline, transition and assignment row, and the marchers' labels (`RippleRows`). */
@@ -322,7 +326,25 @@ export async function readRippleRows(tx: DbTransaction): Promise<RippleRows> {
         marchers.map((m) => [m.id, `${m.prefix}${m.order}`]),
     );
     const marks = await readHeldMarkArrivals(tx);
-    return { timelines, transitions, assignments, marcherLabels, marks };
+    const pageMoves = (await hasPageMovesTable(tx))
+        ? await readPageMoves(tx)
+        : new Map<number, number | null>();
+    return {
+        timelines,
+        transitions,
+        assignments,
+        marcherLabels,
+        marks,
+        pageMoves,
+    };
+}
+
+/** Whether the file has `timeline_page_moves` (a page-era file being converted may not yet). */
+async function hasPageMovesTable(tx: DbTransaction): Promise<boolean> {
+    const rows = (await tx.all(
+        sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'timeline_page_moves'`,
+    )) as unknown[];
+    return rows.length > 0;
 }
 
 /**
@@ -341,9 +363,18 @@ export function planTimelineRipple(
         assignments,
         marcherLabels,
         marks = [],
+        pageMoves = new Map<number, number | null>(),
+        keptEnds = new Map<number, number>(),
     }: RippleRows,
 ) {
     const map = new GridEdgeMap(before, after);
+    // A kept end stays on its count (`RippleRows.keptEnds`); every other edge as `map.range`
+    const rangeIn = (timelineId: number, start: number, end: number): Range => {
+        const r = map.range(start, end);
+        if (keptEnds.get(timelineId) !== end) return r;
+        const e = map.beatEnd(end);
+        return r[0] < e ? [r[0], e] : r;
+    };
 
     // Removed pages take their page moves with them, and nothing else (see `isPageMove`)
     const afterIds = new Set(after.pages.map((p) => p.id));
@@ -359,9 +390,7 @@ export function planTimelineRipple(
     const removed = new Set(
         transitions
             .filter((t) =>
-                removedPages.some((p) =>
-                    isPageMove(t, rowsOf.get(t.id) ?? [], p),
-                ),
+                removedPages.some((p) => isPageMove(t, pageMoves, p)),
             )
             .map((t) => t.id),
     );
@@ -373,6 +402,7 @@ export function planTimelineRipple(
         start: l.start_beat,
         end: l.end_beat,
         name: l.name,
+        page: pageMoves.has(l.id),
     }));
     const moveName = (r: { start_beat: number; end_beat: number }) =>
         moveInSentence({ start: r.start_beat, end: r.end_beat }, boxes, moves);
@@ -388,24 +418,13 @@ export function planTimelineRipple(
     const logged = (value: TimelineTextArg) => timelineTextForLog(value);
 
     // A timeline whose transitions all go is deleted with them (C-11), so it isn't rippled. Nor is
-    // an empty page timeline (everyone split off it, #581) unless it stays on its own page's box:
-    // it's deleted, so it never lands on another page's box and outranks that page's move there.
-    // Any other empty timeline (a move emptied with Remove, UI-9) ripples as usual
-    const pageTimelines = pageTimelinesOf(
-        timelines.map((l) => ({
-            id: l.id,
-            start: l.start_beat,
-            end: l.end_beat,
-        })),
-        before.pages.slice(1),
-    );
+    // an empty page move (everyone split off it, #581) unless it stays on its own page's box. Any
+    // other empty timeline (a move emptied with Remove, UI-9) ripples as usual
+    const pageTimelines = new Set(pageMoves.keys());
     const afterBox = new Map(after.pages.map((p) => [p.id, p]));
     const staysOnItsBox = (l: (typeof timelines)[number]) => {
-        const page = before.pages.find(
-            (p) =>
-                p.id !== 0 && p.start === l.start_beat && p.end === l.end_beat,
-        );
-        const box = page && afterBox.get(page.id);
+        const pageId = pageMoves.get(l.id);
+        const box = pageId == null ? undefined : afterBox.get(pageId);
         if (!box) return false;
         const r = map.range(l.start_beat, l.end_beat);
         return r[0] === box.start && r[1] === box.end;
@@ -425,11 +444,11 @@ export function planTimelineRipple(
     // Plan every new range
     const newTimeline = new Map<number, Range>();
     for (const l of rippled)
-        newTimeline.set(l.id, map.range(l.start_beat, l.end_beat));
+        newTimeline.set(l.id, rangeIn(l.id, l.start_beat, l.end_beat));
     const newTransition = new Map<number, Range>();
     for (const t of transitions) {
         if (removed.has(t.id)) continue;
-        const r = map.range(t.start_beat, t.end_beat);
+        const r = rangeIn(t.timeline_id, t.start_beat, t.end_beat);
         checkBeats(r, moveName(t));
         const l = newTimeline.get(t.timeline_id)!;
         if (r[0] < l[0] || r[1] > l[1])
@@ -443,8 +462,10 @@ export function planTimelineRipple(
     for (const l of rippled) checkBeats(newTimeline.get(l.id)!, moveName(l));
     const kept = assignments.filter((a) => !removed.has(a.transition_id));
     const newAssignment = new Map<number, Range>();
+    const timelineOf = (a: (typeof kept)[number]) =>
+        transitionOf.get(a.transition_id)!.timeline_id;
     for (const a of kept) {
-        const r = map.range(a.start_beat, a.end_beat);
+        const r = rangeIn(timelineOf(a), a.start_beat, a.end_beat);
         checkBeats(r, partName(a));
         const t = newTransition.get(a.transition_id)!;
         if (r[0] < t[0] || r[1] > t[1])
@@ -485,6 +506,25 @@ export function planTimelineRipple(
         }
     }
 
+    // The counts a part of a cut move ranks over follow their beats as its own edges do, and
+    // never fall inside its new range (ADR 0012 §8.1, §8.2: a cut never changes who plays)
+    const newRank = new Map<number, RankRange>();
+    for (const a of kept) {
+        if (a.rank_start_beat === null && a.rank_end_beat === null) continue;
+        const own = newAssignment.get(a.id)!;
+        const [rs, re] = map.range(
+            a.rank_start_beat ?? a.start_beat,
+            a.rank_end_beat ?? a.end_beat,
+        );
+        const start =
+            a.rank_start_beat === null ? own[0] : Math.min(rs, own[0]);
+        const end = a.rank_end_beat === null ? own[1] : Math.max(re, own[1]);
+        newRank.set(a.id, [
+            start === own[0] ? null : start,
+            end === own[1] ? null : end,
+        ]);
+    }
+
     const { newMark, droppedMarks } = planHeldMarks(
         map,
         marks,
@@ -501,6 +541,7 @@ export function planTimelineRipple(
         newTimeline,
         newTransition,
         newAssignment,
+        newRank,
         chains,
         newMark,
         droppedMarks,
@@ -578,9 +619,11 @@ export async function rippleTimelineToPageGridInTransaction({
     tx: DbTransaction;
     before: PageGrid;
 }): Promise<void> {
+    const keptEnds = keptEndsOf.get(tx);
+    keptEndsOf.delete(tx);
     const after = await readPageGrid(tx);
     if (sameGrid(before, after)) return;
-    const rows = await readRippleRows(tx);
+    const rows = { ...(await readRippleRows(tx)), keptEnds };
     const { transitions, marks = [] } = rows;
     const {
         removed,
@@ -590,6 +633,7 @@ export async function rippleTimelineToPageGridInTransaction({
         newTimeline,
         newTransition,
         newAssignment,
+        newRank,
         chains,
         newMark,
         droppedMarks,
@@ -660,10 +704,22 @@ export async function rippleTimelineToPageGridInTransaction({
                     if (chain[j]!.end_beat <= next[0]) break;
                     await move(j);
                 }
-                if (next[0] === a.start_beat && next[1] === a.end_beat) return;
+                const [rankStart, rankEnd] = newRank.get(a.id) ?? [null, null];
+                if (
+                    next[0] === a.start_beat &&
+                    next[1] === a.end_beat &&
+                    rankStart === a.rank_start_beat &&
+                    rankEnd === a.rank_end_beat
+                )
+                    return;
                 await tx
                     .update(A)
-                    .set({ start_beat: next[0], end_beat: next[1] })
+                    .set({
+                        start_beat: next[0],
+                        end_beat: next[1],
+                        rank_start_beat: rankStart,
+                        rank_end_beat: rankEnd,
+                    })
                     .where(eq(A.id, a.id));
             };
             for (let i = 0; i < chain.length; i++) await move(i);
@@ -693,11 +749,11 @@ export async function rippleTimelineToPageGridInTransaction({
                 .where(eq(H.id, m.id));
         }
     });
-    // 7b. Order marks set by hand (pathways step 4g) keep their own beat: it follows the page
-    // flag or count it was set on, as a Held mark's edge does, and a mark set on a page that went
-    // away goes with it
+    // 7b. Shape recipes and order marks stand at a count (ADR 0006 revision of 2026-11-22): it
+    // follows the page flag or count it was set on, as a Held mark's edge does, and a recipe set
+    // on a page that went away goes with it
     await mapDbErrors(() =>
-        rippleOrderMarksInTransaction(tx, orderMarkPlace(before, after)),
+        rippleShapeRecipesInTransaction(tx, orderMarkPlace(before, after)),
     );
     // 8. Empty timelines off their page's box (the others went with their transitions in 1)
     if (emptied.size > 0)
@@ -709,40 +765,34 @@ export async function rippleTimelineToPageGridInTransaction({
     await mapDbErrors(() => retimeExactPathsInTransaction(tx));
 }
 
-interface Span {
-    id: number;
-    start: number;
-    end: number;
+/**
+ * The page moves before a page edit (`timeline_page_moves`), for
+ * `deleteStrayEmptyTimelinesInTransaction` to check after it. Call it before a page edit's first
+ * write, and pass the result to `deleteStrayEmptyTimelinesInTransaction` after its last.
+ */
+export async function readPageTimelinesInTransaction(
+    tx: DbTransaction,
+): Promise<Set<number>> {
+    return (await hasPageMovesTable(tx))
+        ? await readPageMoveIds(tx)
+        : new Set<number>();
 }
-
-type Box = { start: number; end: number };
-const sameSpan = (a: Box, b: Box) => a.start === b.start && a.end === b.end;
-
-/** `l` is a page's own timeline: the oldest over exactly a page box (UI-25). */
-const isPageTimeline = (
-    l: Span,
-    timelines: readonly Span[],
-    boxes: readonly Box[],
-) =>
-    boxes.some((b) => sameSpan(b, l)) &&
-    !timelines.some((o) => sameSpan(o, l) && o.id < l.id);
 
 /**
- * The page timelines before a page edit, for `deleteStrayEmptyTimelinesInTransaction` to check
- * after it (`isPageTimeline`). Pure: `boxes` are the page boxes.
+ * Deletes each of `pageTimelines` (the page moves before a page edit,
+ * `readPageTimelinesInTransaction`) that the edit left empty and off its page's box, or with no
+ * other move sharing its range (#581 review). Splitting every marcher off a page leaves the page's
+ * move empty; once a page edit leaves it off its box (the page deleted, a flag deleted or added
+ * across it), or nothing else is left on its range, it would only draw as an empty clip, so it
+ * goes. Any other empty timeline, such as a move emptied with Remove (UI-9), is never touched.
+ * Pass `grid` when it was just read. Returns the deleted ids.
  */
-export function pageTimelinesOf(
-    timelines: readonly Span[],
-    boxes: readonly Box[],
-): Set<number> {
-    return new Set(
-        timelines
-            .filter((l) => isPageTimeline(l, timelines, boxes))
-            .map((l) => l.id),
-    );
-}
-
-const readSpans = async (tx: DbTransaction) => {
+export async function deleteStrayEmptyTimelinesInTransaction(
+    tx: DbTransaction,
+    pageTimelines: ReadonlySet<number>,
+    grid?: PageGrid,
+): Promise<number[]> {
+    if (pageTimelines.size === 0) return [];
     const L = schema.timelines;
     const timelines = await tx
         .select({ id: L.id, start: L.start_beat, end: L.end_beat })
@@ -758,52 +808,29 @@ const readSpans = async (tx: DbTransaction) => {
                 .all()
         ).map((t) => t.id),
     );
-    return { timelines, used };
-};
-
-/**
- * `pageTimelinesOf` read from the database: call it before a page edit's first write, and pass
- * the result to `deleteStrayEmptyTimelinesInTransaction` after its last. Pass `grid` when it was
- * just read.
- */
-export async function readPageTimelinesInTransaction(
-    tx: DbTransaction,
-    grid?: PageGrid,
-): Promise<Set<number>> {
-    const { timelines } = await readSpans(tx);
-    const boxes = (grid ?? (await readPageGrid(tx))).pages.slice(1);
-    return pageTimelinesOf(timelines, boxes);
-}
-
-/**
- * Deletes each of `pageTimelines` (the page timelines before a page edit,
- * `readPageTimelinesInTransaction`) that the edit left empty and the UI-25 rule no longer keeps
- * (#581 review). Splitting every marcher off a page leaves the page's timeline empty, and it keeps
- * its row while another timeline shares its range, so a split move never becomes the page's by
- * accident (ADR 0012, UI-25 amendment). Once a page edit leaves it off its box (the page deleted,
- * a flag deleted or added across it), or the box's oldest timeline isn't it, or no timeline with
- * transitions shares its range, it would only draw as an empty clip, so it goes. Any other empty
- * timeline, such as a move emptied with Remove (UI-9), is never touched. Pass `grid` when it was
- * just read. Returns the deleted ids.
- */
-export async function deleteStrayEmptyTimelinesInTransaction(
-    tx: DbTransaction,
-    pageTimelines: ReadonlySet<number>,
-    grid?: PageGrid,
-): Promise<number[]> {
-    if (pageTimelines.size === 0) return [];
-    const { timelines, used } = await readSpans(tx);
     const candidates = timelines.filter(
         (l) => pageTimelines.has(l.id) && !used.has(l.id),
     );
     if (candidates.length === 0) return [];
-    const boxes = (grid ?? (await readPageGrid(tx))).pages.slice(1);
+    const pageMoves = await readPageMoves(tx);
+    const boxes = new Map(
+        (grid ?? (await readPageGrid(tx))).pages.slice(1).map((p) => [p.id, p]),
+    );
+    const onItsBox = (l: (typeof timelines)[number]) => {
+        const pageId = pageMoves.get(l.id);
+        const box = pageId == null ? undefined : boxes.get(pageId);
+        return box !== undefined && box.start === l.start && box.end === l.end;
+    };
     const stray = candidates
         .filter(
             (l) =>
-                !isPageTimeline(l, timelines, boxes) ||
+                !onItsBox(l) ||
                 !timelines.some(
-                    (o) => o.id !== l.id && sameSpan(o, l) && used.has(o.id),
+                    (o) =>
+                        o.id !== l.id &&
+                        o.start === l.start &&
+                        o.end === l.end &&
+                        used.has(o.id),
                 ),
         )
         .map((l) => l.id);
@@ -822,6 +849,25 @@ export async function deleteStrayEmptyTimelinesInTransaction(
 
 /** Transactions already inside `withTimelinePageRipple`, so nested wrappers don't ripple twice. */
 const rippling = new WeakSet<object>();
+
+/** Each transaction's kept ends (`RippleRows.keptEnds`), until its next ripple reads them. */
+const keptEndsOf = new WeakMap<object, Map<number, number>>();
+
+/**
+ * Keeps timeline `timelineId`'s end on `count` through the transaction's next ripple, when it ends
+ * there, instead of following the page that ends there (`RippleRows.keptEnds`): the part of a move
+ * that **Delete page and its moves** cut at a deleted page's flag ends on the cut count, rather
+ * than stretch with the page before (ADR 0012 §8.2).
+ */
+export function keepEndOnCountInTransaction(
+    tx: DbTransaction,
+    timelineId: number,
+    count: number,
+): void {
+    const kept = keptEndsOf.get(tx) ?? new Map<number, number>();
+    kept.set(timelineId, count);
+    keptEndsOf.set(tx, kept);
+}
 
 /**
  * Runs a page or beat edit and ripples the timeline rows to match in the same transaction (see

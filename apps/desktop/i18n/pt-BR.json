@@ -1903,13 +1903,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Fechar lacunas",
-                "hint": "Os lugares deles ficam vazios. Desfazer os traz de volta.",
-                "many": "{count, plural, one {# integrante saiu do bloco} other {# integrantes saíram do bloco}}",
-                "one": "{name} saiu do bloco",
-                "resplit": "Redistribuir"
-            },
             "params": {
                 "fewerAcross": "Um a menos na largura",
                 "moreAcross": "Um a mais na largura",
@@ -2517,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}: o movimento antes da {page} segue o líder",
-            "arrivalShape": "{names}: o movimento antes da {page} termina em uma forma",
             "count": "{count, plural, one {# integrante} other {# integrantes}}",
             "crossesFlag": "{names}: um movimento atravessa um dos marcadores da página",
             "done": "{names}: {held} em {page}",
@@ -2528,7 +2520,6 @@
             "homeShape": "{names}: uma forma define a posição inicial. Desagrupe-a no início do show para deixar cada um parado individualmente",
             "none": "Ninguém marcado como {held} em {page}",
             "notHeldReasons": "Não {heldLower}: {reasons}",
-            "shape": "{names}: em uma forma nesta página",
             "holdError": "Não foi possível deixar os integrantes parados",
             "paused": "Pause para alterar as paradas",
             "styleNoneHeld": "Nenhum integrante selecionado está Parado no indicador de reprodução",
@@ -2905,7 +2896,6 @@
             "member": "um integrante entra ou sai aqui",
             "stopsAt": "para em {name}",
             "taken": "{name} já ocupa estes tempos",
-            "takenMerge": "{name} já ocupa estes tempos; mescle o movimento nele em vez disso",
             "change": "{before} → {after, plural, one {# tempo} other {# tempos}}",
             "changeNamed": "{label}: {before} → {after, plural, one {# tempo} other {# tempos}}",
             "throughFlags": "{count, plural, one {passando por # marcador de página} other {passando por # marcadores de página}}",
@@ -2916,7 +2906,6 @@
             "range": "Páginas {first}–{last}"
         },
         "refusals": {
-            "pageTakeover": "Cair exatamente nos tempos desta página tornaria este movimento o movimento próprio da página. Mescle-o com a página em vez disso.",
             "resize": {
                 "memberChange": "Um integrante entra ou sai deste movimento no meio; a borda não pode passar desse tempo.",
                 "minimum": "Um movimento tem pelo menos 1 tempo.",
@@ -2929,7 +2918,6 @@
                 "allSelected": "Todos os integrantes de {move} estão selecionados. Selecione apenas os que devem ser separados.",
                 "noneSelected": "Selecione integrantes de {move} para separá-los em um novo movimento.",
                 "selectToSplit": "selecione os integrantes a separar",
-                "sharedShape": "{count, plural, =1 {{marchers} vai para uma mesma forma junto com {others}, então não podem ser separados. Selecione todos ou nenhum.} other {{marchers} vão para uma mesma forma junto com {others}, então não podem ser separados. Selecione todos ou nenhum.}}",
                 "followTogether": "{count, plural, =1 {{marchers} segue o líder junto com {others}, então não podem ser separados. Selecione todos ou nenhum.} other {{marchers} seguem o líder junto com {others}, então não podem ser separados. Selecione todos ou nenhum.}}"
             },
             "members": {
@@ -2989,9 +2977,6 @@
                 "tooEarly": "a linha do tempo começa na batida {start}, então não pode ser antecipada em {count, plural, one {# batida} other {# batidas}}",
                 "tooLate": "a linha do tempo não pode passar da batida {max}"
             },
-            "shapes": {
-                "selectToMove": "selecione os integrantes a mover para a forma"
-            },
             "ripple": {
                 "noCounts": "esta alteração deixaria {what} sem nenhum tempo; exclua ou encurte primeiro",
                 "outsideShow": "esta alteração moveria {what} para fora do show"
@@ -3003,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names}: já {heldLower} do marcador de início ao indicador de reprodução",
-            "shape": "{names}: em uma forma entre o marcador de início e o indicador de reprodução",
             "followLeader": "{names}: segue o líder entre o marcador de início e o indicador de reprodução",
             "followLeaderOrder": "{names}: compartilha um movimento curvo com uma ordem de siga o líder",
-            "arrivalShape": "{names}: a parada começaria onde uma forma termina",
             "arrivalFollowLeader": "{names}: a parada começaria onde termina um movimento de siga o líder",
             "homeShape": "{names}: uma forma define a posição inicial. Desagrupe-a no início do show para deixar cada um parado individualmente",
             "endsWithoutArriving": "{names}: o último movimento antes do marcador de início termina sem chegar lá",

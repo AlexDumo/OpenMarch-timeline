@@ -14,6 +14,7 @@ import {
 } from "../app.mjs";
 import { savedPosition, savedPositions, type Position } from "../positions.mjs";
 import { seedShowSql, type SeedPosition } from "../seed.mjs";
+import { isolate } from "../timeline.mjs";
 
 // Move and drop on the field (#196; #189 user stories 34, 35, 41 to 45).
 // Drags are saved through the timeline's drop rules: at home they edit the
@@ -55,6 +56,13 @@ test.use({
         positions: [PAGE_0, PAGE_1, PAGE_2],
     }),
 });
+
+/**
+ * Page 1's box, in the timeline's beats (one less than the show's). After the count-in it starts
+ * at page 1's first count, so page 1's move is the page's own and the box stands for it: there's
+ * no clip of its own to double-click.
+ */
+const PAGE_1_BOX = 15;
 
 const asPositions = (rows: readonly SeedPosition[]): Position[] =>
     rows.map(([id, x, y]) => ({ id, x, y }));
@@ -328,8 +336,7 @@ test("in isolation, a dropped marcher stays where it was dropped until the move 
 }) => {
     const { page } = show;
     await selectPage(show, "Page 1");
-    await page.getByTestId("timeline-clip").first().dblclick();
-    await expect(page.getByTestId("timeline-isolation-bar")).toBeVisible();
+    await isolate(page, PAGE_1_BOX);
     await waitForIdle(page);
     const [, endX, endY] = PAGE_1[3];
 
@@ -354,9 +361,8 @@ test("a drop inside an isolated move edits the move's end", async ({
     // Snapping off: a free drop lands where it's dragged, not on a checkpoint near it (#585)
     await page.keyboard.press("Shift+M");
     await selectPage(show, "Page 1");
-    // Double-clicking page 1's move isolates it
-    await page.getByTestId("timeline-clip").first().dblclick();
-    await expect(page.getByTestId("timeline-isolation-bar")).toBeVisible();
+    // Double-clicking page 1's box isolates its move
+    await isolate(page, PAGE_1_BOX);
     // The isolated move's plan loads before it can be edited
     await waitForIdle(page);
     // The playhead partway through the move: T4 is drawn on its way

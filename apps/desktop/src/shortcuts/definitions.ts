@@ -1802,6 +1802,16 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
         ignoreRepeat: true,
     },
+    // Unlink from shape (bean council D6, #1208): the selected marchers' walks round a shape stop
+    // following it, their paths kept as they play. The path bar's label menu and the palette. No key
+    unlinkFromShape: {
+        labelKey: "actions.path.unlinkFromShape",
+        keywordsKey: "actions.path.unlinkFromShapeKeywords",
+        category: "path",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
+    },
     reverseTrail: {
         labelKey: "actions.path.reverse",
         keywordsKey: "actions.path.followKeywords",
@@ -1877,6 +1887,32 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
         hiddenFromPalette: true,
+    },
+
+    // Take the selected marchers whose spots in a placed shape are open (a ring where the member
+    // isn't standing) out of it, spots and all; the shape deals its spots again for the members
+    // left (ADR 0006 revision of 2026-11-22, §9.1). The field's menu on an open spot or on such a
+    // marcher, and the palette. No keys
+    shapeRemoveFromShape: {
+        labelKey: "actions.shape.removeFromShape",
+        keywordsKey: "actions.shape.removeFromShapeKeywords",
+        category: "shape",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
+    },
+
+    // Delete the selected shape's mark at the playhead's count, so the page carries the shape's
+    // previous mark again and its members go back to those spots (ADR 0006 §8.5), one undo step.
+    // The field's menu on a shape, a timeline diamond's right-click (which passes its own shape
+    // and count) and the palette. No keys
+    shapeMatchPreviousPage: {
+        labelKey: "actions.shape.matchPreviousPage",
+        keywordsKey: "actions.shape.matchPreviousPageKeywords",
+        category: "shape",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
     },
 
     // The open shape's pivot back to the center: what a double-click on the pivot does, as an

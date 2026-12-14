@@ -45,7 +45,7 @@ const defaultTranslate: PassThroughTranslate = (key, defaultMessage, params) =>
 /** A stored move, for its name (UI-14): its id, range and stored name. */
 export type PassThroughMove = Pick<
     StoredTimelineMembership,
-    "id" | "start" | "end" | "name"
+    "id" | "start" | "end" | "name" | "page"
 >;
 
 // Pages and counts, and move names, shared with the write path's refusals

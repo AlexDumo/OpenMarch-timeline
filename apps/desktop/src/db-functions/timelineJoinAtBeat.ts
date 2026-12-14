@@ -312,7 +312,6 @@ async function planTake(
                     marcherIds: ids,
                     range: { start: move.start_beat, end: move.end_beat },
                     timelineId: id,
-                    intoOwnMove: true,
                 }),
             });
         }
@@ -327,12 +326,9 @@ async function planTake(
     const taking = going.filter((m) => !skips.has(m));
     if (taking.length === 0) return { take: null, skips: [...skips.values()] };
     if (skips.size > 0) plans = await planFor(taking);
-    // Split by marcher's own refusals: a shared transition into a stored shape is switched to
-    // individual points first, so only follow the leader is left, and then none of them go
+    // Split by marcher's own refusals: only follow the leader is left, and then none of them go
     for (const id of moves) {
-        const why = await splitRefusal(tx, id, taking, {
-            storedShapesSwitched: true,
-        });
+        const why = await splitRefusal(tx, id, taking);
         if (!why) continue;
         for (const marcherId of taking)
             skips.set(marcherId, {

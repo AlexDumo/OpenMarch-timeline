@@ -1,8 +1,11 @@
 /**
  * Random show generators for the property tests, ported from
- * `docs/timeline/ref/props.mjs` so that a seed produces the same show as it
- * does there (same PRNG and the same order of draws). That lets a failing seed
- * be replayed against the reference suite.
+ * `docs/timeline/ref/props.mjs` with the same PRNG and the same order of draws.
+ * Stored destination shapes are gone (ADR 0012 §8.8): each transition stores
+ * the spots its random shape gave it (R-13 sampling, `./shapeSpots`) as
+ * individual points. Direct and arc moves resolve as they do in props.mjs;
+ * follow-the-leader now follows the line through its spots (R-13′), so a seed
+ * no longer replays exactly against the reference suite.
  *
  * - `makeWorld(seed, false)`: an ordinary show at coordinate scale 10.
  * - `makeWorld(seed, true)`: a boundary-valued show. Coordinates at scale 1,
@@ -12,16 +15,16 @@
  *   |bulge| = 1/2 between far corners of the field (spec 8.11), then one
  *   direct move to (1, 1).
  *
- * About 30% of direct and arc transitions use individually placed
- * destinations (D-16) instead of a shape.
+ * About 30% of direct and arc transitions use random individually placed
+ * destinations (D-16) instead of a shape's spots.
  */
 import type {
     AssignmentRow,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
 } from "../types";
+import { shapeSpots, type ShapeSpotsGeometry } from "./shapeSpots";
 
 export type Rand = () => number;
 
@@ -58,7 +61,7 @@ export function makeWorld(seed: number, boundary: boolean): World {
     const c = () => Math.round((R() * 2 - 1) * S * 1e3) / 1e3;
     const pt = (): XY => [c(), c()];
 
-    const shape = (): ShapeRow => {
+    const shape = (): ShapeSpotsGeometry => {
         const k = pick(["line", "freehand", "circle", "box", "block"] as const);
         if (k === "line") {
             const a = pt();
@@ -107,7 +110,7 @@ export function makeWorld(seed: number, boundary: boolean): World {
     };
 
     const marchers: TimelineSnapshot["marchers"] = [];
-    const shapes: Record<number, ShapeRow> = {};
+    const shapes: Record<number, ShapeSpotsGeometry> = {};
     const transitions: Record<number, TransitionRow> = {};
     const assignments: AssignmentRow[] = [];
     for (let i = 1; i <= 6; i++) shapes[i] = shape();
@@ -155,17 +158,15 @@ export function makeWorld(seed: number, boundary: boolean): World {
             id,
             start,
             end,
-            dest,
+            points: shapeSpots(sh, slots),
             slots,
             style,
             order,
             params,
         };
-        if (style !== "follow_the_leader" && R() < 0.3) {
-            // D-16: individually placed destinations
-            t.dest = null;
+        if (style !== "follow_the_leader" && R() < 0.3)
+            // D-16: random individually placed destinations
             t.points = Array.from({ length: slots }, () => pt());
-        }
         transitions[id] = t;
     }
 
@@ -212,7 +213,7 @@ export function makeWorld(seed: number, boundary: boolean): World {
             rid++;
         }
     }
-    return { db: { marchers, shapes, transitions, assignments }, S, R };
+    return { db: { marchers, transitions, assignments }, S, R };
 }
 
 /** Repeated partial minor arcs at |bulge| = 1/2, each exit aimed away from the next target. */
@@ -229,26 +230,18 @@ export function chainWorld(seed: number): World {
     ];
     const db: TimelineSnapshot = {
         marchers: [{ id: 1, home: [S, 0] }],
-        shapes: {},
         transitions: {},
         assignments: [],
     };
-    corners.forEach((q, i) => {
-        db.shapes[i + 1] = {
-            kind: "line",
-            geometry: {
-                points: [q, [q[0] === S ? S - 1 : q[0] + 1, q[1]]],
-            },
-        };
-    });
     for (let i = 0; i < N; i++) {
-        const dest = 1 + Math.floor(R() * 5);
+        // the one slot of a line starting at the corner sits on the corner (R-13)
+        const corner = corners[Math.floor(R() * 5)]!;
         const bulge = R() < 0.5 ? 0.5 : -0.5;
         db.transitions[i + 1] = {
             id: i + 1,
             start: i,
             end: i + 2,
-            dest,
+            points: [corner],
             slots: 1,
             style: "arc",
             order: "inherit",
@@ -264,20 +257,11 @@ export function chainWorld(seed: number): World {
             layer: 0,
         });
     }
-    db.shapes[6] = {
-        kind: "line",
-        geometry: {
-            points: [
-                [1, 1],
-                [2, 1],
-            ],
-        },
-    };
     db.transitions[N + 1] = {
         id: N + 1,
         start: N,
         end: N + 4,
-        dest: 6,
+        points: [[1, 1]],
         slots: 1,
         style: "direct",
         order: "inherit",

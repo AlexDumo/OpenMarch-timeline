@@ -36,7 +36,10 @@ import {
     pathSlotsOf,
     usePathPenStore,
 } from "../pathPenStore";
-import { findRouteTarget } from "../pathTarget";
+import { findRouteTarget, type PathTarget } from "../pathTarget";
+import type { FollowSlide } from "../followSlide";
+import type { KindLoop } from "@/shapes/geometry/loop";
+import { loopTrack } from "@/shapes/geometry/loopSlide";
 import { PathPenKeys, usePathPenActions } from "../usePathPen";
 
 keepFixturesInPageMode("its tests convert the show themselves");
@@ -451,6 +454,69 @@ describeDbTests(
         });
     },
 );
+
+describeDbTests("usePathPenActions: the slide (bean council D7, P7)", (it) => {
+    it("P during a slide closes it and draws the selection's path, as with no tool open", async ({
+        db,
+        wrapper,
+        marchersAndPages: _,
+    }) => {
+        const { m1, A, select } = await setUp(db, wrapper);
+        select([m1]);
+        // A slide open for the selection, as `openFollowSlide` leaves it
+        const loop: KindLoop = {
+            start: { x: A[0], y: A[1] },
+            legs: [
+                { at: { x: A[0] + 20, y: A[1] }, slot: 1 },
+                { at: { x: A[0] + 20, y: A[1] + 20 }, slot: 2 },
+                { at: { x: A[0], y: A[1] + 20 }, slot: 3 },
+                { at: { x: A[0], y: A[1] } },
+            ],
+        };
+        const slide: FollowSlide = {
+            shapeKey: 1,
+            name: "Box",
+            target: { kind: "range", start: 9, end: 17 },
+            base: {
+                start: 9,
+                end: 17,
+                loop,
+                n: 4,
+                members: [{ marcherId: m1, slot: 0, at: { x: A[0], y: A[1] } }],
+                shapeKey: 1,
+                stored: 0,
+                offSpot: [],
+                shared: [],
+                taken: [],
+                inLine: [],
+            },
+            track: loopTrack(loop)!,
+            spots: 0,
+            grab: null,
+            openedFor: `${m1}`,
+        };
+        act(() => {
+            usePathPenStore.setState({
+                session: {
+                    phase: "drawing",
+                    target: { marcherId: m1, routeId: null } as PathTarget,
+                    drill: "1",
+                    points: [],
+                    pointer: null,
+                    selected: null,
+                    dragging: null,
+                    object: false,
+                    slide,
+                },
+            });
+        });
+        act(() => void runAction("pathPen"));
+        await waitFor(() => expect(session()?.slide).toBeUndefined());
+        await waitFor(() => expect(session()?.phase).toBe("drawing"));
+        expect(session()!.target.marcherId).toBe(m1);
+        expect(session()!.target.timelineId).toBeGreaterThan(0);
+    });
+});
 
 describeDbTests("usePathPenActions: Follow (Shift+L)", (it) => {
     it("on exactly a trail's line draws that trail again (step 4's Again, AP-T1/AP-T2), not the Follow tool's drag", async ({

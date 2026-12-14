@@ -5,7 +5,6 @@ import { db } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { refuse } from "@/commands/runCommand";
 import {
@@ -200,16 +199,7 @@ async function runListShapes(args: Record<string, unknown>) {
             readTimelineTablesSnapshot(db),
             readAllShapeRecipes(db),
         ]);
-        const ends =
-            recipes.length === 0
-                ? new Map<number, number>()
-                : await readTimelineEndBeats(
-                      db,
-                      recipes.flatMap((r) =>
-                          r.timelineId === null ? [] : [r.timelineId],
-                      ),
-                  );
-        return { pages, host, recipes, ends };
+        return { pages, host, recipes };
     });
 
     const flags = pageFlags(snapshot.pages);
@@ -250,7 +240,6 @@ async function runListShapes(args: Record<string, unknown>) {
     const resolver = createResolver(snapshot.host);
     const boxes = placedShapesFromSnapshot(
         snapshot.recipes,
-        snapshot.ends,
         targetBeat!,
         resolver,
     );

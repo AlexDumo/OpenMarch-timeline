@@ -47,8 +47,7 @@ const holdThenMove = (steps: number): Resolver => {
     const row = rowBuilder();
     const show: TimelineSnapshot = {
         marchers: [{ id: 1, home: [0, 0] }],
-        shapes: { 1: P(steps * STEP, 0) },
-        transitions: { 1: tr(1, 4, 8, 1) },
+        transitions: { 1: tr(1, 4, 8, P(steps * STEP, 0)) },
         assignments: [row(1, 1, 0, 4, 8)],
     };
     return createResolver(show);
@@ -112,8 +111,7 @@ describe("step size: the stride of the fastest moving stretch", () => {
         const row = rowBuilder();
         const resolver = createResolver({
             marchers: [{ id: 1, home: [0, 0] }],
-            shapes: { 1: P(6 * STEP, 8 * STEP) },
-            transitions: { 1: tr(1, 0, 8, 1) },
+            transitions: { 1: tr(1, 0, 8, P(6 * STEP, 8 * STEP)) },
             assignments: [row(1, 1, 0, 0, 8)],
         });
         const stepSize = timelineStepSize({
@@ -211,8 +209,7 @@ describe("count seeding", () => {
         const row = rowBuilder();
         const resolver = createResolver({
             marchers: [{ id: 1, home: [0, 0] }],
-            shapes: { 1: P(16 * STEP, 0) },
-            transitions: { 1: tr(1, 0, 16, 1) },
+            transitions: { 1: tr(1, 0, 16, P(16 * STEP, 0)) },
             assignments: [row(1, 1, 0, 0, 16)],
         });
         const spy = vi.spyOn(resolver, "positionAt");
@@ -232,13 +229,10 @@ describe("sampling budget", () => {
         const ids = Array.from({ length: count }, (_, i) => i + 1);
         const resolver = createResolver({
             marchers: ids.map((id) => ({ id, home: [0, id * STEP] })),
-            shapes: Object.fromEntries(
-                ids.map((id) => [id, P(10 * STEP, id * STEP)]),
-            ),
             transitions: Object.fromEntries(
                 ids.map((id) => [
                     id,
-                    tr(id, 0, 8, id, {
+                    tr(id, 0, 8, P(10 * STEP, id * STEP), {
                         style: "arc",
                         params: { bulge: 0.5 },
                     }),

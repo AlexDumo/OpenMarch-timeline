@@ -5,7 +5,10 @@ import {
     type Resolver,
 } from "@openmarch/core";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
-import { GOLDEN_FIXTURES } from "@/timeline/fixtures/goldenFixtures";
+import {
+    GOLDEN_FIXTURES,
+    followTheLeaderShow,
+} from "@/timeline/fixtures/goldenFixtures";
 import {
     STEP_SIZE_WARNING_COLOR,
     STEP_SIZE_WARNING_STROKE_WIDTH,
@@ -117,8 +120,10 @@ const dotCenters = (plan: ReturnType<typeof planStartFlagOverlay>) =>
 
 describe("planStartFlagOverlay dots", () => {
     it("puts a small black dot, in field units, where each marcher is at the start flag", () => {
-        // G6: the four marchers stand on T1's line at beat 4, then follow the leader to beat 12
-        const plan = planStartFlagOverlay(input(resolverFor("G6")));
+        // The follow-the-leader show: the four marchers stand on T1's line at beat 4, then follow the leader to beat 12
+        const plan = planStartFlagOverlay(
+            input(createResolver(followTheLeaderShow())),
+        );
         expect(plan.dots.units).toBe("field");
         expect(dotCenters(plan)).toEqual([
             [0, 0],
@@ -137,7 +142,7 @@ describe("planStartFlagOverlay dots", () => {
     });
 
     it("draws each dot in its marcher's shape", () => {
-        const resolver = resolverFor("G6");
+        const resolver = createResolver(followTheLeaderShow());
         const [a, b, c] = resolver.marcherIds();
         const shapes = new Map([
             [a!, "square" as const],
@@ -170,8 +175,8 @@ describe("planStartFlagOverlay dots", () => {
                 }),
             ),
         ).toEqual(empty);
-        // G6's marchers already stand on T1's line (their homes) over [0, 4]
-        const g6 = resolverFor("G6");
+        // The follow-the-leader show's marchers already stand on T1's line (their homes) over [0, 4]
+        const g6 = createResolver(followTheLeaderShow());
         expect(
             planStartFlagOverlay(
                 input(g6, {
@@ -191,7 +196,7 @@ describe("planStartFlagOverlay dots", () => {
 
     it("skips a marcher the resolver doesn't know yet, without throwing", () => {
         // Marcher rows can arrive before the resolver is rebuilt with them
-        const g6 = resolverFor("G6");
+        const g6 = createResolver(followTheLeaderShow());
         for (const paths of ["off", "all"] as const)
             expect(
                 planStartFlagOverlay(
@@ -213,7 +218,7 @@ describe("planStartFlagOverlay dots", () => {
 
 describe("planStartFlagOverlay windows", () => {
     it("draws nothing at home or when the start flag isn't before the playhead", () => {
-        const g6 = resolverFor("G6");
+        const g6 = createResolver(followTheLeaderShow());
         const all = levels("all", "all");
         for (const [fromBeat, toBeat] of [
             [0, 0],
@@ -229,7 +234,7 @@ describe("planStartFlagOverlay windows", () => {
 });
 
 describe("planStartFlagOverlay levels", () => {
-    const g6 = resolverFor("G6");
+    const g6 = createResolver(followTheLeaderShow());
 
     it("draws no dots when dots are off", () => {
         expect(
@@ -261,7 +266,7 @@ describe("planStartFlagOverlay levels", () => {
 
 describe("planStartFlagOverlay paths", () => {
     it("draws the route as a thin gray screen-pixel line with no markers", () => {
-        const g6 = resolverFor("G6");
+        const g6 = createResolver(followTheLeaderShow());
         const plan = planStartFlagOverlay(
             input(g6, { levels: levels("all", "all") }),
         );
@@ -306,8 +311,8 @@ describe("planStartFlagOverlay paths", () => {
     });
 
     it("follows a follow-the-leader move and a window over several moves", () => {
-        // G6 over [0, 12]: T1 (a hold in place) then T2's follow-the-leader route
-        const g6 = resolverFor("G6");
+        // The follow-the-leader show over [0, 12]: T1 (a hold in place) then T2's follow-the-leader route
+        const g6 = createResolver(followTheLeaderShow());
         const plan = planStartFlagOverlay(
             input(g6, {
                 fromBeat: 0,
@@ -340,7 +345,7 @@ describe("planStartFlagOverlay paths", () => {
 });
 
 describe("planStartFlagOverlay path levels", () => {
-    const g6 = resolverFor("G6");
+    const g6 = createResolver(followTheLeaderShow());
     const pathStarts = (plan: ReturnType<typeof planStartFlagOverlay>) =>
         plan.paths.strokes.map((s) => [s.points[0]!.x, s.points[0]!.y]);
 

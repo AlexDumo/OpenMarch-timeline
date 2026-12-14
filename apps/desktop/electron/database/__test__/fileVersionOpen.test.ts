@@ -1,9 +1,10 @@
 /**
  * Opens real `.dots` files at versions 7 to 10 through the same steps as the
  * main process's `setActiveDb` (setDbPath, version decision, migrations), and
- * checks that 7 and 8 open and keep their version, a parked fork-only floor
- * file (9) opens and is written as 8, and 10 is refused without a single byte
- * of the file changing (ADR 0012 §6).
+ * checks that 7 opens and keeps its version, 8 opens and is written as 26 once
+ * migration 0032 has run (ADR 0006 revision of 2026-11-22, §1.8), a parked
+ * fork-only floor file (9) opens as a timeline file and is written as 26 too, and
+ * a newer file is refused without a single byte of the file changing (ADR 0012 §6).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
@@ -24,6 +25,7 @@ import {
 import {
     applyFileVersionDecision,
     FILE_TOO_NEW_STATUS,
+    SHAPE_AT_COUNT_USER_VERSION,
     readUserVersion,
     versionMarkPending,
 } from "../fileVersion";
@@ -98,24 +100,27 @@ describe("opening files by format version", () => {
         vi.restoreAllMocks();
     });
 
-    it.each([7, 8])("opens a file at %i and keeps its version", async (v) => {
+    it.each([
+        [7, 7],
+        [8, SHAPE_AT_COUNT_USER_VERSION],
+    ])("opens a file at %i and writes it as %i", async (v, written) => {
         const filePath = path.join(tempDir, `show-${v}.dots`);
         await createShowFile(filePath, v);
 
         expect(await openLikeSetActiveDb(filePath)).toBe(200);
-        expect(userVersionOf(filePath)).toBe(v);
+        expect(userVersionOf(filePath)).toBe(written);
 
         // Opening twice doesn't drift either.
         expect(await openLikeSetActiveDb(filePath)).toBe(200);
-        expect(userVersionOf(filePath)).toBe(v);
+        expect(userVersionOf(filePath)).toBe(written);
     });
 
-    it("opens a parked floor-model file (9) and writes it as 8", async () => {
+    it("opens a parked floor-model file (9) as a timeline file, written as 26 once 0032 has run", async () => {
         const filePath = path.join(tempDir, "show-9.dots");
         await createShowFile(filePath, 9);
 
         expect(await openLikeSetActiveDb(filePath)).toBe(200);
-        expect(userVersionOf(filePath)).toBe(8);
+        expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
     });
 
     it("refuses a file at 15 and leaves its bytes unchanged", async () => {
@@ -142,22 +147,22 @@ describe("opening files by format version", () => {
         expect(sha256(filePath)).toBe(hashBefore);
     });
 
-    it("creates a new file at 8", async () => {
+    it("creates a new file at 26", async () => {
         const filePath = path.join(tempDir, "new.dots");
 
         expect(await openLikeSetActiveDb(filePath, true)).toBe(200);
-        expect(userVersionOf(filePath)).toBe(8);
+        expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
     });
 
     describe("a file holding an order mark saved before #1099", () => {
-        /** A show file at `version` with an order mark (Set order) in no move. */
+        /** A show file at `version` with an order mark (Set order) at the starting spots. */
         async function showWithOrderMark(version: number) {
             const filePath = path.join(tempDir, `order-${version}.dots`);
             await createShowFile(filePath, version);
             const db = new DatabaseSync(filePath);
             try {
                 db.prepare(
-                    "INSERT INTO timeline_shape_recipes (timeline_id, kind, kind_version, params, order_mode) VALUES (NULL, 'order', 1, '{}', 'keep')",
+                    "INSERT INTO timeline_shape_recipes (beat, shape_key, kind, kind_version, params, order_mode) VALUES (0, 1, 'order', 1, '{}', 'keep')",
                 ).run();
             } finally {
                 db.close();
@@ -165,24 +170,28 @@ describe("opening files by format version", () => {
             return filePath;
         }
 
-        it("opens at 8 and is written as 21, so 0.2.0-beta.5 and older refuse it", async () => {
-            const filePath = await showWithOrderMark(8);
-            expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(21);
-            // And opens again at 21
-            expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(21);
-        });
-
-        it("opens at 14 and keeps 14, which 0.2.0-beta.6 and beta.7 still open", async () => {
-            const filePath = await showWithOrderMark(14);
-            expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(14);
-        });
+        // Order marks alone would write 21 at 8 and keep 14 (`markOrderModelIfOrdered`), but every
+        // file this build opens is written as 26 once 0032 has run (shapes at a count), so builds
+        // before it refuse it either way
+        it.each([8, 14])(
+            "opens at %i and is written as 26, so builds before shapes at a count refuse it",
+            async (version) => {
+                const filePath = await showWithOrderMark(version);
+                expect(await openLikeSetActiveDb(filePath)).toBe(200);
+                expect(userVersionOf(filePath)).toBe(
+                    SHAPE_AT_COUNT_USER_VERSION,
+                );
+                // And opens again at 26
+                expect(await openLikeSetActiveDb(filePath)).toBe(200);
+                expect(userVersionOf(filePath)).toBe(
+                    SHAPE_AT_COUNT_USER_VERSION,
+                );
+            },
+        );
     });
 
     describe("a file whose section style hides its marchers (the old eye, fork #1245)", () => {
-        it("opens with them off the field by a Visible cue, written as 24, and no undo step", async () => {
+        it("opens with them off the field by a Visible cue, written as 26 (shapes at a count, above the Visible cue's 24), and no undo step", async () => {
             const filePath = path.join(tempDir, "eye-22.dots");
             await createShowFile(filePath, 22);
             const db = new DatabaseSync(filePath);
@@ -195,7 +204,7 @@ describe("opening files by format version", () => {
                 db.close();
             }
             expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(24);
+            expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             const after = new DatabaseSync(filePath, { readOnly: true });
             try {
                 expect(
@@ -220,9 +229,9 @@ describe("opening files by format version", () => {
             } finally {
                 after.close();
             }
-            // And opens again at 24 without moving anything twice
+            // And opens again at 26 without moving anything twice
             expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(24);
+            expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
         });
     });
 
@@ -249,7 +258,7 @@ describe("opening files by format version", () => {
             return filePath;
         }
 
-        it("moves the turn into a Facing cue as it opens, written as 22, with no undo step", async () => {
+        it("moves the turn into a Facing cue as it opens, written as 26 (shapes at a count, above prop Facing's 22), with no undo step", async () => {
             const filePath = await showWithTurnedProp();
             // What makes the open back the file up first (`beforeMigrations`)
             const before = new DatabaseSync(filePath, { readOnly: true });
@@ -261,7 +270,7 @@ describe("opening files by format version", () => {
 
             expect(await openLikeSetActiveDb(filePath)).toBe(200);
 
-            expect(userVersionOf(filePath)).toBe(22);
+            expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             const db = new DatabaseSync(filePath, { readOnly: true });
             try {
                 expect(
@@ -290,14 +299,14 @@ describe("opening files by format version", () => {
             } finally {
                 db.close();
             }
-            // And opens again at 22, unchanged
+            // And opens again at 26, unchanged
             expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(22);
+            expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
         });
     });
 
     describe("a file with both a prop turned the old way and a hidden section", () => {
-        it("opens with both moved, its turn as a Facing cue and the section off by a Visible cue, written as 24", async () => {
+        it("opens with both moved, its turn as a Facing cue and the section off by a Visible cue, written as 26", async () => {
             const filePath = path.join(tempDir, "both-21.dots");
             await createShowFile(filePath, 21);
             const db = new DatabaseSync(filePath);
@@ -317,7 +326,7 @@ describe("opening files by format version", () => {
                 db.close();
             }
             expect(await openLikeSetActiveDb(filePath)).toBe(200);
-            expect(userVersionOf(filePath)).toBe(24);
+            expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             const after = new DatabaseSync(filePath, { readOnly: true });
             try {
                 expect(
@@ -356,7 +365,7 @@ describe("opening files by format version", () => {
 
     describe("migration service", () => {
         it.each([7, 8])(
-            "runs migrations on a file at %i without changing its version",
+            "runs migrations on a file at %i, writing a timeline file as 26 once 0032 has run",
             async (v) => {
                 const db = new DatabaseSync(path.join(tempDir, `m-${v}.dots`));
                 try {
@@ -383,7 +392,9 @@ describe("opening files by format version", () => {
                         )
                         .get();
                     expect(!!marcherPages).toBe(v === 7);
-                    expect(readUserVersion(db)).toBe(v);
+                    expect(readUserVersion(db)).toBe(
+                        v === 7 ? 7 : SHAPE_AT_COUNT_USER_VERSION,
+                    );
                 } finally {
                     db.close();
                 }

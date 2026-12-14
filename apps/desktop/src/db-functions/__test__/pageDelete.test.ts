@@ -47,7 +47,6 @@ const TABLES = [
     schema.tags,
     schema.tag_appearances,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -75,7 +74,6 @@ const madeInTimelineMode = async (db: DbConnection) => {
         "timeline_slot_destinations",
         "timeline_assignments",
         "timeline_transitions",
-        "timeline_shapes",
         "timelines",
     ])
         await db.run(sql.raw(`DELETE FROM ${table}`));
@@ -444,7 +442,7 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
         expect(result.changedPages).toEqual([]);
     });
 
-    it("a page added inside the merged box can be deleted with its moves; moves crossing its edges stay", async ({
+    it("a page added inside the merged box can be deleted with its moves; moves crossing its edges are cut there", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -467,10 +465,12 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
         ).toMatchObject({ start: 13, end: 21 });
 
         await deletePagesWithMoves({ db, pageIds: new Set([added.id]) });
+        // Both moves cross an edge of 13–21 (ADR 0012 §8.2): each is cut there and its part inside
+        // goes. The page before takes the box, but the part cut at 13 keeps its counts
         expect(await rowsOf(db, m!)).toEqual([
             [1, 9],
-            [9, 17],
-            [17, 25],
+            [9, 13],
+            [21, 25],
             [25, 33],
             [33, 41],
             [41, 49],
@@ -482,7 +482,7 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
         });
     });
 
-    it("after a drag over the merged box, its page moves go; the drag's move on top stays", async ({
+    it("after a drag over the merged box, every move in the box goes with it", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -494,21 +494,28 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
             target: { kind: "range", start: 9, end: 25 },
             moves: [{ marcherId: m!, x: 123, y: 456 }],
         });
-        expect(await rowsOf(db, m!, 1)).toEqual([[9, 25]]);
+        // A drag onto the merged box edits the page's own move ending at its flag (ADR 0012 §8.2)
+        const labelled = await db.all<[number, number, number | null]>(
+            sql`SELECT t.start_beat, t.end_beat, p.page_id FROM timelines t JOIN timeline_page_moves p ON p.timeline_id = t.id WHERE t.start_beat >= 9 AND t.end_beat <= 25 ORDER BY t.id`,
+        );
+        expect(labelled.map((r) => Object.values(r))).toEqual([
+            [9, 17, 3],
+            [17, 25, 3],
+        ]);
+        expect((await resolverOf(db)).positionAt(m!, 25)).toEqual([123, 456]);
 
         await deletePagesWithMoves({ db, pageIds: new Set([3]) });
+        // Every move wholly inside the page's counts goes, the drag's included
         expect(await rowsOf(db, m!)).toEqual([
             [1, 25],
             [25, 33],
             [33, 41],
             [41, 49],
         ]);
-        // A move above a page move is a track (not a page move), so it stays
-        expect(await rowsOf(db, m!, 1)).toEqual([[9, 25]]);
-        expect((await resolverOf(db)).positionAt(m!, 25)).toEqual([123, 456]);
+        expect(await rowsOf(db, m!, 1)).toEqual([]);
     });
 
-    it("a move crossing the deleted page's flag stays, and the page before's move stops where it starts", async ({
+    it("a move crossing the deleted page's edge is cut there, and the page before's move runs to its flag", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -530,10 +537,11 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
         ]);
 
         await deletePagesWithMoves({ db, pageIds: new Set([2]) });
-        // Page 1 now ends at 17, but the marcher's next move starts at 13, so it takes over there
+        // The move over 13–29 crosses page 2's end (17): cut there, its part inside goes. Page 1
+        // now ends at 17, and its move runs to there
         expect(await rowsOf(db, m!)).toEqual([
-            [1, 13],
-            [13, 29],
+            [1, 17],
+            [17, 29],
         ]);
         const after = await resolverOf(db);
         const [hx, hy] = after.positionAt(m!, 0);

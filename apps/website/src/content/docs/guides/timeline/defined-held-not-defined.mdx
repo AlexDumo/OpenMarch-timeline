@@ -88,9 +88,15 @@ Commands that take a position away (<Ui k="timeline.terms.clearThisPage" />, <Ui
 
 ## Drag marchers that are Held
 
-A drag on a page inside a hold moves the whole hold, including the keyframe it grows out of: the marchers stand at the new spot from that keyframe, or from the start of the show, to the end of the hold. While you drag, the whole line lights up. For example, in Basic, trumpets Held on Pages 4 and 5 and dragged on Page 5 move on Page 4 too; if they were Not defined on Page 5, the drag would give them a move into Page 5 instead.
+A drag never changes the pages before the one you're editing. Held marchers you drag walk to the new spot during the page, and the rest of the hold continues from the new spot, in the same hold style. For example, in Basic, trumpets Held on Pages 4 and 5 and dragged on Page 5 walk to the new spot during Page 5 and stay Held there afterward; Page 4 doesn't change. While you drag, the hold's line lights up from the page's start onward. This works the same whether you drag the marchers on their own or change a shape they're in.
 
-In Expert, the start flag decides it. A drag whose start flag is at or before the hold's start moves the whole hold, as above; selecting the hold's first page puts the start flag there. A drag whose start flag is later than the hold's start, such as on a later page of a hold over several pages, ends the hold at the start flag and adds a move from there to the playhead. While you drag, the line stays dark before the start flag and lights from it on, so you can see which will happen.
+To move the whole hold, edit the page it grows out of: the page the inspector names, as in <Ui k="inspector.marcher.timeline.heldSince" values={{ held: "Held", page: 3 }} plain />. The marchers land on the new spot there and stand on it to the end of the hold, so every page of the hold changes, and the whole line lights up while you drag. When you move a whole shape this way, it moves with them on those pages when most of its marchers do, so it stays one shape. Another shape they stand in on those pages keeps its spots.
+
+A hold from the start grows out of the marchers' starting spots, and the inspector says <Ui k="inspector.marcher.timeline.heldFromStart" values={{ held: "Held" }} plain />. To move the whole hold, edit them on home: their starting spots move, and they stand on the new spots to the end of the hold. A shape on the starting spots moves with them when most of its marchers do, as on a page. Edit them on Page 1 instead and they walk from their starting spots during Page 1, and their starting spots stay.
+
+In Expert, the start flag decides it. A drag whose start flag is before the hold's start moves the whole hold; selecting the page the hold grows out of puts the start flag there. A drag whose start flag is at the hold's start or later ends the hold at the start flag and adds a move from there to the playhead, and the rest of the hold continues from the new spot. While you drag, the line stays dark before the start flag and lights from it on, so you can see which will happen.
+
+A hold from the start begins at the start of Page 1, so a start flag on home is before it: select home, then move the playhead to where you're editing, and the drag moves their starting spots and the whole hold. Selecting Page 1 puts the start flag at the start of Page 1, the hold's start, so they walk from their starting spots.
 
 <Media
   id="timeline-hold-drag"

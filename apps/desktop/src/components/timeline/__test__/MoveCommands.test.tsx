@@ -271,8 +271,9 @@ describeDbTests("a move's commands (UI-14 review)", (it) => {
             start: 9,
             end: 17,
             marcherIds: new Set<number>(),
+            page: true,
         };
-        const off = { ...page, id: 2 };
+        const off = { ...page, id: 2, page: false };
         const state = {
             selection: { kind: "none" },
             storedTimelines: [page, off],

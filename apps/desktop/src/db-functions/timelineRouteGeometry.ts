@@ -19,6 +19,7 @@ import {
     validateRouteGeometry,
     type AdjustProfile,
     type ExactPath,
+    type RouteFrame,
     type RouteGeometry,
 } from "@openmarch/core";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -26,7 +27,11 @@ import { schema } from "@/global/database/db";
 import { text } from "@/timeline/timelineText";
 import type { DbTransaction } from "./types";
 import { assertValid, refuse } from "./timelineErrors";
-import { lanesOfRoute, markArcModelInTransaction } from "./timelineLanes";
+import {
+    deleteRecipeLinksInTransaction,
+    lanesOfRoute,
+    markArcModelInTransaction,
+} from "./timelineLanes";
 
 /** R-14″'s refusals, with the reasons the app shows */
 export const arcRefusal = {
@@ -179,16 +184,29 @@ export const exactRouteGeometry = (path: ExactPath): RouteGeometry => {
  * Writes route `routeId`'s exact path (ADR 0018 step 3): `exact` a path stores it, with the path's
  * ends as its geometry; `exact` null clears it, the route then walking `geometry` (its stored one
  * when omitted). Only an own lane walks an exact path and an Adjust lives only on a group path's
- * lane, so there is nothing to re-home.
+ * lane, so there is nothing to re-home. Clearing it (a path drawn in its place) ends the walk round
+ * a shape the route held (`timelineShapeWalk.ts`), as the drawn path is the marcher's own.
  */
 export async function writeExactPathInTransaction(
     tx: DbTransaction,
     routeId: number,
     exact: ExactPath | null,
-    geometry?: RouteGeometry,
+    geometryOrFrame?: RouteGeometry | { frame: RouteFrame | null },
 ): Promise<void> {
     const R = schema.timeline_routes;
-    const plain = exact ? exactRouteGeometry(exact) : geometry;
+    const geometry =
+        geometryOrFrame && "v" in geometryOrFrame ? geometryOrFrame : undefined;
+    // R-21: an exact path walked inside a frame (a walk round a shape carried onto the designer's
+    // mark where it ends, P8); none takes any frame off
+    const frame =
+        geometryOrFrame && !("v" in geometryOrFrame)
+            ? geometryOrFrame.frame
+            : null;
+    const plain = exact
+        ? frame
+            ? { ...exactRouteGeometry(exact), frame }
+            : exactRouteGeometry(exact)
+        : geometry;
     if (plain) {
         refuseArcRules(plain);
         assertValid(validateRouteGeometry(plain), "route");
@@ -206,4 +224,5 @@ export async function writeExactPathInTransaction(
                 : and(eq(R.id, routeId), isNotNull(R.exact_path)),
         );
     if (plain) await markArcsInTransaction(tx, plain);
+    if (!exact) await deleteRecipeLinksInTransaction(tx, [routeId]);
 }

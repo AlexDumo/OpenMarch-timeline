@@ -12,13 +12,12 @@ import {
 } from "../history";
 import {
     createTimelineAssignmentsInTransaction,
-    createTimelineShapesInTransaction,
     createTimelineTransitionsInTransaction,
     createTimelinesInTransaction,
     deleteTimelineAssignmentsInTransaction,
     deleteTimelineTransitionsInTransaction,
     deleteTimelinesInTransaction,
-    setTimelineTransitionDestinationInTransaction,
+    setTimelineSlotDestinationsInTransaction,
     subscribeTimelineChanges,
     updateMarcherHomesInTransaction,
     updateTimelineTransitionsInTransaction,
@@ -40,7 +39,6 @@ import {
 const tablesToCheck = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -131,20 +129,10 @@ const newestUndoGroupTables = async (db: DbConnection) => {
         .map((r) => r.sql.match(/^\s*\w+ (?:INTO|FROM)?\s*"(\w+)"/i)?.[1]);
 };
 
-const LINE = {
-    kind: "line",
-    geometry: {
-        points: [
-            [0, 0],
-            [10, 0],
-        ],
-    },
-} as const;
-
 /**
- * One edit: 3 marchers, a line shape, and two transitions, each spanning its own timeline (C-11):
+ * One edit: 3 marchers and two transitions, each spanning its own timeline (C-11):
  *
- * - T1 on the line over [8, 24), 3 slots: marcher 1 `[8, 24)` slot 0, marcher 2 `[8, 24)` slot 1,
+ * - T1 into spots along a line over [8, 24), 3 slots: marcher 1 `[8, 24)` slot 0, marcher 2 `[8, 24)` slot 1,
  *   marcher 3 `[12, 20)` slot 2;
  * - T2 with individual destinations over [30, 40), 2 slots: marcher 1 `[30, 40)` slot 0.
  */
@@ -165,10 +153,6 @@ const seed = (db: DbConnection) =>
             ],
             tx,
         });
-        const [shape] = await createTimelineShapesInTransaction({
-            newShapes: [LINE],
-            tx,
-        });
         const [t1, t2] = await createTimelineTransitionsInTransaction({
             newTransitions: [
                 {
@@ -176,7 +160,14 @@ const seed = (db: DbConnection) =>
                     startBeat: 8,
                     endBeat: 24,
                     slotCount: 3,
-                    destination: { kind: "shape", shapeId: shape!.id },
+                    destination: {
+                        kind: "individual",
+                        points: [
+                            [0, 0],
+                            [5, 0],
+                            [10, 0],
+                        ],
+                    },
                 },
                 {
                     timelineId: timeline2!.id,
@@ -215,7 +206,6 @@ const seed = (db: DbConnection) =>
         });
         return {
             timelineId: timeline!.id,
-            shapeId: shape!.id,
             t1: t1!.id,
             t2: t2!.id,
         };
@@ -284,7 +274,7 @@ describeDbTests("timeline undo round trips (P4.8)", (it) => {
         it("a timeline holding two transitions (two levels)", async ({
             db,
         }) => {
-            const { timelineId, shapeId } = await seed(db);
+            const { timelineId } = await seed(db);
             // A second transition over the same counts (C-11)
             await transactionWithHistory(db, "sibling", (tx) =>
                 createTimelineTransitionsInTransaction({
@@ -292,7 +282,10 @@ describeDbTests("timeline undo round trips (P4.8)", (it) => {
                         {
                             timelineId,
                             slotCount: 1,
-                            destination: { kind: "shape", shapeId },
+                            destination: {
+                                kind: "individual",
+                                points: [[0, 0]],
+                            },
                         },
                     ],
                     tx,
@@ -306,10 +299,6 @@ describeDbTests("timeline undo round trips (P4.8)", (it) => {
                     }),
                 ),
             );
-            expect(
-                await db.select().from(schema.timeline_shapes).all(),
-            ).toHaveLength(1);
-
             expect((await performRedo(db)).success).toBe(true);
             const tables = await newestUndoGroupTables(db);
             const lastIndex = (name: string) => tables.lastIndexOf(name);
@@ -333,33 +322,17 @@ describeDbTests("timeline undo round trips (P4.8)", (it) => {
     });
 
     describe("QA-UNDO-4: edits checked at commit (I-T6)", () => {
-        it("shape to individual", async ({ db }) => {
+        it("new end spots for every slot", async ({ db }) => {
             const { t1 } = await seed(db);
             await roundTrip(db, () =>
-                transactionWithHistory(db, "toIndividual", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
+                transactionWithHistory(db, "newSpots", (tx) =>
+                    setTimelineSlotDestinationsInTransaction({
                         transitionId: t1,
-                        destination: {
-                            kind: "individual",
-                            points: [
-                                [0, 5],
-                                [3, 5],
-                                [6, 5],
-                            ],
-                        },
-                        tx,
-                    }),
-                ),
-            );
-        });
-
-        it("individual to shape", async ({ db }) => {
-            const { t2, shapeId } = await seed(db);
-            await roundTrip(db, () =>
-                transactionWithHistory(db, "toShape", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
-                        transitionId: t2,
-                        destination: { kind: "shape", shapeId },
+                        points: [
+                            [0, 5],
+                            [3, 5],
+                            [6, 5],
+                        ],
                         tx,
                     }),
                 ),
@@ -400,7 +373,8 @@ describeDbTests("timeline undo round trips (P4.8)", (it) => {
                     });
                 }),
             );
-            expect(edited.timeline_slot_destinations).toHaveLength(3);
+            // T1's 3 end spots and T2's 3
+            expect(edited.timeline_slot_destinations).toHaveLength(6);
             expect(edited.timeline_assignments).toHaveLength(5);
         });
     });
@@ -444,7 +418,6 @@ describeDbTests("timeline undo round trips (P4.8)", (it) => {
             expect(await dataOf(db)).toEqual({
                 marchers: [],
                 timelines: [],
-                timeline_shapes: [],
                 timeline_transitions: [],
                 timeline_assignments: [],
                 timeline_slot_destinations: [],

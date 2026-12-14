@@ -35,7 +35,8 @@ function placed(params: BoxParams, n: number): PlacedBox<BoxParams> {
     const spots = boxShape.generate(params, n, CTX);
     const recipe: PlacedRecipe = {
         id: 1,
-        timelineId: 3,
+        beat: 0,
+        shapeKey: 1,
         kind: "block",
         kindVersion: 1,
         params: { ...params, spots: n },
@@ -51,7 +52,6 @@ function placed(params: BoxParams, n: number): PlacedBox<BoxParams> {
     const at = new Map(recipe.members.map((m) => [m.marcherId, m]));
     const [box] = boxesAt({
         recipes: [recipe],
-        endBeatOf: () => 0,
         beat: 0,
         positionOf: (id) => at.get(id),
     });

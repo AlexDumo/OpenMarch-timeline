@@ -48,6 +48,20 @@ export async function savedPosition(
     return { x: found.x, y: found.y };
 }
 
+/**
+ * Every marcher's position at count `beat` (real-valued, as the resolver plays it) and the show
+ * time that count plays at, in seconds, read the way `savedPositions` reads them.
+ */
+export async function positionsAtBeat(
+    show: Pick<Show, "readSnapshot">,
+    beat: number,
+): Promise<{ seconds: number; positions: Position[] }> {
+    const { positionsAtBeat: read } = await loadHost();
+    return show.readSnapshot((query) =>
+        read((sql, ...params) => query(sql, ...params), beat),
+    );
+}
+
 export type { FieldGrid } from "./host/positions";
 
 /** The show's field grid, for coordinate rounding: step size and center front. */

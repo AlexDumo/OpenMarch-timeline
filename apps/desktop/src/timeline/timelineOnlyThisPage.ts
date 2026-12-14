@@ -48,9 +48,24 @@ import {
 const NO_OFFSET = 1e-6;
 
 /**
- * Of `marcherIds`, the ones with a move of their own ending in the range target's window
- * (`(start, end]`) now: read before an edit, the ones whose move there it changes rather than
- * creates. Empty for other targets.
+ * The window an edit offers **Only Page N** for: a range target's, or an Expert shape edit at its
+ * count (`kind: "count"`, ADR 0006 §3) read as the window ending at that count, as the same edit
+ * was a range edit before the count target. Null for other targets, which offer nothing.
+ */
+export function onlyThisPageWindow(
+    target: TimelineEditTarget,
+): { start: number; end: number } | null {
+    if (target.kind === "range")
+        return { start: target.start, end: target.end };
+    if (target.kind === "count")
+        return { start: target.window.start, end: target.beat };
+    return null;
+}
+
+/**
+ * Of `marcherIds`, the ones with a move of their own ending in the edit's window
+ * (`(start, end]`, `onlyThisPageWindow`) now: read before an edit, the ones whose move there it
+ * changes rather than creates. Empty for other targets.
  */
 export function ownMovers(
     target: TimelineEditTarget,
@@ -58,14 +73,15 @@ export function ownMovers(
     resolver: Resolver | null = useTimelineResolverStore.getState().resolver,
 ): Set<number> {
     const out = new Set<number>();
-    if (target.kind !== "range" || !resolver) return out;
+    const window = onlyThisPageWindow(target);
+    if (!window || !resolver) return out;
     for (const id of marcherIds)
         if (
             resolverSpans(resolver, id).some(
                 (s) =>
                     s.kind !== "hold" &&
-                    s.end > target.start &&
-                    s.end <= target.end,
+                    s.end > window.start &&
+                    s.end <= window.end,
             )
         )
             out.add(id);
@@ -99,9 +115,10 @@ export interface FollowedAfterEdit {
 }
 
 /**
- * After a range edit ending on a page flag has reached the resolver: the moved marchers among
- * `owned` (offset past `NO_OFFSET` at the edit's end) that follow it into the next page box, and
- * the pages they followed into. Null when nobody followed, or the edit doesn't end on a flag.
+ * After a range edit (or a shape's count edit, `onlyThisPageWindow`) ending on a page flag has
+ * reached the resolver: the moved marchers among `owned` (offset past `NO_OFFSET` at the edit's
+ * end) that follow it into the next page box, and the pages they followed into. Null when nobody
+ * followed, or the edit doesn't end on a flag.
  */
 export function followedAfterEdit({
     target,
@@ -118,15 +135,16 @@ export function followedAfterEdit({
     resolver: Resolver;
     pages: readonly KeepPage[];
 }): FollowedAfterEdit | null {
-    if (target.kind !== "range") return null;
-    const edited = pages.find((p) => p.range && p.flag === target.end);
+    const window = onlyThisPageWindow(target);
+    if (!window) return null;
+    const edited = pages.find((p) => p.range && p.flag === window.end);
     if (!edited) return null;
     const spansOf = (id: number) => resolverSpans(resolver, id);
     const moved: number[] = [];
     for (const id of editedMarcherEnds(target, result, spansOf).keys()) {
         const before = start.positions.get(id);
         if (!before || !owned.has(id)) continue;
-        const [x, y] = resolver.positionAt(id, target.end);
+        const [x, y] = resolver.positionAt(id, window.end);
         if (
             Math.abs(x - before[0]) > NO_OFFSET ||
             Math.abs(y - before[1]) > NO_OFFSET
@@ -277,7 +295,7 @@ export async function offerOnlyThisPage({
     owned: ReadonlySet<number>;
     boxes?: readonly PageBox[];
 }): Promise<boolean> {
-    if (!start || target.kind !== "range" || owned.size === 0) return false;
+    if (!start || !onlyThisPageWindow(target) || owned.size === 0) return false;
     await timelineResolverSettled();
     const resolver = useTimelineResolverStore.getState().resolver;
     if (!resolver) return false;

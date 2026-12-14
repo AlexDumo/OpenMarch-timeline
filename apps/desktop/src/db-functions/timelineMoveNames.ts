@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { text, type TimelineText } from "@/timeline/timelineText";
 import * as schema from "@om-electron/database/migrations/schema";
 import { readShowTiming } from "@/timeline/showTiming";
@@ -7,10 +7,10 @@ import { autoMoveNumber, moveLabels } from "@/timeline/timelineViewModel";
 import type { NamedMove, NamedPageBox } from "@/timeline/timelineRangeWords";
 import type { DbConnection, DbTransaction } from "./types";
 import { readPageGrid } from "./timelineRipple";
+import { labelPageMoveInTransaction, pageOfBox } from "./timelinePageMoves";
 import {
     createTimelinesInTransaction,
     findTimelineByRange,
-    timelinesWithRange,
     type DatabaseTimeline,
 } from "./timelines";
 
@@ -23,7 +23,7 @@ import {
  * new one never takes a number already on screen.
  */
 
-/** The page boxes, previous flag to flag (UI-9), as `[start, end)` spec beats. */
+/** The page boxes, each page's first count to its flag (`pageFlags`), as `[start, end)` spec beats. */
 export const readPageBoxes = async (
     db: DbConnection | DbTransaction,
 ): Promise<{ start: number; end: number }[]> => {
@@ -31,31 +31,6 @@ export const readPageBoxes = async (
     return pageFlags([...pages].sort((a, b) => a.order - b.order)).flatMap(
         (f) => (f.range ? [{ start: f.range.start, end: f.range.end }] : []),
     );
-};
-
-/**
- * The page's own timeline that timeline `timelineId` would take over by landing on exactly `range`
- * (a resize or a clip move), or `undefined`. A page box stands for the oldest timeline over it
- * (UI-25), so an older move landing there would become the page's move and turn the page's real
- * one into a clip. Until the stored page-move mark (ADR 0012, 2026-10-16) replaces that inference,
- * such a landing is refused. A box with no stored timeline is fine: the move becomes its page's
- * move (resize-move E9).
- */
-export const pageMoveTakenOver = async (
-    db: DbTransaction,
-    timelineId: number,
-    range: { start: number; end: number },
-): Promise<DatabaseTimeline | undefined> => {
-    if (
-        !(await readPageBoxes(db)).some(
-            (b) => b.start === range.start && b.end === range.end,
-        )
-    )
-        return undefined;
-    const page = (await timelinesWithRange(db, range)).find(
-        (t) => t.id !== timelineId,
-    );
-    return page && timelineId < page.id ? page : undefined;
 };
 
 /** Each marcher's drill number ("T3"), for refusals. */
@@ -76,9 +51,27 @@ export const marcherLabels = async (
     return new Map(rows.map((r) => [r.id, `${r.prefix}${r.order}`]));
 };
 
-/** Says why `pageMoveTakenOver` refuses a landing. */
-export const pageTakeoverRefusal = (): TimelineText =>
-    text.t("timeline.refusals.pageTakeover");
+/** Every stored timeline: its id, range, name and whether it is a page's own move. */
+export const readNamedMoves = async (
+    db: DbConnection | DbTransaction,
+): Promise<NamedMove[]> => {
+    const l = schema.timelines;
+    const rows = await db
+        .select({
+            id: l.id,
+            start: l.start_beat,
+            end: l.end_beat,
+            name: l.name,
+            label: schema.timeline_page_moves.timeline_id,
+        })
+        .from(l)
+        .leftJoin(
+            schema.timeline_page_moves,
+            eq(schema.timeline_page_moves.timeline_id, l.id),
+        )
+        .all();
+    return rows.map(({ label, ...r }) => ({ ...r, page: label !== null }));
+};
 
 /**
  * What a refusal needs to name a moment or a move in pages and counts (`beatWhere`, `moveName` in
@@ -87,18 +80,9 @@ export const pageTakeoverRefusal = (): TimelineText =>
 export const readMoveWords = async (
     db: DbConnection | DbTransaction,
 ): Promise<{ boxes: NamedPageBox[]; moves: NamedMove[] }> => {
-    // A page's grid range is its box (`pageEndBeat` of the page before it to its own); home has none
+    // A page's grid range is its box (its first count to its flag, as `pageFlags`); home has none
     const boxes = (await readPageGrid(db)).pages.slice(1);
-    const moves = await db
-        .select({
-            id: schema.timelines.id,
-            start: schema.timelines.start_beat,
-            end: schema.timelines.end_beat,
-            name: schema.timelines.name,
-        })
-        .from(schema.timelines)
-        .all();
-    return { boxes, moves };
+    return { boxes, moves: await readNamedMoves(db) };
 };
 
 type PageBoxes = readonly { start: number; end: number }[];
@@ -125,15 +109,7 @@ export const nextMoveNameInTransaction = async (
     tx: DbTransaction,
     pageBoxes?: PageBoxes,
 ): Promise<string> => {
-    const rows = await tx
-        .select({
-            id: schema.timelines.id,
-            name: schema.timelines.name,
-            start: schema.timelines.start_beat,
-            end: schema.timelines.end_beat,
-        })
-        .from(schema.timelines)
-        .all();
+    const rows = await readNamedMoves(tx);
     const labels = moveLabels(rows, pageBoxes ?? (await readPageBoxes(tx)));
     let highest = 0;
     for (const row of rows) {
@@ -149,11 +125,18 @@ export const nextMoveNameInTransaction = async (
 };
 
 /**
- * Creates the timeline over `[startBeat, endBeat)`: a move gets its number
- * (`nextMoveNameInTransaction`), a page box's timeline stays unnamed.
+ * Creates the timeline over `[startBeat, endBeat)`. `page` says whether it is a page's own move
+ * (`timeline_page_moves`, ADR 0012 §8.2):
+ *
+ * - `"box"` (the default): a page box's timeline is the page's own move, unnamed and labelled with
+ *   that page; any other range is a move with its number (`nextMoveNameInTransaction`). This is
+ *   how a drag onto a page box makes a page's move.
+ * - `{ pageId }`: a move page `pageId` made (both halves of a cut page move): labelled, and unnamed
+ *   on a page box, numbered elsewhere as any clip.
+ * - `"none"`: a move drawn by hand, numbered even on a page box.
  *
  * With `allowSharedRanges`, a range another timeline already has is allowed (as a split by
- * marcher, UI-25), and the new one is always numbered, so it never reads as the page's own move.
+ * marcher, UI-25); with `"box"` the new one is then a numbered move, never labelled.
  */
 export const createRangeTimelineInTransaction = async (
     tx: DbTransaction,
@@ -161,16 +144,30 @@ export const createRangeTimelineInTransaction = async (
         startBeat,
         endBeat,
         allowSharedRanges = false,
-    }: { startBeat: number; endBeat: number; allowSharedRanges?: boolean },
+        page = "box",
+    }: {
+        startBeat: number;
+        endBeat: number;
+        allowSharedRanges?: boolean;
+        page?: "box" | "none" | { readonly pageId: number | null };
+    },
 ): Promise<DatabaseTimeline> => {
     // The beats and pages read once, for both
     const pageBoxes = await readPageBoxes(tx);
     const range = { start: startBeat, end: endBeat };
-    const shared =
-        allowSharedRanges &&
-        (await findTimelineByRange(tx, range)) !== undefined;
+    const onBox = await isPageBoxRange(tx, range, pageBoxes);
+    const label =
+        page === "none"
+            ? undefined
+            : page !== "box"
+              ? page.pageId
+              : !onBox ||
+                  (allowSharedRanges &&
+                      (await findTimelineByRange(tx, range)) !== undefined)
+                ? undefined
+                : (pageOfBox(await readPageGrid(tx), range) ?? null);
     const name =
-        !shared && (await isPageBoxRange(tx, range, pageBoxes))
+        label !== undefined && onBox
             ? null
             : await nextMoveNameInTransaction(tx, pageBoxes);
     const [timeline] = await createTimelinesInTransaction({
@@ -178,5 +175,48 @@ export const createRangeTimelineInTransaction = async (
         newTimelines: [{ name, startBeat, endBeat }],
         allowSharedRanges,
     });
+    if (label !== undefined)
+        await labelPageMoveInTransaction(tx, timeline!.id, label);
     return timeline!;
 };
+
+/** The oldest page's own move (`timeline_page_moves`) over exactly `range`, or undefined. */
+export async function pageMoveOver(
+    db: DbConnection | DbTransaction,
+    range: { readonly start: number; readonly end: number },
+): Promise<DatabaseTimeline | undefined> {
+    const l = schema.timelines;
+    const labelled = await db
+        .select({ timeline: l })
+        .from(l)
+        .innerJoin(
+            schema.timeline_page_moves,
+            eq(schema.timeline_page_moves.timeline_id, l.id),
+        )
+        .where(and(eq(l.start_beat, range.start), eq(l.end_beat, range.end)))
+        .orderBy(asc(l.id))
+        .get();
+    return labelled?.timeline;
+}
+
+/**
+ * The timeline page `pageId`'s own move over exactly `range` is in: a labelled timeline with that
+ * range (the oldest), else a new one, labelled (`createRangeTimelineInTransaction`). Basic writes
+ * both halves of a point edit, and its Split page, through this, so they are the page's own moves
+ * wherever they fall in its box (ADR 0012 §8.2), even where a move drawn by hand has the same
+ * counts.
+ */
+export async function pageMoveTimelineInTransaction(
+    tx: DbTransaction,
+    range: { readonly start: number; readonly end: number },
+    pageId: number | null,
+): Promise<DatabaseTimeline> {
+    const labelled = await pageMoveOver(tx, range);
+    if (labelled) return labelled;
+    return await createRangeTimelineInTransaction(tx, {
+        startBeat: range.start,
+        endBeat: range.end,
+        allowSharedRanges: true,
+        page: { pageId },
+    });
+}

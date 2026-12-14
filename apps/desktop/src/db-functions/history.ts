@@ -1,3 +1,4 @@
+import { keepLayersTrueInTransaction } from "./timelineLayers";
 import {
     incrementHistoryGroupInTransaction,
     getCurrentHistoryGroup,
@@ -21,6 +22,25 @@ import {
     keepHeldMarksTrueInTransaction,
     readHeldUpkeepBefore,
 } from "./timelineHeldUpkeep";
+import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
+import {
+    keepLinkedWalksTrueInTransaction,
+    notifyShapeWalkReport,
+    readWalkUpkeepBefore,
+    walkUpkeepWrote,
+    type WalkUpkeep,
+} from "./shapeWalkUpkeep";
+import {
+    keepOntoTrailsTrueInTransaction,
+    ontoUpkeepWrote,
+} from "./shapeOntoUpkeep";
+import {
+    keepShapeTurnsTrueAfterWalksInTransaction,
+    keepShapeTurnsTrueInTransaction,
+    readTurnLinksBefore,
+    notifyShapeTurnReport,
+    type ShapeTurnReport,
+} from "./shapeTurnUpkeep";
 import {
     bumpTimelineDisplayVersion,
     historyStatementTable,
@@ -278,6 +298,10 @@ export const transactionWithHistory = async <T>(
         // This edit's undo group and the history left once it is in, read before the commit
         let stepGroup = 0;
         let bounds: HistoryBounds | undefined;
+        // What the turn upkeep did, handed to its listeners once the edit commits
+        let turns: ShapeTurnReport | null = null;
+        // What the walk upkeep did, handed to its listeners once the edit commits
+        let walks: WalkUpkeep | null = null;
         // eslint-disable-next-line max-lines-per-function
         const output = await db.transaction(async (tx) => {
             const startMessage = `=========== start ${funcName} ============`;
@@ -326,12 +350,59 @@ export const transactionWithHistory = async <T>(
                 // after the edit can tell a deleted arrival from a re-timed one (ADR 0012
                 // amendment 2026-10-30, Upkeep)
                 const heldBefore = await readHeldUpkeepBefore(tx);
+                // The walked shapes' marks, so the step after the edit can tell who it added to
+                // a shape walked round: they join its walks (bean council D6, #1208)
+                const walksBefore = await readWalkUpkeepBefore(tx);
+                // The turning shapes' riders' links, so the report lists those the edit's own
+                // writes take away (#355, for P6)
+                const turnLinksBefore = await readTurnLinksBefore(tx);
                 // Execute the function
                 result = await func(tx);
+                // Every layer the edit touched is worked out from the rule (spec §6.2 L-6, ADR 0012
+                // §8.2), before the upkeep below reads who plays where
+                await keepLayersTrueInTransaction(tx, groupBefore);
                 // Held marks follow a re-timed arrival, go with a deleted one and are trimmed
                 // where a re-timed row covers them, in the edit's undo step. Never in undo or
                 // redo replay
                 await keepHeldMarksTrueInTransaction(tx, heldBefore);
+                // Shapes whose members' arrivals all went with moves this edit deleted go too, in
+                // the edit's undo step, in place of the old cascade from moves (ADR 0006 revision
+                // of 2026-11-22, §4); read from the change log, before it's drained below
+                await keepShapeRecipesTrueInTransaction(tx);
+                // Turning shapes (#355): each member that rides a turned move between two marks
+                // of its shape walks its own lane in the turn, laid from the marks as they now
+                // stand, in the edit's undo step. Never in undo or redo replay
+                turns = await keepShapeTurnsTrueInTransaction(
+                    tx,
+                    turnLinksBefore,
+                );
+                // Walks round a shape follow their shape's marks and their members' rows: each
+                // link whose shape or member the edit changed is worked out again with its end
+                // spot, or ends; members added where a walk starts join it (bean council D3, D6,
+                // #1208)
+                walks = await keepLinkedWalksTrueInTransaction(tx, walksBefore);
+                // Lines rippled onto a shape walk its own line: an edit to the shape writes their
+                // trails' shape part again; onto another form, or re-dealt out of trail order,
+                // they walk straight (P10, K22), and a member dragged off the shape leaves its
+                // trail to walk straight. Their ended links join the walk report
+                const onto = await keepOntoTrailsTrueInTransaction(tx);
+                if (onto.ended.length > 0)
+                    walks = {
+                        ...walks,
+                        ended: [...walks.ended, ...onto.ended],
+                    };
+                // What the walks wrote (end spots moved with them, their own end marks saved
+                // again), and the trails onto a shape taken away or left, are what turns ride
+                // from: the turns are laid again from it, once (the turns write nothing a walk or
+                // a line onto a shape reads)
+                if (walkUpkeepWrote(walks) || ontoUpkeepWrote(onto))
+                    turns = await keepShapeTurnsTrueAfterWalksInTransaction(
+                        tx,
+                        turns,
+                        turnLinksBefore,
+                    );
+                // And again for any row the upkeep wrote (nothing to do when it wrote none)
+                await keepLayersTrueInTransaction(tx, groupBefore);
 
                 const groupAfter =
                     (
@@ -430,6 +501,8 @@ export const transactionWithHistory = async <T>(
                 }
         }
         notifyTimelineBatch(drained);
+        notifyShapeTurnReport(turns);
+        notifyShapeWalkReport(walks);
         if (touchedDisplayTables) bumpTimelineDisplayVersion();
         notifyHistoryChange();
         // Last, so a throwing caller can't stop the drained batch reaching its listeners. Same

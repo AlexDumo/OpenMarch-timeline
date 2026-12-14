@@ -50,7 +50,6 @@ const TABLES = [
     schema.pages,
     schema.utility,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -219,7 +218,6 @@ describeDbTests("Follow by dragging out a trail (AP-T8, AP-T9)", (it) => {
             .where(eq(schema.timeline_transitions.id, result.transitionId))
             .get())!;
         expect(transition).toMatchObject({
-            dest_shape_id: null,
             path_style: "follow_the_leader",
             order_mode: "slot",
             slot_count: 6,

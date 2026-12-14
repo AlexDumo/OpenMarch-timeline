@@ -9,7 +9,8 @@ import { schema } from "@/global/database/db";
 import type { DbConnection } from "@/db-functions/types";
 import { readRoutes, type MoveRoute } from "@/db-functions/timelineRoutes";
 import { meanOf, readGroupPaths } from "@/db-functions/timelineGroupRoutes";
-import { lanesOfTransitions } from "@/db-functions/timelineLanes";
+import { drawnLanesOfTransitions } from "@/db-functions/timelineLanes";
+import { walkLinkOf, walkStartOfSite } from "@/db-functions/shapeWalkUpkeep";
 import { assert } from "@/utilities/assert";
 import {
     followOrder,
@@ -91,6 +92,82 @@ export interface PathTarget {
      * Absent for every other path.
      */
     lane?: OneLane;
+    /**
+     * An own path that is a walk round a shape (#1208, D6), or a trail rippled onto a shape (P10):
+     * the shape it follows and the count its walk starts (onto a shape, ends), which the path bar
+     * names ("Follows Circle (page 14)"). Absent for any other path.
+     */
+    walk?: WalkFollow;
+}
+
+/** The shape a walk round a shape follows (`PathTarget.walk`) */
+export interface WalkFollow {
+    readonly shapeKey: number;
+    /**
+     * The count the walk starts on (a walk cut in two: its first part's start); for a line rippled
+     * onto a shape (P10), the count its move ends on, where the shape it walks onto stands
+     */
+    readonly start: number;
+    /** A line rippled onto the shape (P10): a trail, not a walk round it */
+    readonly onto?: true;
+}
+
+/**
+ * The walk round a shape that `route` is (`PathTarget.walk`), or null for any other route. A later
+ * part of a walk cut in two is found back to where its walk starts through `routes` (every route,
+ * `readRoutes`); with its part before not among them, null.
+ */
+export function walkFollowOf(
+    route: MoveRoute,
+    routes: readonly MoveRoute[],
+): WalkFollow | null {
+    const siteOf = (r: MoveRoute) => {
+        const link = walkLinkOf(r.walkLink ?? null);
+        return link
+            ? {
+                  link,
+                  lane: {
+                      transitionId: r.transitionId,
+                      slot: r.slot,
+                      start: r.start,
+                      end: r.end,
+                      ftl: false,
+                  },
+                  marcherId: r.marcherId,
+              }
+            : null;
+    };
+    const mine = siteOf(route);
+    if (!mine) return null;
+    const others = routes
+        .filter((r) => r !== route && r.walkLink !== undefined)
+        .flatMap((r) => {
+            const site = siteOf(r);
+            return site ? [site] : [];
+        });
+    const start = walkStartOfSite(mine, [mine, ...others]);
+    return start === null ? null : { shapeKey: mine.link.shapeKey, start };
+}
+
+/** `PathTarget.walk` of `route` among `routes`, as a spread */
+const walkOf = (route: MoveRoute, routes: readonly MoveRoute[]) => {
+    const walk = walkFollowOf(route, routes);
+    return walk ? { walk } : {};
+};
+
+/** `route`'s walk as `walkFollowOf` finds it, reading every route only for a later part */
+async function walkOfRoute(
+    db: DbConnection,
+    route: MoveRoute,
+): Promise<{ walk?: WalkFollow }> {
+    if (route.walkLink === undefined) return {};
+    const link = walkLinkOf(route.walkLink);
+    if (!link) return {};
+    const walk = walkFollowOf(
+        route,
+        (link.part?.from ?? 0) > 0 ? await readRoutes(db) : [],
+    );
+    return walk ? { walk } : {};
 }
 
 /** A one-lane path's lane (`PathTarget.lane`) */
@@ -389,7 +466,7 @@ export class PathReads {
     private readonly routesOf = new Map<number, Promise<MoveRoute[]>>();
     private readonly lanesOf = new Map<
         number,
-        Promise<Awaited<ReturnType<typeof lanesOfTransitions>>>
+        Promise<Awaited<ReturnType<typeof drawnLanesOfTransitions>>>
     >();
 
     constructor(
@@ -431,13 +508,14 @@ export class PathReads {
     }
 
     /**
-     * `laneOn`, from every lane of the transition, read once. Read the lanes of several
+     * `laneOn`, from every drawn lane of the transition, read once: a turning shape's rider lane
+     * is the shape's, not a path (#355), so the path tools see none there. Read the lanes of several
      * transitions together first with {@link preloadLanes}.
      */
     async laneOn(transitionId: number, slot: number) {
         let read = this.lanesOf.get(transitionId);
         if (!read) {
-            read = lanesOfTransitions(this.db, [transitionId]);
+            read = drawnLanesOfTransitions(this.db, [transitionId]);
             this.lanesOf.set(transitionId, read);
         }
         return (await read).find((lane) => lane.slot_index === slot);
@@ -454,7 +532,7 @@ export class PathReads {
             ),
         ].filter((id) => !this.lanesOf.has(id));
         if (ids.length === 0) return;
-        const all = lanesOfTransitions(this.db, ids);
+        const all = drawnLanesOfTransitions(this.db, ids);
         for (const id of ids)
             this.lanesOf.set(
                 id,
@@ -886,6 +964,16 @@ function targetOfTrail(
         ...toBulgeOf(trail.geometry),
         ends: { from: xy(trail.geometry.from), to: xy(trail.geometry.to) },
         group: null,
+        // A line rippled onto a shape follows the shape where its move ends (bean council P10)
+        ...(trail.onto === undefined
+            ? {}
+            : {
+                  walk: {
+                      shapeKey: trail.onto,
+                      start: trail.end,
+                      onto: true as const,
+                  },
+              }),
         trail: {
             members,
             leaderId: leader.marcherId,
@@ -1117,6 +1205,7 @@ export async function findPathTarget(
         points: route?.geometry.points ?? [],
         ...(route ? toBulgeOf(route.geometry) : {}),
         ...(route ? exactLineOf(resolver, { ...route, marcherId }) : {}),
+        ...(route ? await walkOfRoute(db, route) : {}),
         ends: route
             ? { from: xy(route.geometry.from), to: xy(route.geometry.to) }
             : null,
@@ -1175,6 +1264,7 @@ export function targetOfRoute(
             ends: { from: xy(g.from), to: xy(g.to) },
             ...toBulgeOf(g),
             ...exactLineOf(resolver, r),
+            ...walkOf(r, others),
             group: null,
             span,
         };

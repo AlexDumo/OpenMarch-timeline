@@ -5,6 +5,7 @@ import {
     type TimelineSelectionState,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
+import { isLockedShapeSelection } from "@/shapes/placed/lockedShapePress";
 
 /** The window while isolated, else `null`, so moving the window outside isolation isn't a change */
 const selectionWhileIsolated = (s: TimelineSelectionState) =>
@@ -13,7 +14,9 @@ const selectionWhileIsolated = (s: TimelineSelectionState) =>
 /**
  * Keeps dimmed marchers out of the marcher selection (UI-9: selecting a stored timeline deselects
  * any selected marcher that isn't in it, so a selection never mixes dimmed and undimmed marchers).
- * A range with no stored timeline dims nobody, so it keeps the marcher selection.
+ * A range with no stored timeline dims nobody, so it keeps the marcher selection. A locked shape
+ * selected whole keeps its faded members (owner, 2026-12-11): no edit takes them
+ * (`setSelectionLock`).
  * Covers every way of selecting, such as the sidebar and select all, not only the canvas.
  */
 export function useDeselectDimmedMarchers(enabled: boolean): void {
@@ -34,6 +37,13 @@ export function useDeselectDimmedMarchers(enabled: boolean): void {
         )
             return;
         const state = { selection, storedTimelines, isolation };
+        if (
+            isLockedShapeSelection(
+                selectedMarchers.map((m) => m.id),
+                useTimelineSelectionStore.getState(),
+            )
+        )
+            return;
         const kept = selectedMarchers.filter(
             (m) => !isMarcherDimmed(state, m.id),
         );

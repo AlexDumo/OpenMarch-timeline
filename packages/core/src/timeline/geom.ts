@@ -14,12 +14,12 @@ import type {
     Diagnostic,
     FlatSpan,
     FtlTrail,
-    ShapeRow,
     SpanKind,
     TransitionRow,
     XY,
 } from "./types";
 import type { ExactWalker } from "./exactPath";
+import type { FrameMotion } from "./frame";
 
 export const dist = (a: XY, b: XY): number =>
     Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -76,55 +76,7 @@ export function pointAtDistance(
 }
 
 /**
- * R-13: the exact destination path of a path-kind shape.
- * Polylines (line, freehand, box) are exact already; a circle is evaluated
- * from its angle.
- */
-export function destPath(shape: ShapeRow): DestPath {
-    if (shape.kind === "circle") {
-        const g = shape.geometry;
-        const L = 2 * Math.PI * g.radius;
-        const dir = g.clockwise ? -1 : 1;
-        return {
-            closed: true,
-            L,
-            at(s: number): XY {
-                const a =
-                    g.start_angle +
-                    dir * (Math.max(0, Math.min(L, s)) / g.radius);
-                return [
-                    g.center[0] + g.radius * Math.cos(a),
-                    g.center[1] + g.radius * Math.sin(a),
-                ];
-            },
-        };
-    }
-    let pts: readonly XY[];
-    if (shape.kind === "line" || shape.kind === "freehand") {
-        pts = shape.geometry.points;
-    } else if (shape.kind === "box") {
-        const g = shape.geometry;
-        const [x, y] = g.origin;
-        pts = [
-            [x, y],
-            [x + g.width, y],
-            [x + g.width, y + g.height],
-            [x, y + g.height],
-            [x, y],
-        ];
-    } else {
-        throw new Error(`${(shape as ShapeRow).kind} is not a path kind`);
-    }
-    const cum = cumOf(pts);
-    return {
-        closed: shape.kind === "box",
-        L: cum[cum.length - 1]!,
-        at: (s) => pointAtDistance(pts, cum, s),
-    };
-}
-
-/**
- * R-13′ (pathways step 4): the destination path of a follow-the-leader transition with no shape,
+ * R-13′ (pathways step 4): the destination path of a follow-the-leader transition,
  * the line through its slots' destinations in slot order. Each slot's destination is a vertex,
  * at `stops[i]` along it.
  */
@@ -139,33 +91,21 @@ export function pointsPath(points: readonly XY[]): DestPath {
     };
 }
 
-/** R-9, R-13′: a follow-the-leader transition's destination path, from its shape or its points. */
+/** R-9, R-13′: a follow-the-leader transition's destination path, the line through its points. */
 export function ftlDestPath(
-    t: Pick<TransitionRow, "dest" | "points" | "slots">,
-    shapes: Record<number, ShapeRow>,
+    t: Pick<TransitionRow, "points" | "slots">,
 ): DestPath {
-    if (t.dest == null) return pointsPath(destinationsOf(t, shapes));
-    const shape = shapes[t.dest];
-    if (!shape) throw new Error(`shape ${t.dest} not found`);
-    return destPath(shape);
+    return pointsPath(destinationsOf(t));
 }
 
 /**
  * How a follow-the-leader entry reads its destination (R-9 steps 4 and 5, R-12′, R-13′): the
- * path as the trail walks it, each member's and each other row's point, and a point's distance
- * along the walked path.
- *
- * - With a shape, member `q` of `m` takes sample `n-m+q` and the `k`-th other row `n-m-1-k`
- *   (R-9). With `reverse` the path is entered from its far end, so they take `m-1-q` and `m+k`:
- *   the vacancies stay at the entrance.
- * - With no shape (R-13′), every row takes its own slot's destination, whoever else is there.
+ * path as the trail walks it, each row's point, and a point's distance along the walked path.
+ * Every row takes its own slot's destination (R-13′), whoever else is there. With `reverse`
+ * the path is entered from its far end (R-12′).
  */
-export function ftlDestination(path: DestPath, n: number, reverse: boolean) {
-    const stop = (j: number): number =>
-        path.stops
-            ? (path.stops[j] ?? path.L)
-            : paramT(path.closed, j, n) * path.L;
-    const own = path.stops !== undefined;
+export function ftlDestination(path: DestPath, reverse: boolean) {
+    const stop = (j: number): number => path.stops?.[j] ?? path.L;
     const walked: DestPath = reverse
         ? {
               closed: path.closed,
@@ -175,49 +115,16 @@ export function ftlDestination(path: DestPath, n: number, reverse: boolean) {
         : path;
     return {
         walked,
-        /** The point of member `q` of `m`, who is in slot `slot` */
-        member: (q: number, m: number, slot: number) =>
-            own ? slot : reverse ? m - 1 - q : n - m + q,
-        /** The point of the `k`-th other row, which is on slot `slot` */
-        other: (k: number, m: number, slot: number) =>
-            own ? slot : reverse ? m + k : n - m - 1 - k,
         /** Point `j`'s distance along the walked path */
         along: (j: number) => (reverse ? path.L - stop(j) : stop(j)),
     };
 }
 
-/** Parameter of sample `i` of `n` on a path: closed paths wrap, open paths span [0, 1]. */
-export const paramT = (closed: boolean, i: number, n: number): number =>
-    closed ? i / n : n === 1 ? 0 : i / (n - 1);
-
-/** R-13: slot destinations sampled from a shape, of any kind. */
-export function sampleDestinations(shape: ShapeRow, n: number): XY[] {
-    if (shape.kind === "block") {
-        const g = shape.geometry;
-        return Array.from(
-            { length: n },
-            (_, i): XY => [
-                g.origin[0] + (i % g.cols) * g.spacing[0],
-                g.origin[1] + Math.floor(i / g.cols) * g.spacing[1],
-            ],
-        );
-    }
-    const P = destPath(shape);
-    return Array.from({ length: n }, (_, i) =>
-        P.at(paramT(P.closed, i, n) * P.L),
-    );
-}
-
-/** R-13: a transition's slot destinations, from its shape or from individually placed points (D-16). */
+/** R-13, D-16: a transition's slot destinations, its individually placed points. */
 export function destinationsOf(
-    t: Pick<TransitionRow, "dest" | "points" | "slots">,
-    shapes: Record<number, ShapeRow>,
+    t: Pick<TransitionRow, "points" | "slots">,
 ): XY[] {
-    if (t.dest == null)
-        return (t.points ?? []).slice(0, t.slots).map((p): XY => [p[0], p[1]]);
-    const shape = shapes[t.dest];
-    if (!shape) throw new Error(`shape ${t.dest} not found`);
-    return sampleDestinations(shape, t.slots);
+    return (t.points ?? []).slice(0, t.slots).map((p): XY => [p[0], p[1]]);
 }
 
 /**
@@ -376,7 +283,7 @@ export function makeTrail(
 
 /**
  * R-13″ (pathways step 4b): the **way** `P` of a follow-the-leader transition whose ends are
- * along it (`path_params.ends = "along"`, no shape). It is the line-up through the member origins
+ * along it (`path_params.ends = "along"`). It is the line-up through the member origins
  * (tail first), then the drawn part `W`: R-14's walk from the leader's origin through the trail
  * route's points but the last, to the last (the route's `from` and `to` as tangent neighbours).
  * There is no destination path: `destOffset` is the way's whole length and `at` stops at its end.
@@ -1293,6 +1200,11 @@ export interface LaneWalk {
      * for a drawn path
      */
     exact?: ExactWalker;
+    /**
+     * R-21: the route's frame, which the lane's walk rides (`push(p, walk(A, pull(B), p))`);
+     * absent for none
+     */
+    frame?: FrameMotion;
 }
 
 /**
@@ -1302,6 +1214,7 @@ export interface LaneWalk {
  *
  * Lane first (R-14′ dispatch): a slot with a lane walks it whatever the transition's style. A
  * group lane walks the group schedule placed by its offset; an own lane walks R-14's own path.
+ * A lane whose route has a frame (R-21) walks that inside the frame.
  *
  * @param lane the slot's lane, if it has one
  * @param founding whether the span is founding (R-3); a lane's join or resume walks straight
@@ -1317,24 +1230,15 @@ export function walkedPoint(
 ): XY {
     if (lane) {
         if (!founding) return lerp(A, B, p); // joins and resumes walk straight (step 15)
-        // an exact path (ADR 0018 step 3): its ends follow the spots (EP-F), then EP-R
-        if (lane.exact) return lane.exact.at(A, B, p);
-        const { route, offset } = lane;
-        if (offset)
-            // a group lane walks the group schedule, placed by its offset and Adjust (R-14′)
-            return groupPoint(
-                groupMemberWalk(
-                    lane.schedule ?? groupSchedule(route),
-                    A,
-                    B,
-                    offset,
-                    lane.adjust ?? null,
-                ),
-                p,
-            );
-        if (route.points.length === 0 && !isBulge(route.toBulge))
-            return lerp(A, B, p);
-        return routePoint(routePath(A, route.points, B, route), p);
+        const { frame } = lane;
+        if (frame) {
+            // R-21: the walk is worked out in the start pose, to where the end spot sits in it,
+            // then carried along; both ends are the spots exactly (8.10)
+            if (p <= 0) return A;
+            if (p >= 1) return B;
+            return frame.push(p, laneWalkPoint(lane, A, frame.pull(B), p));
+        }
+        return laneWalkPoint(lane, A, B, p);
     }
     switch (t.style) {
         case "arc":
@@ -1342,4 +1246,29 @@ export function walkedPoint(
         default:
             return lerp(A, B, p); // R-7
     }
+}
+
+/**
+ * R-14′: where a founding marcher that walks `lane` from `A` to `B` is at progress `p`, leaving
+ * out the lane's frame (R-21), which {@link walkedPoint} wraps around it.
+ */
+function laneWalkPoint(lane: LaneWalk, A: XY, B: XY, p: number): XY {
+    // an exact path (ADR 0018 step 3): its ends follow the spots (EP-F), then EP-R
+    if (lane.exact) return lane.exact.at(A, B, p);
+    const { route, offset } = lane;
+    if (offset)
+        // a group lane walks the group schedule, placed by its offset and Adjust (R-14′)
+        return groupPoint(
+            groupMemberWalk(
+                lane.schedule ?? groupSchedule(route),
+                A,
+                B,
+                offset,
+                lane.adjust ?? null,
+            ),
+            p,
+        );
+    if (route.points.length === 0 && !isBulge(route.toBulge))
+        return lerp(A, B, p);
+    return routePoint(routePath(A, route.points, B, route), p);
 }

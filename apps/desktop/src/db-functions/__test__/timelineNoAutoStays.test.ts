@@ -50,7 +50,6 @@ const TABLES = [
     schema.utility,
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -262,13 +261,12 @@ describeDbTests("no automatic stays in timeline mode", (it) => {
         expect(flags.slice(3)).toEqual([X, X]);
     });
 
-    it("adding a page after a move stolen from a longer track leaves the marcher on the track", async ({
+    it("adding a page after a page's move under a longer track leaves the marcher on the track", async ({
         db,
         marchersAndPages: _,
     }) => {
-        // 07a "False 1": a layer-0 track over [1, 41) with a layer-1 move over [9, 17) stolen
-        // from it. A hold over the new page [17, 25) at layer 1 used to freeze the marcher off
-        // the track there.
+        // 07a "False 1": a track over [1, 41) and page 2's move over [9, 17). A hold over the new
+        // page [17, 25) used to freeze the marcher off the track there.
         await trimToPage1(db);
         await startTimelineResolver(db);
         const [m] = resolver().marcherIds();
@@ -285,9 +283,10 @@ describeDbTests("no automatic stays in timeline mode", (it) => {
             )
                 .filter((a) => a.marcher_id === m)
                 .map((a) => [a.start_beat, a.end_beat, a.layer]);
+        // Page 2's own move over [9, 17) sits under the track drawn by hand (ADR 0012 §8.2)
         expect(await layers()).toEqual([
-            [1, 41, 0],
-            [9, 17, 1],
+            [1, 41, 1],
+            [9, 17, 0],
         ]);
         const beats = [13, 17, 21, 25, 33, 41];
         const before = beats.map((b) => positionAt(m!, b));
@@ -296,11 +295,11 @@ describeDbTests("no automatic stays in timeline mode", (it) => {
         await timelineResolverSettled();
 
         expect(await layers()).toEqual([
-            [1, 41, 0],
-            [9, 17, 1],
+            [1, 41, 1],
+            [9, 17, 0],
         ]);
         expect(beats.map((b) => positionAt(m!, b))).toEqual(before);
-        // Back on the track after the stolen move, not held at its end
+        // On the track, not held at the page move's end
         expect(positionAt(m!, 21)).not.toEqual([100, 500]);
         expect(positionAt(m!, 41)).toEqual(Y);
     });

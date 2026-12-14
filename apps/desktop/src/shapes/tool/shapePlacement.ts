@@ -2,8 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { db } from "@/global/database/db";
 import { transactionWithHistory } from "@/db-functions/history";
 import {
-    leftOutByOtherCounts,
-    moveHoldsAnyOf,
+    anyArrivesAt,
     saveShapeRecipeInTransaction,
     type ShapeRecipeMember,
     type ShapeRecipeRecord,
@@ -20,15 +19,15 @@ import {
     transformMarchersInSelection,
     type CanvasEditPlan,
 } from "@/timeline/timelineCoordinateWrites";
-import { withoutLockedMarchers } from "@/timeline/basicLocks";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
-import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
-import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
-import type { HeldMark } from "@/db-functions/timelineHeldArrival";
-import { windowWinsOverHold } from "@/timeline/heldRules";
-import { showLeftOutToast } from "../placed/leftOutToast";
+import { sameCount } from "../placed/recipeCount";
+import { drawnTurnOf, withDrawnTurn } from "../frame/drawnTurn";
 import { invalidatePlacedBoxes, placedBoxesAt } from "../placed/placedBoxStore";
-import type { PlacedBox } from "../placed/placedBox";
+import {
+    ontoOwnListing,
+    piecesOntoOwnListing,
+    type PlacedBox,
+} from "../placed/placedBox";
 import type { ShapeContext, XY } from "../types";
 import { orderOf, targetsOf, type ToolState } from "./toolMachine";
 
@@ -41,12 +40,26 @@ export interface ShapePlacement {
     readonly recipe: ShapeRecipeRecord;
     readonly members: readonly ShapeRecipeMember[];
     /**
-     * The recipe this placement edits (a placed shape changed again): replaced when it belongs to
-     * the move being written, kept as the earlier move's own otherwise
+     * The recipe this placement edits (a placed shape changed again): replaced when it stands at
+     * the count being written, kept as the earlier count's own otherwise, the new one a mark of
+     * the same shape (its `shapeKey`)
      */
     readonly replaces?: {
         readonly id: number;
-        readonly timelineId: number | null;
+        readonly beat: number;
+        readonly shapeKey: number;
+        /**
+         * Its own listing, when the edit read it with members listed where they stand at a later
+         * count it's carried onto (§9.3): a save that lands on it keeps who stands where in it
+         */
+        readonly ownMembers?: readonly ShapeRecipeMember[];
+        /** Who it lists where the edit read it: with `ownMembers`, each where they stand there */
+        readonly members?: readonly ShapeRecipeMember[];
+        /**
+         * Its params, for its turn as drawn: a new mark of the shape keeps only what the edit
+         * turned it from there ({@link markedRecipe})
+         */
+        readonly params?: unknown;
     };
     /**
      * Set every member even when nobody moves. The caller decides when: a shape changed on a later
@@ -60,65 +73,40 @@ export interface ShapePlacement {
      */
     readonly plain?: boolean;
     /**
-     * More shapes written in the same edit, beside this one and in the same move: a split's other
+     * Members listed in the recipe whose positions this write leaves as they are: open spots
+     * (ADR 0006 §9.1), whose marchers keep their own timing when the shape is dealt again
+     */
+    readonly listedOnly?: ReadonlySet<number>;
+    /**
+     * More shapes written in the same edit, beside this one and at the same count: a split's other
      * pieces (#1336). Their members are written as this one's are.
      */
     readonly alongside?: readonly Pick<ShapePlacement, "recipe" | "members">[];
 }
 
 /**
- * A shape's positions go to one move: its recipe is saved with that move (ADR 0006), so a shape
- * can't be split across two. An edit writes Held marchers to the moves arriving at their holds and
- * the rest to the window's move, calling its after-write step once per move
- * (`TimelineAfterWrite`). Returns, for each call, the members whose positions went there (none:
- * nothing to save there), and throws `shapePartlyHeld` once a second move gets some, so the edit
- * rolls back and says why. Interim: a recipe belongs to one move until shapes are stored at a
- * count (ADR 0006, revision of 2026-11-22).
+ * A shape's recipe is saved once per edit (ADR 0006), whichever moves its members' positions went
+ * to: an edit writes Held marchers to the moves arriving at their holds and the rest to the
+ * window's move, calling its after-write step once per move (`AfterWrite`), the window's first.
+ * Returns, for each call, the members whose positions went there, and none once the recipe has
+ * been saved (`saved`): it is saved at the first move that got any. A shape only partly Held is
+ * edited, not refused (ADR 0012 §8.4, fork #1460).
  */
-export function oneMoveForShape(
-    memberIds: readonly number[],
-): (written: readonly number[]) => number[] {
-    let moves = 0;
-    return (written) => {
+export function recipeOnceForShape(memberIds: readonly number[]): {
+    (written: readonly number[]): number[];
+    saved(): void;
+} {
+    let done = false;
+    const inThisMove = (written: readonly number[]) => {
+        if (done) return [];
         const here = new Set(written);
-        const mine = memberIds.filter((id) => here.has(id));
-        if (mine.length === 0) return mine;
-        if (++moves > 1)
-            throw new TimelineEditRefusedError("shapePartlyHeld", {
-                marcherIds: [...memberIds].sort((a, b) => a - b),
-            });
-        return mine;
+        return memberIds.filter((id) => here.has(id));
     };
-}
-
-/**
- * Whether an edit at `plan` would write some of `memberIds` to the moves their holds grow out of
- * and the rest elsewhere: some are inside a Held mark at the edit's count and some aren't (an Expert
- * window starting inside a hold wins over it, `windowWinsOverHold`, as the write decides). The
- * shape tool asks before it shows an edit as saved, so it can refuse at once rather than snap back;
- * `oneMoveForShape` is the write's own check.
- */
-export function partlyHeldAt(
-    memberIds: readonly number[],
-    plan: CanvasEditPlan,
-    marks: readonly HeldMark[],
-): boolean {
-    if (!plan.ok || memberIds.length < 2) return false;
-    const { target } = plan;
-    if (target.kind !== "range" && target.kind !== "point") return false;
-    const beat = target.kind === "range" ? target.end : target.beat;
-    const heldIds = new Set(
-        marks
-            .filter(
-                (m) =>
-                    isInsideHeldMark(m, beat) &&
-                    (target.kind !== "range" ||
-                        !windowWinsOverHold(target.start, m)),
-            )
-            .map((m) => m.marcherId),
-    );
-    const held = memberIds.filter((id) => heldIds.has(id)).length;
-    return held > 0 && held < memberIds.length;
+    return Object.assign(inThisMove, {
+        saved: () => {
+            done = true;
+        },
+    });
 }
 
 /** What placing the open shape would write; null while there is nothing to place */
@@ -229,19 +217,35 @@ export function placesNothing(
     );
 }
 
+/**
+ * `recipe` as saved: its turn as drawn (`drawnTurn.ts`) counts from the shape's mark before. Saved
+ * over its own mark (`own`) it is as edited; a new mark of the same shape keeps the turn the edit
+ * added to the mark it was carried from (`replaces`); a new shape has no mark before, so none.
+ */
+export function markedRecipe(
+    recipe: ShapeRecipeRecord,
+    replaces: ShapePlacement["replaces"],
+    own: boolean,
+): ShapeRecipeRecord {
+    if (own) return recipe;
+    const turn = replaces
+        ? (drawnTurnOf(recipe.params) ?? 0) -
+          (drawnTurnOf(replaces.params) ?? 0)
+        : undefined;
+    const params = withDrawnTurn(recipe.params, turn);
+    return params === recipe.params ? recipe : { ...recipe, params };
+}
+
+/** The members whose positions a placement writes: all but those it only lists */
+const writtenIds = ({ members, listedOnly }: ShapePlacement): number[] =>
+    members.map((m) => m.marcherId).filter((id) => !listedOnly?.has(id));
+
 /** What writing a placement did, for a caller that says so itself (an agent's `place_shape`) */
 export interface PlacementWritten {
     /** What the timeline wrote; absent when the edit wrote no positions (a recipe-only change) */
     readonly result?: TimelineMoveResult;
     /** The recipe saved for the shape (the placement's own), if one was */
     readonly recipeId?: number;
-    /**
-     * In Basic, the members set on their spots that the recipe can't list: their last mid-page
-     * position is at another count than the others' (`leftOutByOtherCounts`)
-     */
-    readonly leftOut: readonly number[];
-    /** Members Basic left where they were: they use Expert moves here (V-203) */
-    readonly locked: readonly number[];
 }
 
 /**
@@ -270,17 +274,44 @@ export async function writePlacementIn(
     const { members, replaces, alongside = [] } = placement;
     const everyone = [...members, ...alongside.flatMap((a) => a.members)];
     const to = new Map(everyone.map((m) => [m.marcherId, m]));
-    const marcherIds = everyone.map((m) => m.marcherId);
-    /** The pieces beside the shape, saved after it in the same edit */
+    const marcherIds = [
+        ...writtenIds(placement),
+        ...alongside.flatMap((a) => a.members.map((m) => m.marcherId)),
+    ];
+    /**
+     * The members, and the pieces beside the shape, as a save onto the mark it edits lists them:
+     * its own listing (§9.3), so a Held shape's change (#485) never moves who stands where in it
+     */
+    const ontoOwn = (): Pick<ShapePlacement, "members" | "alongside"> => {
+        if (alongside.length === 0)
+            return {
+                members: ontoOwnListing(members, replaces?.ownMembers),
+                alongside,
+            };
+        const [first, ...rest] = piecesOntoOwnListing(
+            [members, ...alongside.map((piece) => piece.members)],
+            replaces?.members,
+            replaces?.ownMembers,
+        );
+        return {
+            members: first!,
+            alongside: alongside.map((piece, i) => ({
+                ...piece,
+                members: rest[i]!,
+            })),
+        };
+    };
+    /** The pieces beside the shape, saved after it at the same count in the same edit */
     const saveAlongside = async (
         tx: Parameters<typeof saveShapeRecipeInTransaction>[0]["tx"],
-        timelineId: number | null,
+        beat: number,
+        pieces: NonNullable<ShapePlacement["alongside"]> = alongside,
     ) => {
-        for (const piece of alongside)
+        for (const piece of pieces)
             await saveShapeRecipeInTransaction({
                 tx,
-                timelineId,
-                recipe: piece.recipe,
+                beat,
+                recipe: markedRecipe(piece.recipe, undefined, false),
                 members: piece.members,
             });
     };
@@ -288,7 +319,7 @@ export async function writePlacementIn(
     let skippedSome = false;
     let result: TimelineMoveResult | undefined;
     let recipeId: number | undefined;
-    const inThisMove = oneMoveForShape(marcherIds);
+    const inThisMove = recipeOnceForShape(marcherIds);
     const spotsOf = (current: readonly { readonly marcher_id: number }[]) =>
         current.flatMap((c) => {
             const spot = to.get(c.marcher_id);
@@ -296,7 +327,6 @@ export async function writePlacementIn(
                 ? [{ marcher_id: c.marcher_id, x: spot.x, y: spot.y }]
                 : [];
         });
-    let leftOut: number[] = [];
     if (placement.plain) {
         // Plain marchers moved to their spots: no recipe, and nobody set who doesn't move
         await transformMarchersInSelection({
@@ -311,18 +341,9 @@ export async function writePlacementIn(
                 result = written;
             },
         });
-        return { result, leftOut, locked: [] };
+        return result ? { result } : {};
     }
     const edit = plan ?? planCanvasEdit();
-    const basic = edit.ok && edit.target.kind === "point";
-    // Locked marchers aren't moved (V-203) and have their own toast, so aren't named as left out
-    const locked = edit.ok
-        ? withoutLockedMarchers(
-              edit.target,
-              marcherIds.map((marcherId) => ({ marcherId })),
-          ).locked
-        : [];
-    const lockedSet = new Set(locked);
     await transformMarchersInSelection({
         db: database,
         marcherIds,
@@ -331,7 +352,7 @@ export async function writePlacementIn(
         keepPlayhead,
         writesShapes: true,
         // Every member is set where the shape is, the one at its pivot included, so each
-        // is in the move its recipe keeps; a change that moves nobody sets no one, unless
+        // arrives at the shape's count; a change that moves nobody sets no one, unless
         // `setAll`
         setUnmoved: true,
         setAll: placement.setAll,
@@ -341,49 +362,56 @@ export async function writePlacementIn(
             result = written;
             skippedSome = written.skipped !== undefined;
         },
-        afterWrite: async (tx, timelineId, written) => {
+        afterWrite: async (tx, beat, written) => {
             if (inThisMove(written).length === 0) return false;
-            // A move none of the members are in would keep no one: the edit moved nobody there,
-            // and is saved below instead (#485)
-            if (!(await moveHoldsAnyOf(tx, timelineId, marcherIds)))
-                return false;
+            inThisMove.saved();
             saved = true;
+            // A shape changed at a later count its members only stand still through, with
+            // nobody set there (#485; Held members, whose edit moved their arrival and the
+            // whole hold): the change is the shape's own, at its own count, in this same edit.
+            // Otherwise it's saved here: in place at its own count, or as a copy at a later one
+            const there =
+                replaces !== undefined &&
+                !sameCount(replaces.beat, beat) &&
+                !(await anyArrivesAt(tx, beat, marcherIds))
+                    ? replaces.beat
+                    : beat;
+            const own =
+                replaces !== undefined && sameCount(replaces.beat, there);
+            // Onto the mark itself (a Held shape, #485): its own listing, only its shape changed
+            const saving = own ? ontoOwn() : { members, alongside };
             recipeId = await saveShapeRecipeInTransaction({
                 tx,
-                timelineId,
-                recipe: placement.recipe,
-                members,
-                replaces:
-                    replaces && replaces.timelineId === timelineId
-                        ? replaces.id
-                        : undefined,
+                beat: there,
+                recipe: markedRecipe(placement.recipe, replaces, own),
+                members: saving.members,
+                ...(own
+                    ? { replaces: replaces.id }
+                    : replaces
+                      ? { shapeKey: replaces.shapeKey }
+                      : {}),
             });
-            await saveAlongside(tx, timelineId);
-            if (basic && timelineId !== null)
-                leftOut = await leftOutByOtherCounts(
-                    tx,
-                    timelineId,
-                    marcherIds.filter((id) => !lockedSet.has(id)),
-                );
+            await saveAlongside(tx, there, saving.alongside);
         },
     });
-    // Nobody moved and no move here holds the shape's members (a change without `setAll`):
-    // the change goes to the recipe shown, in its own move. Not when the edit left members
-    // alone (a hold growing out of a follow-the-leader move): their shape didn't change
+    // The edit wrote nothing, not even the recipe (Basic locked every member): the change goes
+    // to the recipe shown, at its own count. Not when the edit left members alone (a hold
+    // growing out of a follow-the-leader move): their shape didn't change
     if (!saved && replaces && !skippedSome) {
         await transactionWithHistory(
             database,
             "editShapeRecipe",
             async (tx) => {
                 beforeWrite?.();
+                const saving = ontoOwn();
                 recipeId = await saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: replaces.timelineId,
+                    beat: replaces.beat,
                     recipe: placement.recipe,
-                    members,
+                    members: saving.members,
                     replaces: replaces.id,
                 });
-                await saveAlongside(tx, replaces.timelineId);
+                await saveAlongside(tx, replaces.beat, saving.alongside);
             },
         );
         invalidatePlacedBoxes();
@@ -391,8 +419,6 @@ export async function writePlacementIn(
     return {
         ...(result ? { result } : {}),
         ...(recipeId !== undefined ? { recipeId } : {}),
-        leftOut,
-        locked,
     };
 }
 
@@ -402,9 +428,8 @@ export async function writePlacementIn(
  * leave the start flag and arrive at the playhead), and the recipe is saved in the same edit, so
  * the two are one undo step. False when the write failed (a toast says why).
  *
- * In Basic, a marcher whose last mid-page position on the page is at another count than the
- * others' arrives at the flag in a move of its own, so the recipe can't list it (ADR 0006): it
- * is set on its spot, and a toast names it, since Basic shows no moves (`showLeftOutToast`).
+ * The recipe stands at the count the edit writes at and lists every member, whichever move brings
+ * it there or none (ADR 0006 revision of 2026-11-22, §1.3).
  */
 export async function writePlacement(
     placement: ShapePlacement,
@@ -420,11 +445,7 @@ export async function writePlacement(
     keepPlayhead: boolean = plan !== null,
 ): Promise<boolean> {
     try {
-        const written = await writePlacementIn(placement, {
-            plan,
-            keepPlayhead,
-        });
-        if (!placement.plain) showLeftOutToast(written.leftOut);
+        await writePlacementIn(placement, { plan, keepPlayhead });
     } catch (e) {
         toastTimelineError(e, failure);
         return false;

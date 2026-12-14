@@ -205,18 +205,18 @@ function splitLit(
 /**
  * What a drag at `beat` would change for one marcher, for the bars to light (holds decision 4,
  * and the carry forward of UI-18). Inside a Held mark (`start < beat <= end`), the whole hold the
- * mark is in, from its arrival on, since the drag moves where it arrives. In any other hold that
- * `beat` starts or is inside, the rest of that hold. Partway through a move, nothing: the move
- * goes on from the new spot.
+ * mark is in, from its arrival on, since the drag moves where it arrives (a window starting
+ * before the hold: its first page). In any other hold that `beat` starts or is inside, the rest of
+ * that hold. Partway through a move, nothing: the move goes on from the new spot.
  *
- * In Expert, `windowStart` is the window's start flag, and a window that starts inside the mark
- * wins (`windowWinsOverHold`): the drag becomes the window's move instead, as it does for a
- * marcher Held at no count of the window. That lights the marks the move ends or replaces, from
- * the start flag on (the part of a hold before it stays, unlit), and the rest of the stretch after
- * `beat`.
+ * `windowStart` is the window's start (Expert's start flag, a Basic edit's page start), and a
+ * window that starts at or after the mark's start wins (`windowWinsOverHold`, #1460): the drag
+ * becomes the window's move instead, as it does for a marcher Held at no count of the window.
+ * That lights the marks the move ends or replaces, from the start flag on (the part of a hold
+ * before it stays, unlit), and the rest of the stretch after `beat`.
  *
  * @param marks this marcher's Held marks
- * @param windowStart the window's start flag; undefined for a Basic edit, which has no window
+ * @param windowStart the edit's window start: Expert's start flag, a Basic edit's page start (#1460)
  */
 export function dragLitRanges(
     holds: readonly MarcherHold[],
@@ -290,7 +290,7 @@ export interface HoldLight {
  * @param marks every Held mark
  * @param showEnd the last page flag
  * @param dragBeat the count a field drag edits, while one runs; lights what it changes
- * @param dragWindowStart the start flag of the window that drag edits; null for a Basic edit
+ * @param dragWindowStart the start of the window that drag edits (Basic: its page's start)
  * @param light other lit ranges (a hovered follow-back)
  */
 export function selectionHolds({

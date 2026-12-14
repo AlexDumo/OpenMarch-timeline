@@ -60,13 +60,11 @@ function show(
             { id: 1, home: [geometry.from[0], geometry.from[1] - 5] },
             { id: 2, home: [geometry.from[0], geometry.from[1] + 5] },
         ],
-        shapes: {},
         transitions: {
             1: {
                 id: 1,
                 start: 0,
                 end: 16,
-                dest: null,
                 points: [
                     [geometry.to[0], geometry.to[1] - 5],
                     [geometry.to[0], geometry.to[1] + 5],

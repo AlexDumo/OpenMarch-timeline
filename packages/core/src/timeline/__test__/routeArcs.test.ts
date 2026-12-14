@@ -51,13 +51,11 @@ const ARC_LEN = RADIUS * 4 * Math.atan(0.5); // r·θ
 function ownShow(geometry: RouteGeometry, to: XY): TimelineSnapshot {
     return {
         marchers: [{ id: 1, home: [0, 0] }],
-        shapes: {},
         transitions: {
             1: {
                 id: 1,
                 start: 0,
                 end: 16,
-                dest: null,
                 points: [to],
                 slots: 1,
                 style: "direct",
@@ -216,13 +214,11 @@ describe("arc legs on group paths and trails", () => {
                 { id: 1, home: [0, -4] },
                 { id: 2, home: [0, 4] },
             ],
-            shapes: {},
             transitions: {
                 1: {
                     id: 1,
                     start: 0,
                     end: 16,
-                    dest: null,
                     points: [
                         [40, -4],
                         [40, 4],
@@ -279,13 +275,11 @@ describe("arc legs on group paths and trails", () => {
                 { id: 2, home: [4, 0] },
                 { id: 3, home: [8, 0] },
             ],
-            shapes: {},
             transitions: {
                 1: {
                     id: 1,
                     start: 0,
                     end: 16,
-                    dest: null,
                     points: [
                         [16, 8],
                         [20, 8],

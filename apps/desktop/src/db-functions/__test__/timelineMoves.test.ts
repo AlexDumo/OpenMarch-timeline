@@ -15,12 +15,10 @@ import {
 } from "@/timeline/timelineStore";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { TimelineWriteError } from "../timelineErrors";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import { createTimelinesInTransaction } from "../timelines";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import {
     createTimelineTransitionsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
     updateTimelineTransitionsInTransaction,
 } from "../timelineTransitions";
 import { moveMarchersOnPage } from "../timelineMoves";
@@ -42,7 +40,6 @@ afterEach(() => stopTimelineResolver());
 const TABLES = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -236,7 +233,6 @@ describeDbTests("moving marchers on a page in timeline mode", (it) => {
         expect(result).toEqual({
             homes: [],
             slots: [{ marcherId, transitionId, slotIndex }],
-            convertedTransitionIds: [],
         });
 
         // Only the one slot_destinations row differs
@@ -333,145 +329,6 @@ describeDbTests("moving marchers on a page in timeline mode", (it) => {
         const undo = await performUndo(db);
         expect(undo.success, undo.error?.message).toBe(true);
         expect(await snapshot(db)).toEqual(before);
-    });
-
-    it("switches a shape-backed transition to individual points, copying the shape's samples", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        const pages = await setUp(db);
-        const page = pages[2]!;
-        const { transitionId, slotIndex } = await slotOf(db, 7, page);
-        await transactionWithHistory(db, "shape", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "circle",
-                        geometry: {
-                            center: [400, 300],
-                            radius: 77.7,
-                            start_angle: 0.3,
-                            clockwise: true,
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-        });
-        await timelineResolverSettled();
-        const endsBefore = allPageEnds(pages);
-        const shapesBefore = await db
-            .select()
-            .from(schema.timeline_shapes)
-            .all();
-
-        const result = await moveMarchersOnPage({
-            db,
-            page,
-            moves: [{ marcherId: 7, x: 1, y: 2 }],
-        });
-        expect(result.convertedTransitionIds).toEqual([transitionId]);
-        const transition = await db
-            .select()
-            .from(schema.timeline_transitions)
-            .where(eq(schema.timeline_transitions.id, transitionId))
-            .get();
-        expect(transition!.dest_shape_id).toBeNull();
-        expect(await db.select().from(schema.timeline_shapes).all()).toEqual(
-            shapesBefore,
-        );
-        const points = await db
-            .select()
-            .from(schema.timeline_slot_destinations)
-            .where(
-                eq(
-                    schema.timeline_slot_destinations.transition_id,
-                    transitionId,
-                ),
-            )
-            .all();
-        expect(points.length).toBe(transition!.slot_count);
-        expect(points.find((p) => p.slot_index === slotIndex)).toMatchObject({
-            x: 1,
-            y: 2,
-        });
-
-        // Everyone else is exactly where the shape put them, at every page end
-        await timelineResolverSettled();
-        expectExactlyAt(7, pageEndBeat(page), 1, 2);
-        const ids = resolver().marcherIds();
-        const movedIndex = pages.indexOf(page) * ids.length + ids.indexOf(7);
-        allPageEnds(pages).forEach((p, i) => {
-            if (i === movedIndex) return;
-            const [bx, by] = endsBefore[i]!;
-            expect(Object.is(p[0], bx) && Object.is(p[1], by), `end ${i}`).toBe(
-                true,
-            );
-        });
-
-        // One edit: undo puts the shape back
-        const undo = await performUndo(db);
-        expect(undo.success, undo.error?.message).toBe(true);
-        const restored = await db
-            .select()
-            .from(schema.timeline_transitions)
-            .where(eq(schema.timeline_transitions.id, transitionId))
-            .get();
-        expect(restored!.dest_shape_id).toBe(shapesBefore[0]!.id);
-        await timelineResolverSettled();
-        expect(allPageEnds(pages)).toEqual(endsBefore);
-    });
-
-    it("refuses follow-the-leader into a shape (E-T5)", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        const pages = await setUp(db);
-        const page = pages[2]!;
-        const { transitionId } = await slotOf(db, 7, page);
-        await transactionWithHistory(db, "ftl", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 0],
-                                [500, 0],
-                            ],
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-            await updateTimelineTransitionsInTransaction({
-                tx,
-                modifiedTransitions: [
-                    {
-                        id: transitionId,
-                        pathStyle: "follow_the_leader",
-                        pathParams: { waypoints: [] },
-                    },
-                ],
-            });
-        });
-        await expectRefused(db, "E-T5", () =>
-            moveMarchersOnPage({
-                db,
-                page,
-                moves: [{ marcherId: 7, x: 1, y: 2 }],
-            }),
-        );
     });
 
     it("refuses a marcher with no move ending on the page, and writes nothing", async ({

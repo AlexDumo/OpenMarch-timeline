@@ -10,8 +10,11 @@ import { pageEndBeat } from "./pageEndBeat";
  * Page-relative tools; P8.11). Pure. Every beat is a spec beat position.
  *
  * A page is named by its end flag: page N's flag is its end beat (`pageEndBeat`), and its box is
- * the range from the previous flag to its own. The first page (page 0) is home: its flag is show
- * time 0, written as beat 0, and it has no range.
+ * the range from its own first count to its flag, the page grid's box (`readPageGrid`), which every
+ * timeline write checks against. That is the previous flag, except after a count-in: page 1 can
+ * start after home's flag (`keepSecondBeatPageInTransaction`), and the counts between belong to no
+ * page box. They count as home (`countInOf`): marchers stand on their starting spots there. The
+ * first page (page 0) is home: its flag is show time 0, written as beat 0, and it has no range.
  */
 
 /** The fields of a page these rules read. `Page` satisfies this. */
@@ -24,7 +27,7 @@ export interface PageFlag<P extends FlagPage = FlagPage> {
     readonly page: P;
     /** Where the page's flag is: its end beat, or 0 for home */
     readonly flag: number;
-    /** The page's box, previous flag to its own flag; `null` for home */
+    /** The page's box, its first count to its own flag; `null` for home */
     readonly range: { readonly start: number; readonly end: number } | null;
 }
 
@@ -34,7 +37,7 @@ export function pageFlags<P extends FlagPage>(
 ): PageFlag<P>[] {
     return pages.map((page, index) => {
         if (index === 0) return { page, flag: 0, range: null };
-        const start = pageEndBeat(pages[index - 1]!);
+        const start = page.beats[0]?.index ?? pageEndBeat(pages[index - 1]!);
         return {
             page,
             flag: pageEndBeat(page),
@@ -42,6 +45,34 @@ export function pageFlags<P extends FlagPage>(
         };
     });
 }
+
+/**
+ * The count-in before page 1: the counts after home's flag (beat 1, show time 0) up to page 1's
+ * first count, `(1, end]`, when page 1 starts later than beat 1 (`keepSecondBeatPageInTransaction`
+ * keeps it there). `null` without one. They belong to no page box and count as home: marchers stand
+ * on their starting spots until page 1's move starts, and Basic edits there move those spots.
+ *
+ * @param boxes the page boxes in show order (home has none), as `pageFlags` gives them
+ */
+export function countInOf(
+    boxes: readonly { readonly start: number }[],
+): { readonly start: number; readonly end: number } | null {
+    const first = boxes[0];
+    return first && first.start > 1 ? { start: 1, end: first.start } : null;
+}
+
+/** Whether `beat` is in the count-in before page 1 (`countInOf`), after home's flag. */
+export function inCountIn(
+    boxes: readonly { readonly start: number }[],
+    beat: number,
+): boolean {
+    const countIn = countInOf(boxes);
+    return countIn !== null && countIn.start < beat && beat <= countIn.end;
+}
+
+/** The page boxes of `flags`, in show order. */
+const boxesOf = (flags: readonly PageFlag[]) =>
+    flags.flatMap((f) => (f.range ? [f.range] : []));
 
 /** What a selection of a page is: home for the first page, its range for any other. */
 export function selectionOfPage(
@@ -80,8 +111,8 @@ export function navigationTarget<P extends FlagPage>(
 
 /**
  * The page containing the playhead or ending at it: on a flag, the page that flag ends; between
- * flags, the page whose box holds it; at beat 0, the first page. Past the last flag, the last
- * page. `null` with no pages.
+ * flags, the page whose box holds it; at beat 0, and in a count-in before page 1 (`countInOf`), the
+ * first page (home). Past the last flag, the last page. `null` with no pages.
  */
 export function pageAtPlayhead<P extends FlagPage>(
     pages: readonly P[],
@@ -95,6 +126,9 @@ export function pageAtBeatOfFlags<P extends FlagPage>(
     flags: readonly PageFlag<P>[],
     beat: number,
 ): P | null {
+    // The count-in is home's (`countInOf`): marchers stand on their starting spots there
+    const countIn = countInOf(boxesOf(flags));
+    if (countIn && beat <= countIn.end) return flags[0]!.page;
     return (
         flags.find((f) => f.flag >= beat)?.page ??
         flags[flags.length - 1]?.page ??

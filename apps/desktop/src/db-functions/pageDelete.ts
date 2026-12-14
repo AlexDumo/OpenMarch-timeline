@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lt, lte } from "drizzle-orm";
 import {
     createResolver,
     generatePageNames,
@@ -9,12 +9,15 @@ import { readTimelineTables } from "@/timeline/timelineRows";
 import { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
 import {
+    keepEndOnCountInTransaction,
     pageNumberOffsetInTransaction,
     readPageGrid,
     withTimelinePageRipple,
     type GridPage,
     type PageGrid,
 } from "./timelineRipple";
+import { cutMoveAtBeatInTransaction } from "./timelineMoveCuts";
+import { deleteTimelineTransitionsInTransaction } from "./timelineTransitionsInTransaction";
 import {
     deletePageYankInTransaction,
     deletePagesInTransaction,
@@ -31,6 +34,11 @@ import {
  * so marchers that only held on later pages fall back to where they were before. Each says which
  * of the pages left now look different, by comparing the resolved positions at every remaining
  * flag before and after.
+ *
+ * **Delete page and its moves** (ADR 0012 §8.2) first clears the page's counts: a move that
+ * crosses the page's edge is cut there, and every move that lies wholly inside the page's counts
+ * goes, moves drawn by hand included (`clearPageCountsInTransaction`). **Yank** keeps its rule: the
+ * page's own moves go (`timeline_page_moves`), and any other move inside it refuses the yank.
  */
 
 /** A page as named after the edit (`generatePageNames`), with its place in show order. */
@@ -245,8 +253,69 @@ export async function deletePagesWithMoves({
 }
 
 /**
+ * Clears the counts of page box `box` of every move (ADR 0012 §8.2, "Delete page and its moves"):
+ * each move crossing one of its edges is cut there (`cutMoveAtBeatInTransaction`, so motion
+ * outside the box is unchanged on a direct or arc path, and the part before the box keeps its
+ * counts, ending on the cut count, when the page goes: `keepEndOnCountInTransaction`), then every transition that lies wholly
+ * inside the box goes with its rows, and so does each timeline that leaves empty, or that was
+ * empty and lies inside the box. A follow-the-leader move with a trail across an edge can't be cut
+ * yet (AP-T5): its refusal stops the delete.
+ */
+export async function clearPageCountsInTransaction(
+    tx: DbTransaction,
+    box: { readonly start: number; readonly end: number },
+): Promise<void> {
+    const L = schema.timelines;
+    const T = schema.timeline_transitions;
+    for (const edge of [box.start, box.end]) {
+        const crossing = await tx
+            .select({ id: L.id })
+            .from(L)
+            .where(and(lt(L.start_beat, edge), gt(L.end_beat, edge)))
+            .orderBy(asc(L.id))
+            .all();
+        for (const { id } of crossing) {
+            const cut = await cutMoveAtBeatInTransaction({
+                tx,
+                timelineId: id,
+                beat: edge,
+            });
+            // The part before the page ends on the cut count: it doesn't stretch with the page
+            // before when the page goes (ADR 0012 §8.2)
+            if (cut && edge === box.start)
+                keepEndOnCountInTransaction(tx, cut.before.id, edge);
+        }
+    }
+    const inside = await tx
+        .select({ id: T.id })
+        .from(T)
+        .where(and(gte(T.start_beat, box.start), lte(T.end_beat, box.end)))
+        .all();
+    await deleteTimelineTransitionsInTransaction({
+        transitionIds: new Set(inside.map((t) => t.id)),
+        tx,
+    });
+    const used = new Set(
+        (await tx.selectDistinct({ id: T.timeline_id }).from(T).all()).map(
+            (t) => t.id,
+        ),
+    );
+    const emptyInside = (
+        await tx
+            .select({ id: L.id })
+            .from(L)
+            .where(and(gte(L.start_beat, box.start), lte(L.end_beat, box.end)))
+            .all()
+    )
+        .map((l) => l.id)
+        .filter((id) => !used.has(id));
+    for (const id of emptyInside) await tx.delete(L).where(eq(L.id, id));
+}
+
+/**
  * The body of **Delete page and its moves** (`deletePagesWithMoves`), inside an edit the caller
- * opened: an agent's `delete_pages` runs it as its own undo step. Page 0 (home) is skipped.
+ * opened: an agent's `delete_pages` runs it as its own undo step. Page 0 (home) is skipped. Each
+ * page's counts are cleared of every move first (`clearPageCountsInTransaction`).
  */
 export async function deletePagesWithMovesInTransaction({
     tx,
@@ -258,11 +327,16 @@ export async function deletePagesWithMovesInTransaction({
     const ids = new Set([...pageIds].filter((id) => id !== FIRST_PAGE_ID));
     return await deleteAndCompare(
         tx,
-        () =>
-            keepSecondBeatPageInTransaction({
+        async () => {
+            const grid = await readPageGrid(tx);
+            for (const page of grid.pages)
+                if (ids.has(page.id))
+                    await clearPageCountsInTransaction(tx, page);
+            return await keepSecondBeatPageInTransaction({
                 tx,
                 operation: () => deletePagesInTransaction({ pageIds: ids, tx }),
-            }),
+            });
+        },
         flagOfSamePage,
     );
 }

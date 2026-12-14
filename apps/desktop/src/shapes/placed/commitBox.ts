@@ -21,15 +21,15 @@ import {
     displayedBeat,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
-import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
-import { useHeldMarksStore } from "@/timeline/useHeldMarks";
-import { toastTimelineError } from "@/timeline/timelineErrorMessages";
-import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
+import { writePlacement } from "../tool/shapePlacement";
 import { liveTargets } from "./liveBox";
 import type { PlacedBox } from "./placedBox";
 import { placedOrderChoice } from "./placedOrder";
 import { useSavingBoxStore } from "./boxSelectionStore";
 import { placedBoxesAt, placedBoxesRead } from "./placedBoxStore";
+import { drawnTurnOf, turnSwept, withDrawnTurn } from "../frame/drawnTurn";
+import { shapeEditPlan } from "./shapeEditPlan";
+import { recipeCount } from "./recipeCount";
 import {
     historyStepsPending,
     queueHistoryStep,
@@ -85,8 +85,10 @@ export const recipeOrderFields = (
  * their spots in it and its recipe is saved, as one edit at the edit window (a canvas edit). A
  * shape shown from an earlier move gets its own copy on this one, and the earlier one stays; a
  * shape Held there is edited where its hold grows out of, recipe and all, as dragging any Held
- * marcher does (owner, 2026-11-15). A shape only partly Held there is refused at once
- * (`partlyHeldAt`): its members' edits would go to two moves.
+ * marcher does (owner, 2026-11-15). A shape only partly Held there is edited too (fork #1460):
+ * its Held members walk like the rest (`windowWinsOverHold`), and the recipe is saved once.
+ * At a page the shape is only carried onto, its members are listed where they stand there
+ * (`boxesAt`, ADR 0006 §9.3), so that page's copy keeps members who swapped spots since.
  *
  * The shape is shown as saved at once (`useSavingBoxStore`), and saves run one at a time: each
  * starts from the shape as the last one read it back, so quick edits add up. Each goes to the edit
@@ -114,6 +116,8 @@ export function commitBox(
 ): Promise<void> {
     const field = currentShapeField();
     if (!field) return Promise.resolve();
+    // How far this edit turned the shape as drawn, from the shape it started from
+    const swept = turnSwept(box.params, params);
     // Laid out again from where they come from (an order picked, Recalculate): read as the open
     // shape reads them, the Line each stood on at the start flag included (09-who-goes-where.md)
     const sources =
@@ -128,19 +132,11 @@ export function commitBox(
         sources,
     );
     const at: SaveAt = {
-        plan: planCanvasEdit(),
+        // At the shape's own count in Expert, each member's own arrival there (the count target)
+        plan: shapeEditPlan(recipeCount(box.recipe), planCanvasEdit()),
         beat: displayedBeat(useTimelineSelectionStore.getState()),
         waits: unsaved > 0 || historyStepsPending(),
     };
-    const memberIds = box.recipe.members.map((m) => m.marcherId);
-    if (partlyHeldAt(memberIds, at.plan, useHeldMarksStore.getState().marks)) {
-        toastTimelineError(
-            new TimelineEditRefusedError("shapePartlyHeld", {
-                marcherIds: [...memberIds].sort((a, b) => a - b),
-            }),
-        );
-        return Promise.resolve();
-    }
     useSavingBoxStore.setState({
         // As it's stored now: a kept drag's box may be from before this page got its own copy
         box: savedAs(
@@ -160,9 +156,15 @@ export function commitBox(
             await placedBoxesRead();
             // Ungrouped meanwhile (or every member taken by another shape): nothing to edit
             if (!shownStill(box, at.beat)) return;
+            const stored = withSlots(storedBox(box, at.beat), slots);
             await saveBox(
-                withSlots(storedBox(box, at.beat), slots),
-                params,
+                stored,
+                // The turn this edit drew, onto the shape as stored now: a save before this one
+                // may have given this page its own mark (`drawnTurn.ts`)
+                withDrawnTurn(
+                    params,
+                    (drawnTurnOf(stored.params) ?? 0) + swept,
+                ),
                 at,
                 queryClient,
                 layOutAgain,

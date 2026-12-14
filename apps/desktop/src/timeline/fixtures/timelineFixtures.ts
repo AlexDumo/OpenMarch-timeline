@@ -6,12 +6,14 @@ import {
     type LoadedTimelineFixture,
 } from "./loadTimelineFixture";
 import { sc01, sc03, sc05, sc11 } from "./scenarioFixtures";
+import { turningBox } from "./frameFixtures";
 import { exportTimelineSamplesJson } from "../timelineExport";
 import type { SampleExportOptions } from "../timelineSamples";
 
 /**
  * Every fixture the dev loader offers (docs/timeline/phases/05-rendering.md P5.7): the golden
- * vectors G1 to G13 and the QA-SC data scenarios. `seed` only matters to generated ones.
+ * vectors G1 to G13, the QA-SC data scenarios and the frame samples (R-21). `seed` only matters to
+ * generated ones.
  */
 export const TIMELINE_FIXTURES: ReadonlyArray<{
     name: string;
@@ -22,6 +24,7 @@ export const TIMELINE_FIXTURES: ReadonlyArray<{
     { name: "QA-SC-03", build: sc03 },
     { name: "QA-SC-05", build: sc05 },
     { name: "QA-SC-11", build: (seed) => sc11(seed) },
+    { name: "Turning box", build: turningBox },
 ];
 
 /** Builds the fixture called `name` (case-insensitive), or throws listing the known names. */

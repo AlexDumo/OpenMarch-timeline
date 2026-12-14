@@ -29,7 +29,6 @@ const move = (
     id,
     start,
     end,
-    dest: null,
     points: [to],
     slots: 1,
     style: "direct",
@@ -41,7 +40,6 @@ const move = (
 /** One marcher from (0, 0); pages end at beats 1, 9 and 17 */
 const show = (transitions: TransitionRow[]): TimelineSnapshot => ({
     marchers: [{ id: 1, home: [0, 0] }],
-    shapes: {},
     transitions: Object.fromEntries(transitions.map((t) => [t.id, t])),
     assignments: transitions.map((t, i) => ({
         id: i + 1,

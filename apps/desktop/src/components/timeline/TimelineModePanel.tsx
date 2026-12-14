@@ -91,6 +91,8 @@ import { marcherNamesText } from "@/timeline/timelineKeepLater";
 import tolgee from "@/global/singletons/Tolgee";
 import type { TimelineKeyframe } from "./TimelineKeyframes";
 import { useKeyframeUnsetMenu } from "@/timeline/timelineUnset";
+import { useShapeMarks } from "@/shapes/placed/useShapeMarks";
+import { useMatchPreviousPageMenu } from "@/shapes/placed/useMatchPreviousPage";
 import { useMarcherNameOf } from "@/timeline/useKeepLaterPages";
 import { useHoldCommands } from "@/timeline/useHoldCommands";
 import { clearPageMenu } from "@/timeline/timelineClearPage";
@@ -318,6 +320,9 @@ export default function TimelineModePanel() {
     );
     // #306: a diamond's right-click Unset actions at its count
     const keyframeMenu = useKeyframeUnsetMenu(selectedIdList, isPlaying);
+    // ADR 0006 §8: the shapes' marks as diamonds, with Make shape match previous page on each
+    const shapeMarks = useShapeMarks();
+    const shapeMarkMenu = useMatchPreviousPageMenu();
     // Holds: Define as shown (#466) and Hold from last keyframe (#472) on a page box, the same
     // commands the timelineDefineAsShown and timelineHoldFromPrevious actions run on the current page
     const {
@@ -633,6 +638,8 @@ export default function TimelineModePanel() {
                     }
                     keyframes={keyframes}
                     keyframeMenu={keyframeMenu}
+                    shapeMarks={tempoMode ? undefined : shapeMarks}
+                    shapeMarkMenu={shapeMarkMenu}
                     holds={holds}
                     holdEdges={holdEdges}
                     splitHold={splitHold}
@@ -984,7 +991,9 @@ export function selectionAfterFlagDelete(
  * What to select after **Delete page and its moves** on `pageId` (lead default, 2026-10-08): when
  * that page was the selection, the box that now covers it. The page before it takes its beats, so
  * that is the previous page's box running to the deleted page's flag; after home, the next page
- * starts where the deleted one did. `null` when the deleted page wasn't selected.
+ * starts where the deleted one did, except after a count-in (`countInOf`): the next page then keeps
+ * its own start (`keepSecondBeatPageInTransaction`), so its own box. `null` when the deleted page
+ * wasn't selected.
  */
 export function selectionAfterDeleteWithMoves(
     pages: readonly FlagPage[],
@@ -1007,9 +1016,11 @@ export function selectionAfterDeleteWithMoves(
             end: deleted.range.end,
         };
     const next = flags[index + 1];
-    return next?.range
-        ? { kind: "range", start: deleted.range.start, end: next.range.end }
-        : { kind: "home" };
+    if (!next?.range) return { kind: "home" };
+    // After a count-in, nothing pulls the next page back to the deleted one's start
+    const start =
+        deleted.range.start > 1 ? next.range.start : deleted.range.start;
+    return { kind: "range", start, end: next.range.end };
 }
 
 /** **Create page at playhead** selects the new page's page timeline (UI-9: "The new page is selected"). */
@@ -1078,18 +1089,21 @@ export function useHeldWhileStale<T>(value: T, current: boolean): T {
  * The timelines that don't match a page box (UI-10, project owner, 2026-10-03). A page box
  * already stands for the stored timeline with exactly its range: clicking it sets the start flag
  * and playhead to its edges, so a clip under it would only repeat it. Timelines that start or end
- * off a flag (a mid-page arrival) keep their clips, and so does a move split
- * off a page's timeline (UI-25): the box stands for the oldest over its range. Ranges are spec
+ * off a flag (a mid-page arrival) keep their clips, and so does a move drawn by hand over the
+ * box's range (UI-25): the box stands for the page's own move (ADR 0012 §8.2). Ranges are spec
  * beats.
  */
 export function timelinesOffPages<
-    T extends Pick<TimelineInput, "startBeatIndex" | "endBeatIndex" | "linkId">,
+    T extends Pick<
+        TimelineInput,
+        "startBeatIndex" | "endBeatIndex" | "linkId" | "page"
+    >,
 >(timelines: readonly T[], pages: readonly FlagPage[]): T[] {
     const boxes = pageFlags(pages).flatMap((f) =>
         f.range ? [{ start: f.range.start, end: f.range.end }] : [],
     );
-    // UI-25: only the page's own timeline (the oldest over the box) hides under it; a move split
-    // off it keeps the range and its clip
+    // UI-25: only the page's own move hides under it; a hand-drawn move over the same range keeps
+    // its clip
     const pages_ = pageTimelineIds(
         timelines.flatMap((t) =>
             t.linkId === undefined
@@ -1099,6 +1113,7 @@ export function timelinesOffPages<
                           id: Number(t.linkId),
                           start: t.startBeatIndex,
                           end: t.endBeatIndex,
+                          page: t.page ?? false,
                       },
                   ],
         ),

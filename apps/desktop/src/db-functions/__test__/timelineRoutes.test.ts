@@ -17,11 +17,7 @@ import { readTimelineTables } from "@/timeline/timelineRows";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { TimelineWriteError } from "../timelineErrors";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
-import {
-    createTimelineTransitionsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
-} from "../timelineTransitionsInTransaction";
+import { createTimelineTransitionsInTransaction } from "../timelineTransitionsInTransaction";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import {
     splitTimelineAtBeat,
@@ -44,7 +40,6 @@ keepFixturesInPageMode("its tests convert the show themselves");
 
 const TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -280,64 +275,6 @@ describeDbTests("Routes: draw a path (AP-R1, AP-R2, AP-R3)", (it) => {
         expect(positions(await resolverOf(db), 56)).toEqual(positionsBefore);
         expect((await performRedo(db)).success).toBe(true);
         expect(await dataOf(db)).toEqual(drawn);
-    });
-
-    it("draws a route for a marcher of a shape move: own transition, others unchanged, undo exact (QA-AP-R2)", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        await convertPagesToTimeline(db);
-        const timeline = await page2(db);
-        const transition = (await db
-            .select()
-            .from(schema.timeline_transitions)
-            .where(eq(schema.timeline_transitions.timeline_id, timeline.id))
-            .get())!;
-        await transactionWithHistory(db, "shape", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 0],
-                                [100, 40],
-                            ],
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId: transition.id,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-        });
-        const before = await resolverOf(db);
-        const m = before.marcherIds()[1]!;
-        const positionsBefore = positions(before, 56);
-        const original = await snapshot(db);
-
-        await drawRoute({
-            db,
-            timelineId: timeline.id,
-            marcherId: m,
-            points: (await cornersFor(db, m)).map((at) => ({ at })),
-        });
-        const after = await resolverOf(db);
-        const index = after.marcherIds().indexOf(m);
-        expectSamePositions(
-            positionsBefore,
-            positions(after, 56),
-            0,
-            (i) => i === index,
-        );
-        // It arrives where its shape slot did
-        expect(after.positionAt(m, 17)).toEqual(before.positionAt(m, 17));
-
-        expect((await performUndo(db)).success).toBe(true);
-        expect((await snapshot(db)).data).toEqual(original.data);
     });
 
     it("draws it again in place: the route keeps its id, a dragged point keeps its id, a new point gets a fresh one", async ({

@@ -64,7 +64,7 @@ export const timelineFixtureMode = (): boolean => !pageModeFixtures;
 /** The timeline data tables (ADR 0012 §3), for a history test's `tablesToCheck`. */
 export const timelineHistoryTables = (): Table[] => [
     schema.timelines,
-    schema.timeline_shapes,
+    schema.timeline_page_moves,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,

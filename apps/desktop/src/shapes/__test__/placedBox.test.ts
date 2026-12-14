@@ -2,13 +2,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { boxShape } from "../box/boxShape";
 import { boxTool } from "../box/boxTool";
-import { drawBox, filesOf, ranksOf, type BoxSize } from "../box/boxGeometry";
+import { drawBox, filesOf, type BoxSize } from "../box/boxGeometry";
 import {
     boxesAt,
+    membersHere,
     membershipAfter,
     UNGROUPED_KIND,
     movedBox,
-    resplit,
     withoutMembers,
     type PlacedBox,
     type PlacedRecipe,
@@ -28,18 +28,20 @@ const env: ToolEnv = {
 };
 const ctx: ShapeContext = { stepPx: STEP, snapPoint: (p) => p };
 
-/** A placed box of `n` marchers (ids 1..n) drawn from (0,0) to `to`, in move `timelineId` */
-function recipe(
-    n: number,
-    to: XY,
-    timelineId: number | null,
-    id = 1,
-): PlacedRecipe {
+/** Moves 10, 20 and 30 end at counts 8, 16 and 24; `null` is the starting spots */
+const countOf = (move: number | null): number =>
+    move === null
+        ? 0
+        : ({ 10: 8, 20: 16, 30: 24 } as Record<number, number>)[move]!;
+
+/** A placed box of `n` marchers (ids 1..n) drawn from (0,0) to `to`, at the end of move `move` */
+function recipe(n: number, to: XY, move: number | null, id = 1): PlacedRecipe {
     const params = drawBox({ x: 0, y: 0 }, to, n, env)!;
     const slots = boxShape.generate(params, n, ctx);
     return {
         id,
-        timelineId,
+        beat: countOf(move),
+        shapeKey: id,
         kind: "block",
         kindVersion: 1,
         params: { ...params, spots: n },
@@ -58,20 +60,12 @@ const at = (r: PlacedRecipe) =>
     new Map(r.members.map((m) => [m.marcherId, { x: m.x, y: m.y }]));
 
 describe("which placed box holds at a moment", () => {
-    const ends = new Map<number | null, number>([
-        [null, 0],
-        [10, 8],
-        [20, 16],
-    ]);
-    const endBeatOf = (id: number | null) => ends.get(id);
-
     it("shows a box at its move's end and later, while every member stands on its spot", () => {
         const r = recipe(4, { x: 40, y: 40 }, 10);
         const positions = at(r);
         const find = (beat: number) =>
             boxesAt({
                 recipes: [r],
-                endBeatOf,
                 beat,
                 positionOf: (id) => positions.get(id),
             });
@@ -81,18 +75,72 @@ describe("which placed box holds at a moment", () => {
         expect(find(4)).toHaveLength(0);
     });
 
-    it("hides the box once any member stands elsewhere", () => {
+    it("keeps the box with a member standing elsewhere: its spot is open, and it's still a member (ADR 0006 §9.1)", () => {
         const r = recipe(4, { x: 40, y: 40 }, 10);
         const positions = at(r);
         positions.set(2, { x: 99, y: 99 });
-        expect(
+        const [box, ...rest] = boxesAt({
+            recipes: [r],
+            beat: 12,
+            positionOf: (id) => positions.get(id),
+        });
+        expect(rest).toHaveLength(0);
+        expect(box!.recipe.members.map((m) => m.marcherId)).toEqual([
+            1, 2, 3, 4,
+        ]);
+        expect(box!.open).toEqual([{ ...r.members[1]!, taken: false }]);
+        expect(membersHere(box!).map((m) => m.marcherId)).toEqual([1, 3, 4]);
+    });
+
+    it("draws every spot open but one, and nothing once no member stands on its spot", () => {
+        const r = recipe(4, { x: 40, y: 40 }, 10);
+        const positions = at(r);
+        const find = () =>
             boxesAt({
                 recipes: [r],
-                endBeatOf,
                 beat: 12,
                 positionOf: (id) => positions.get(id),
-            }),
-        ).toHaveLength(0);
+            });
+        for (const id of [1, 2, 3]) positions.set(id, { x: 99, y: 99 });
+        expect(find()[0]!.open.map((o) => o.marcherId)).toEqual([1, 2, 3]);
+        positions.set(4, { x: 99, y: 99 });
+        expect(find()).toEqual([]);
+        // A marcher the resolver doesn't know isn't on its spot either
+        expect(
+            boxesAt({ recipes: [r], beat: 12, positionOf: () => undefined }),
+        ).toEqual([]);
+    });
+
+    it("shows a spot whose marcher a later shape took as empty, and leaves it out of the members", () => {
+        const early = recipe(4, { x: 40, y: 40 }, 10, 1);
+        // A later shape takes marcher 1 only, somewhere else
+        const late: PlacedRecipe = {
+            ...recipe(4, { x: 40, y: 40 }, 20, 2),
+            members: [{ marcherId: 1, slot: 0, x: 200, y: 200 }],
+            params: { ...early.params, spots: 1 },
+        };
+        const positions = at(early);
+        positions.set(1, { x: 200, y: 200 });
+        const found = boxesAt({
+            recipes: [early, late],
+            beat: 20,
+            positionOf: (id) => positions.get(id),
+        });
+        const earlyBox = found.find((b) => b.recipe.id === 1)!;
+        expect(earlyBox.recipe.members.map((m) => m.marcherId)).toEqual([
+            2, 3, 4,
+        ]);
+        expect(earlyBox.open).toEqual([{ ...early.members[0]!, taken: true }]);
+        expect(earlyBox.spots).toBe(4);
+        // The later one claims it even while it's off its spot there: still empty in the earlier
+        positions.set(1, { x: 0, y: 900 });
+        const again = boxesAt({
+            recipes: [early, late],
+            beat: 20,
+            positionOf: (id) => positions.get(id),
+        });
+        expect(again.map((b) => b.recipe.id)).toEqual([1]);
+        expect(again[0]!.open[0]!.taken).toBe(true);
     });
 
     it("takes the latest box when an earlier one still matches", () => {
@@ -101,7 +149,6 @@ describe("which placed box holds at a moment", () => {
         const positions = at(late);
         const found = boxesAt({
             recipes: [early, late],
-            endBeatOf,
             beat: 20,
             positionOf: (id) => positions.get(id),
         });
@@ -114,7 +161,6 @@ describe("which placed box holds at a moment", () => {
         const positions = at(r);
         const [box] = boxesAt({
             recipes: [r],
-            endBeatOf,
             beat: 0,
             positionOf: (id) => positions.get(id),
         });
@@ -122,32 +168,25 @@ describe("which placed box holds at a moment", () => {
         expect(box!.recipe.members).toHaveLength(3);
     });
 
-    it("skips recipes that aren't boxes or whose move is gone", () => {
-        const r = recipe(4, { x: 40, y: 40 }, 99);
+    it("skips recipes of a kind it can't read", () => {
         const line = { ...recipe(4, { x: 40, y: 40 }, 10), kind: "line" };
+        const positions = at(line);
         expect(
             boxesAt({
-                recipes: [r, line],
-                endBeatOf,
+                recipes: [line],
                 beat: 20,
-                positionOf: () => ({ x: 0, y: 0 }),
+                positionOf: (id) => positions.get(id),
             }),
         ).toEqual([]);
     });
 });
 
 describe("ungrouped marchers", () => {
-    const ends = new Map<number | null, number>([
-        [10, 8],
-        [20, 16],
-        [30, 24],
-    ]);
-    const endBeatOf = (id: number | null) => ends.get(id);
-    /** Marks the members of `r` ungrouped in move `timelineId` */
-    const ungrouped = (r: PlacedRecipe, timelineId: number): PlacedRecipe => ({
+    /** Marks the members of `r` ungrouped at the end of move `move` */
+    const ungrouped = (r: PlacedRecipe, move: number): PlacedRecipe => ({
         ...r,
         id: 99,
-        timelineId,
+        beat: countOf(move),
         kind: UNGROUPED_KIND,
         params: {},
     });
@@ -158,7 +197,6 @@ describe("ungrouped marchers", () => {
         const find = (beat: number) =>
             boxesAt({
                 recipes: [r, ungrouped(r, 20)],
-                endBeatOf,
                 beat,
                 positionOf: (id) => positions.get(id),
             });
@@ -179,7 +217,6 @@ describe("ungrouped marchers", () => {
         expect(
             boxesAt({
                 recipes: [r, moved],
-                endBeatOf,
                 beat: 24,
                 positionOf: (id) => positions.get(id),
             }),
@@ -189,11 +226,11 @@ describe("ungrouped marchers", () => {
     it("keeps the members a later shape didn't take, so an older shape over them stays hidden", () => {
         const early = recipe(4, { x: 40, y: 40 }, 10, 1);
         const positions = at(early);
-        /** A shape of `early`'s members `ids`, where they stand, in move `timelineId` */
-        const over = (id: number, timelineId: number, ids: number[]) => ({
+        /** A shape of `early`'s members `ids`, where they stand, at the end of move `move` */
+        const over = (id: number, move: number, ids: number[]) => ({
             ...early,
             id,
-            timelineId,
+            beat: countOf(move),
             members: early.members.filter((m) => ids.includes(m.marcherId)),
             params: { ...(early.params as object), spots: ids.length },
         });
@@ -204,7 +241,6 @@ describe("ungrouped marchers", () => {
                 ungrouped(early, 20),
                 over(2, 30, [1, 2]),
             ],
-            endBeatOf,
             beat: 24,
             positionOf: (id) => positions.get(id),
         });
@@ -219,7 +255,6 @@ describe("ungrouped marchers", () => {
         expect(
             boxesAt({
                 recipes: [early, ungrouped(early, 20), late],
-                endBeatOf,
                 beat: 24,
                 positionOf: (id) => positions.get(id),
             }).map((b) => b.recipe.id),
@@ -231,7 +266,14 @@ describe("what moving marchers does to a box", () => {
     const box = (): PlacedBox => {
         const r = recipe(4, { x: 40, y: 40 }, 10);
         const p = r.params as PlacedBox["params"];
-        return { recipe: r, kind: boxTool, params: p, spots: 4, endBeat: 8 };
+        return {
+            recipe: r,
+            kind: boxTool,
+            params: p,
+            spots: 4,
+            endBeat: 8,
+            open: [],
+        };
     };
 
     it("nothing when no member moves off its spot", () => {
@@ -263,6 +305,27 @@ describe("what moving marchers does to a box", () => {
         });
     });
 
+    it("moves the box, its open spots with it, when every member on its spot moves the same way", () => {
+        const b = box();
+        const away: PlacedBox = {
+            ...b,
+            open: [{ ...b.recipe.members[3]!, taken: false }],
+        };
+        const moved = new Map(
+            away.recipe.members
+                .slice(0, 3)
+                .map((m) => [m.marcherId, { x: m.x + 5, y: m.y }]),
+        );
+        expect(membershipAfter(away, moved)).toEqual({
+            type: "move",
+            delta: { x: 5, y: 0 },
+        });
+        const out = movedBox(away, { x: 5, y: 0 });
+        expect(out.members[3]).toMatchObject({
+            x: b.recipe.members[3]!.x + 5,
+        });
+    });
+
     it("lets the moved members leave when only some move, or not all the same way", () => {
         const b = box();
         expect(membershipAfter(b, new Map([[2, { x: 99, y: 0 }]]))).toEqual({
@@ -279,29 +342,6 @@ describe("what moving marchers does to a box", () => {
             type: "leave",
             left: [1, 2, 3, 4],
         });
-    });
-});
-
-describe("filling a hole", () => {
-    // 5 × 4 = 20; one leaves
-    const r = recipe(20, { x: 80, y: 60 }, 10);
-    const params = r.params as PlacedBox["params"];
-    const left = withoutMembers(r, [7]);
-    const remaining = left.members.map((m) => ({
-        id: m.marcherId,
-        at: { x: m.x, y: m.y },
-        drillRank: m.marcherId,
-    }));
-
-    it("re-split splits the remaining marchers again inside the same edges", () => {
-        const out = resplit(params, 20, remaining, env, ctx);
-        expect(out.members).toHaveLength(19);
-        expect(out.spots).toBe(19);
-        expect(filesOf(out.params) * ranksOf(out.params, 19)).toBeGreaterThan(
-            0,
-        );
-        const xs = out.members.map((m) => m.x);
-        expect(Math.min(...xs)).toBe(0);
     });
 });
 
@@ -329,7 +369,6 @@ describe("a box recipe edited by hand (B4)", () => {
             const show = (rec: PlacedRecipe) =>
                 boxesAt({
                     recipes: [rec],
-                    endBeatOf: () => 8,
                     beat: 8,
                     positionOf: (id) => at(r).get(id),
                 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect } from "vitest";
-import { eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { createTimelineOracleForTesting } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import {
@@ -48,28 +48,26 @@ const seedChain = (db: DbConnection) =>
                 end_beat: 5 + 4 * (id - 1),
             })),
         );
-        await tx.insert(schema.timeline_shapes).values(
-            ids.map((id) => ({
-                id,
-                kind: "line",
-                geometry: JSON.stringify({
-                    points: [
-                        [id, 2 * id],
-                        [id + 6, 2 * id],
-                    ],
-                }),
-            })),
-        );
         await tx.insert(schema.timeline_transitions).values(
             ids.map((id) => ({
                 id,
                 timeline_id: id,
-                dest_shape_id: id,
                 path_style: "direct",
                 slot_count: 3,
                 start_beat: 1 + 4 * (id - 1),
                 end_beat: 5 + 4 * (id - 1),
             })),
+        );
+        // Each move's three spots along a line from (id, 2 id) to (id + 6, 2 id)
+        await tx.insert(schema.timeline_slot_destinations).values(
+            ids.flatMap((id) =>
+                [0, 1, 2].map((slot_index) => ({
+                    transition_id: id,
+                    slot_index,
+                    x: id + 3 * slot_index,
+                    y: 2 * id,
+                })),
+            ),
         );
         await tx.insert(schema.timeline_assignments).values(
             ids.flatMap((t) =>
@@ -172,11 +170,10 @@ describeDbTests("timeline resolver store: idle warming", (it) => {
         positionsAt(14, out);
         expect(timelineWarmFocus()).toBe(14);
 
-        await transactionWithHistory(db, "moveShape", async (tx) => {
-            await tx
-                .update(schema.timeline_shapes)
-                .set({ geometry: '{"points":[[0,-4],[6,-4]]}' })
-                .where(eq(schema.timeline_shapes.id, 2));
+        await transactionWithHistory(db, "moveSpots", async (tx) => {
+            await tx.run(
+                sql`UPDATE timeline_slot_destinations SET x = x - 2, y = -4 WHERE transition_id = 2`,
+            );
         });
         const second = getTimelineWarming()!;
         expect(second).not.toBe(first);

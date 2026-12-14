@@ -3,7 +3,6 @@ import { create } from "zustand";
 import type { DbConnection } from "@/db-functions/types";
 import { useTimelineDisplayStore } from "@/db-functions/timelineDisplay";
 import { readHeldMarks, type HeldMark } from "@/db-functions/timelineHeldMarks";
-import { useIsBasicMode } from "@/stores/EditorModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import {
     NO_HOLDS,
@@ -131,10 +130,10 @@ export function useSelectionHolds(
                 ? s.selection.end
                 : null,
     );
-    const basic = useIsBasicMode();
-    // The write's rule (`planCanvasEdit`): Basic edits a point, Expert the window
+    // The write's window over holds (`windowWinsOverHold`): Expert's start flag, and Basic's page
+    // start, since a Basic edit never changes anything at or before its page's start (#1460)
     const dragWindowStart = useTimelineSelectionStore((s) =>
-        editing && !basic && !s.isolation && s.selection.kind === "range"
+        editing && !s.isolation && s.selection.kind === "range"
             ? s.selection.start
             : null,
     );

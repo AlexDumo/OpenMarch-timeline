@@ -1144,6 +1144,7 @@ describe("followTimelineRange (E15, E16)", () => {
         start,
         end,
         marcherIds: new Set(marcherIds),
+        page: false,
     });
     beforeEach(() => {
         store().reset();
