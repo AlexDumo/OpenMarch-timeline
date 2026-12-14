@@ -60,37 +60,60 @@ other, and it curves toward the back, 0.085 m off straight at the point.
   hand keeps the hilt, at the waist; the right holds the blade at chest
   height; thumbs up. The tip curves to the performer's left.
 
-## Spins
+## Spins and the flourish
 
-| Cue value        | Name            | Label |
-| ---------------- | --------------- | ----- |
-| `sabre.dropSpin` | Sabre drop spin | Drop  |
-| `sabre.leftSpin` | Sabre left spin | Left  |
+| Cue value        | Name            | Label    |
+| ---------------- | --------------- | -------- |
+| `sabre.dropSpin` | Sabre drop spin | Drop     |
+| `sabre.leftSpin` | Sabre left spin | Left     |
+| `sabre.flourish` | Sabre flourish  | Flourish |
 
-- **Drop spin** (first take, 2026-12-12): one turn a count in the plane
-  across the body, counterclockwise as the performer sees it, the rifle's
-  direction: the hilt, on the performer's left, goes down first. The sabre
-  turns about the blade's mid-arc, which stays at the belly button.
-- **The hands in a spin** (first take, 2026-12-12): both work side by side at
-  the blade's mid-arc and pass it between them. The right has it on the count
-  and rolls with it through the first half turn, palm up to palm down through
-  thumb-up. The left takes it just before the half count and rolls with it
-  through most of the second half turn. The right is back under the blade,
-  palm up, before it comes level, and the blade rolls into it. A hand off the
-  blade waits just behind it. The left hand does not push the hilt each turn,
-  as a real drop spin's does: it leaves the hilt once, as the spin starts.
-- **A spin pulses** (first take, 2026-12-12): it is a fifth slower as it
-  passes each count and a fifth faster half a count on. Whole turns still
-  land on the counts. The reason is a limit, not a source: a steady spin that
-  settles into vertical turns faster in its last quarter count than the move
-  checks allow.
-- **Left spin** (first take, 2026-12-12): the drop spin the other way round,
-  clockwise as the performer sees it. Its keys are the drop spin's played
-  backward: the left hand takes the blade and turns it over to palm down, and
-  the right brings it up to palm up. It was written before the rifle's left
-  spin existed, so it does not copy it.
-- **Flourish: not built.** No written source says what the sabre does in one,
-  and a guess would be a wrong move.
+- **Drop spin** (first take, 2026-12-12; rebuilt 2026-12-14 on the rifle's
+  scheme): one turn a count in the plane across the body, counterclockwise
+  as the performer sees it, the rifle's direction: the hilt, on the
+  performer's left, goes down first. It starts from right flat's own grips.
+  The sabre turns about the right hand's grip at the blade's mid-arc, which
+  stays where right flat has it, in front of the right hip. The left hand,
+  on the hilt on the count, pushes it down and lets go. The right hand stays
+  under the blade and the blade rolls over it: the palm goes horizontal,
+  vertical, horizontal.
+- **The free arm is by the performer's side** (owner, 2026-12-12, of the
+  flag's and the rifle's drop spins: "the free arm should be by their
+  side"; applying it to the sabre is a reading, 2026-12-14). As the left
+  hand lets go its arm drops straight down outside the leg. It is down by
+  five sixteenths of the turn and stays until nine sixteenths, then comes
+  back up beside the hilt's circle and onto the hilt for the last sixteenth.
+  The first build had both hands working at the blade's middle, the free
+  one waiting just behind it; that did not follow the rule and is gone.
+- **Left spin** (first take, 2026-12-14): the drop spin's mirror, as the
+  rifle's is, out of left flat's grips: the sabre turns in the left hand, at
+  the hilt, clockwise as the performer sees it; the right hand, on top of
+  the blade on the count, pushes it down and drops to the side. The left
+  palm stays flat under the hilt. Turning about the hilt, the point sweeps a
+  circle nearly 6 ft across; whether a sabre left spin turns there or nearer
+  the guard on the blade is the owner's to say.
+- **Out of another position** a spin takes half a count to change into its
+  own flat's grips before it turns, and half a count to change out, as the
+  rifle's spins do. So a spin cued over vertical for 2 counts turns once.
+  The spin no longer pulses: the pulse was there only to keep a quarter-count
+  blend into vertical inside the checks.
+- **Flourish** (first take, 2026-12-14): a figure eight in one hand, two
+  counts a loop. The reference pack names a sabre flourish and describes
+  none. The figure eight is the one flourish it describes, for the flag
+  (a continuous loop, a loose wrist, one hand), and it puts flourishes in
+  the plane across the body; that is the form built. The left hand, which
+  has the hilt in every position, holds it in front of the body. The blade
+  starts point up and makes one full circle on each side: down across the
+  front, out past the hip on its own side and up, the first count on the
+  performer's left and the second on their right. Each circle leans only a
+  little out of the plane across the body, so the blade clears the
+  shoulders. The hilt turns in a loose grip, the hand does not turn with it,
+  and the right arm is by the side. The performer takes half a count to
+  bring the sabre point up and half a count to go back, so the cue's default
+  length is 3 counts: one figure eight.
+- **Open for the flourish:** which hand has the hilt (a right-handed
+  flourish needs the hilt to change hands first), how big the circles are,
+  and whether it should be this at all.
 
 ## Hilt toss
 
@@ -110,6 +133,14 @@ that stored `sabre.toss1` opens as a 1.
   and the left arm lifts the hilt; the sabre swings through level, gathering
   speed, and leaves the hands on the click with the hilt 30 degrees above
   level and the balance point at shoulder height.
+- **The references were read again for the prep on 2026-12-14 and neither
+  confirm nor contradict it.** The one written sequence says only "prep to a
+  shoulder-hip angle" and "release with the left arm". What supports the
+  hilt low: the same pack gives the rifle's dip with the release hand low
+  and the push hand high, and says the push hand (right) and the release
+  hand (left) are the same on rifle and sabre. Nothing in writing shows the
+  hilt high. So the question for the owner is only this: at the prep, is the
+  hilt at the left hip or at the left shoulder?
 - **Which end is up at the angle is a reading** (first take, 2026-12-12). The
   written sequence says "prep to a shoulder-hip angle" and no more. The hilt
   low was chosen because the rifle's dip has its release hand low. The other
@@ -157,9 +188,20 @@ the cue's setting holds the range.
 - **The catch** is right flat, in both hands, as the hilt toss's. A catch on
   the blade is later work.
 
+## How the sabre is drawn
+
+- **The blade is satin steel, not mirror chrome** (2026-12-14). A mirror
+  blade shows only what it reflects, which from most cameras is the turf, so
+  it drew dark green and was hard to find from a wide camera. Satin steel
+  takes the light and reads pale. The hilt, guard and pommel are still
+  chrome.
+- **It is still a thin line from far away.** The blade is 1 in. wide, a
+  third of a rifle's stock. Nothing in the renderer keeps a thin piece from
+  shrinking under a pixel; a floor on a piece's on-screen width would be a
+  change for every piece, and was not made.
+
 ## Not built
 
-- Flourish (above).
 - The vertical blade catch and the catch-tape catch. Both are later work;
   a toss is caught in whatever position its `ends` names, so neither needs a
   change to these moves.

@@ -290,7 +290,8 @@ can add values of its own, such as a section's equipment.
   the default; it was set), left flat ("L flat"), vertical ("Vert"). Spins,
   momentary only, 2 counts by default: the flag's, the rifle's and the
   sabre's drop spin ("Drop") and the rifle's and the sabre's left spin
-  ("L spin", "Left"). Tosses, momentary only, 1 count by default, thrown by their
+  ("L spin", "Left"). The sabre's flourish ("Flourish"), a figure
+  eight, is 3 counts by default. Tosses, momentary only, 1 count by default, thrown by their
   number (the cue's `turns` setting): the flag's toss (1 to 4), the rifle's
   toss and the sabre's hilt toss ("Hilt"; 1 to 10), the sabre's blade toss
   ("Blade"; 1 to 3); and the flag's pop ("Pop"), which has no number. The

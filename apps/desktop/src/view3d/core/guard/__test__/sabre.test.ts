@@ -31,6 +31,7 @@ const HILT = guardMoveOf("builtin:sabre.toss")!;
 const BLADE = guardMoveOf("builtin:sabre.bladeToss")!;
 const DROP = guardMoveOf("builtin:sabre.dropSpin")!;
 const LEFT = guardMoveOf("builtin:sabre.leftSpin")!;
+const FLOURISH = guardMoveOf("builtin:sabre.flourish")!;
 
 /** Along the sabre from the guard (guard.ts): the grip's middle, the balance point, mid-arc of the blade, the point. */
 const HILT_GRIP = -0.065;
@@ -494,80 +495,155 @@ describe("the blade toss (first take, 2026-12-12)", () => {
 });
 
 describe.each([
-    ["drop spin", DROP, 1],
-    ["left spin", LEFT, -1],
-] as const)("the sabre %s (first take, 2026-12-12)", (_name, spin, way) => {
-    const sample = (t: number, length = 4, from = RIGHT_FLAT) =>
-        sampleMove(spin, { length, from, to: from }, t);
+    ["drop spin", DROP, 1, RIGHT_FLAT, "right", MID_BLADE],
+    ["left spin", LEFT, -1, LEFT_FLAT, "left", HILT_GRIP],
+] as const)(
+    "the sabre %s (first take, 2026-12-12)",
+    (_name, spin, way, home, spins, pivotOn) => {
+        const free = spins === "right" ? "left" : "right";
+        const sample = (t: number, length = 4, from: Hold = home) =>
+            sampleMove(spin, { length, from, to: from }, t);
 
-    it("is a one-count loop in the toaster plane with no prep", () => {
-        expect(spin).toMatchObject({
+        it("is a one-count loop in the toaster plane with no prep, out of its own flat's grips", () => {
+            expect(spin).toMatchObject({
+                family: "sabre",
+                kind: "spin",
+                lead: 0,
+                loop: 1,
+                plane: "toaster",
+                enters: 0.5,
+            });
+            const first = sample(1e-9).hold.instrument;
+            expect(dist(first.origin, home.instrument.origin)).toBeLessThan(
+                1e-6,
+            );
+            expect(dist(first.bellAxis, home.instrument.bellAxis)).toBeLessThan(
+                1e-6,
+            );
+        });
+
+        it("passes the move checks over every sabre position, and from each into each other", () => {
+            for (const from of POSITIONS)
+                for (const to of POSITIONS)
+                    checkMove(spin, { from, to, lengths: [1, 2, 3, 4, 6] });
+        });
+
+        it("turns once a count, the one way, in the plane across the body", () => {
+            for (const t of [0.4, 1.1, 1.7, 2.5, 3.2]) {
+                expect(sample(t).turnRate).toBeCloseTo(way, 3);
+                expect(sample(t).hold.instrument.bellAxis[2]).toBeCloseTo(0, 9);
+            }
+            // level again on every count, the point up or down on the quarter
+            expect(Math.abs(tipDeg(sample(1).hold))).toBeLessThan(1e-6);
+            expect(tipDeg(sample(1.25).hold)).toBeCloseTo(90 * way, 3);
+        });
+
+        it("turns about the spinning hand's grip, which stays where its flat has it", () => {
+            const pivot = pointOn(home, pivotOn);
+            for (let t = 0; t <= 4; t += 1 / 60) {
+                const s = sample(t);
+                expect(dist(pointOn(s.hold, pivotOn), pivot)).toBeLessThan(
+                    0.01,
+                );
+                // that hand never leaves it, and its wrist stays put
+                expect(s.on[spins], `t=${t}`).toBe(true);
+                expect(
+                    dist(s.hold[spins].wrist, home[spins].wrist),
+                ).toBeLessThan(0.01);
+            }
+        });
+
+        it("has the free arm by the performer's side through the middle of each turn (owner, 2026-12-12)", () => {
+            const shoulder = free === "left" ? SHOULDER_L : SHOULDER_R;
+            const hanging = add(shoulder, [0, -REACH, 0]);
+            // on its end on the count, pushing it down
+            expect(sample(1).on[free]).toBe(true);
+            for (const t of [1.32, 1.4, 1.5, 1.56, 2.4, 3.5]) {
+                const s = sample(t);
+                expect(s.on[free], `t=${t}`).toBe(false);
+                expect(
+                    dist(s.hold[free].wrist, hanging),
+                    `t=${t}`,
+                ).toBeLessThan(0.03);
+                expect(s.hold[free].fingers[1]).toBeLessThan(-0.99);
+            }
+        });
+
+        it("changes into the other flat after it, the hands turning over, with no jump at the end", () => {
+            const other = home === RIGHT_FLAT ? LEFT_FLAT : RIGHT_FLAT;
+            const s = (t: number) =>
+                sampleMove(spin, { length: 2, from: home, to: other }, t).hold;
+            expect(s(2)).toEqual(other);
+            for (const side of ["right", "left"] as const)
+                expect(
+                    Math.abs(
+                        s(2 - 1 / 60)[side].handTurn! - other[side].handTurn!,
+                    ),
+                ).toBeLessThan(10);
+        });
+
+        it("spins whole turns and stands in the position after", () => {
+            expect(sample(4).hold).toEqual(home);
+            expect(sample(2, 2, VERTICAL).hold).toEqual(VERTICAL);
+        });
+    },
+);
+
+describe("the sabre flourish (first take, 2026-12-12)", () => {
+    const sample = (t: number, length = 3, from: Hold = RIGHT_FLAT) =>
+        sampleMove(FLOURISH, { length, from, to: from }, t);
+
+    it("is a two-count loop that the performer changes into and out of over half a count", () => {
+        expect(FLOURISH).toMatchObject({
+            id: "sabre.flourish",
             family: "sabre",
             kind: "spin",
             lead: 0,
-            loop: 1,
-            plane: "toaster",
+            loop: 2,
+            enters: 0.5,
         });
     });
 
     it("passes the move checks over every sabre position, and from each into each other", () => {
         for (const from of POSITIONS)
             for (const to of POSITIONS)
-                checkMove(spin, { from, to, lengths: [1, 2, 3, 4, 6] });
+                checkMove(FLOURISH, { from, to, lengths: [1, 2, 3, 4, 5, 6] });
     });
 
-    it("turns once a count, the one way, in the plane across the body", () => {
-        for (const t of [0.4, 1.1, 1.7, 2.5, 3.2]) {
-            // a turn a count, a fifth slower past each count and a fifth faster between
-            expect(sample(t).turnRate * way).toBeGreaterThan(0.79);
-            expect(sample(t).turnRate * way).toBeLessThan(1.21);
-            expect(sample(t).hold.instrument.bellAxis[2]).toBeCloseTo(0, 9);
-        }
-        expect(sample(1.5).turnRate * way).toBeGreaterThan(
-            sample(1.05).turnRate * way + 0.3,
-        );
-        // level again on every count, the point up or down on the quarter
-        expect(Math.abs(tipDeg(sample(1).hold))).toBeLessThan(1e-6);
-        expect(Math.abs(Math.abs(tipDeg(sample(1.5).hold)) - 180)).toBeLessThan(
-            1e-6,
-        );
-        expect(tipDeg(sample(1.25).hold) * way).toBeGreaterThan(70);
-    });
-
-    it("turns about the blade's mid-arc, which stays at the belly button", () => {
-        for (let t = 0.25; t <= 3.75; t += 1 / 60) {
-            const middle = pointOn(sample(t).hold, MID_BLADE);
-            expect(Math.hypot(middle[0] + 0.04, middle[1] - 1.12)).toBeLessThan(
-                0.015,
-            );
+    it("has the hilt in the left hand in front of the body, and the right arm by the side", () => {
+        const hanging = add(SHOULDER_R, [0, -REACH, 0]);
+        for (let t = 0.5; t <= 2.5; t += 1 / 60) {
+            const s = sample(t);
+            expect(s.on, `t=${t}`).toEqual({ right: false, left: true });
+            expect(along(s.hold, s.hold.left)).toBeCloseTo(HILT_GRIP, 6);
+            const grip = pointOn(s.hold, HILT_GRIP);
+            expect(Math.abs(grip[0] - 0.06)).toBeLessThan(0.09);
+            expect(grip[1]).toBeCloseTo(1.12, 2);
+            expect(dist(s.hold.right.wrist, hanging)).toBeLessThan(0.03);
         }
     });
 
-    it("passes the blade from hand to hand, a hand always on it", () => {
-        for (let t = 0; t <= 4; t += 1 / 60) {
-            const { on } = sample(t);
-            expect(on.right || on.left, `t=${t}`).toBe(true);
-        }
-        // the right has it on the count, the left through the half turn after the half count
-        expect(sample(1).on).toEqual({ right: true, left: false });
-        expect(sample(1.5).on).toEqual({ right: true, left: true });
-        const [rightOnly, leftOnly] = way === 1 ? [1.25, 1.7] : [1.75, 1.3];
-        expect(sample(rightOnly).on).toEqual({ right: true, left: false });
-        expect(sample(leftOnly).on).toEqual({ right: false, left: true });
-        // each hand rolls with the blade through thumb-up: the right's palm in to the left, the left's in to the right
-        const quarter = way === 1 ? 1.25 : 1.75;
-        const three = way === 1 ? 1.75 : 1.25;
-        expect(palmOf("right", sample(1).hold.right)[1]).toBeGreaterThan(0.9);
-        expect(palmOf("right", sample(quarter).hold.right)[0]).toBeGreaterThan(
-            0.7,
-        );
-        expect(palmOf("right", sample(1.5).hold.right)[1]).toBeLessThan(-0.9);
-        expect(palmOf("left", sample(1.5).hold.left)[1]).toBeLessThan(-0.9);
-        expect(palmOf("left", sample(three).hold.left)[0]).toBeLessThan(-0.7);
+    it("draws a figure eight: point up, a circle down the performer's left, point up, a circle down their right", () => {
+        const point = (t: number) => sample(t).hold.instrument.bellAxis;
+        // it starts turning half a count in, point up
+        expect(point(0.5)[1]).toBeGreaterThan(0.99);
+        expect(point(1.5)[1]).toBeGreaterThan(0.99);
+        expect(point(2.5)[1]).toBeGreaterThan(0.99);
+        // forward first, then down, then back, on each side
+        expect(point(0.75)[2]).toBeGreaterThan(0.2);
+        expect(point(1)[1]).toBeLessThan(-0.99);
+        expect(point(1.25)[2]).toBeLessThan(-0.2);
+        expect(point(2)[1]).toBeLessThan(-0.99);
+        // the blade passes outside the hip on its way back: left the first count, right the second
+        expect(pointOn(sample(1.25).hold, POINT)[0]).toBeGreaterThan(0.4);
+        expect(pointOn(sample(2.25).hold, POINT)[0]).toBeLessThan(-0.4);
+        // and the point stays off the ground
+        for (let t = 0; t <= 3; t += 1 / 60)
+            expect(pointOn(sample(t).hold, POINT)[1]).toBeGreaterThan(0.2);
     });
 
-    it("spins whole turns and stands in the position after", () => {
-        expect(sample(4).hold).toEqual(RIGHT_FLAT);
-        expect(sample(2, 2, VERTICAL).hold).toEqual(VERTICAL);
+    it("a three-count cue is one figure eight, back in the position on its last click", () => {
+        expect(sample(3).hold).toEqual(RIGHT_FLAT);
+        expect(sample(0).hold).toEqual(RIGHT_FLAT);
     });
 });
