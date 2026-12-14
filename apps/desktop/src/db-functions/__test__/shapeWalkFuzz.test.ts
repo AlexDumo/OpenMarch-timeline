@@ -25,6 +25,7 @@ import {
 } from "../shapeWalkUpkeep";
 import { shapeTurnState, shapeTurnsOutOfTrue } from "../shapeTurnUpkeep";
 import { isUngrouped } from "@/shapes/placed/placedBox";
+import { withDrawnTurn } from "@/shapes/frame/drawnTurn";
 import { loopSpot, loopSpots } from "@/shapes/geometry/loopWalk";
 import {
     moveMarchersInTarget,
@@ -1022,7 +1023,7 @@ async function markWhereWalkLands(
             recipe: {
                 kind: from.kind,
                 kindVersion: from.kindVersion,
-                params: { ...from.params, drawnTurn: Math.PI / 6 },
+                params: withDrawnTurn(from.params, Math.PI / 6),
                 orderMode: "keep",
                 reverse: false,
             },
