@@ -79,7 +79,7 @@ describe("the start flag positions popover", () => {
     it("shows both states and raises dots with paths", () => {
         open();
         expect(chosen("always", "dots")).toEqual(["selected"]);
-        expect(chosen("always", "paths")).toEqual(["off"]);
+        expect(chosen("always", "paths")).toEqual(["selected"]);
         expect(chosen("hold", "dots")).toEqual(["all"]);
         expect(chosen("hold", "paths")).toEqual(["all"]);
 

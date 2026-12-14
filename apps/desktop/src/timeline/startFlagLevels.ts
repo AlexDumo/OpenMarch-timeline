@@ -61,9 +61,12 @@ export function setStartFlagPaths(
 export const startFlagLevelsDrawAnything = (levels: StartFlagLevels): boolean =>
     clampStartFlagLevels(levels).dots !== "off";
 
-/** What a new user gets: a gentle hint for the selection, and everything while N is held. */
+/**
+ * What a new user gets: the selection's dots and paths, and everything while N is held. Paths
+ * start on Selected so the selected marchers' paths are found; Off hides them too (2026-12-13).
+ */
 export const DEFAULT_START_FLAG_POSITIONS: StartFlagPositionsSettings = {
-    always: { dots: "selected", paths: "off" },
+    always: { dots: "selected", paths: "selected" },
     hold: { dots: "all", paths: "all" },
 };
 

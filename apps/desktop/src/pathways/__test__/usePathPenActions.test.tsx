@@ -21,6 +21,8 @@ import {
     runAction,
 } from "@/shortcuts/registry";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { useUiSettingsStore } from "@/stores/UiSettingsStore";
+import { DEFAULT_START_FLAG_POSITIONS } from "@/timeline/startFlagLevels";
 import {
     startTimelineResolver,
     stopTimelineResolver,
@@ -139,6 +141,30 @@ afterEach(() => {
 describeDbTests(
     "usePathPenActions: quiet and active paths (interaction system, rules 1 and 2)",
     (it) => {
+        it("hides the selected marchers' closed path when start flag positions' paths are Off", async ({
+            db,
+            wrapper,
+            marchersAndPages: _,
+        }) => {
+            const settings = useUiSettingsStore.getState();
+            const levels = (paths: "off" | "selected") => {
+                act(() => {
+                    settings.setStartFlagPositions({
+                        ...DEFAULT_START_FLAG_POSITIONS,
+                        always: { dots: "selected", paths },
+                    });
+                });
+            };
+            await setUp(db, wrapper);
+            levels("off");
+            expect(usePathPenStore.getState().hidden).toBe(true);
+            levels("selected");
+            expect(usePathPenStore.getState().hidden).toBe(false);
+            act(() => {
+                settings.setStartFlagPositions(DEFAULT_START_FLAG_POSITIONS);
+            });
+        });
+
         it("a click's activation outlasts the read for the walkers it selected", async ({
             db,
             wrapper,
