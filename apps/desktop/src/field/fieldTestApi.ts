@@ -437,12 +437,14 @@ export type FieldTestPlacedBox = {
 
 /** The in-between outline of a turning shape (#355), in field units */
 export type FieldTestInBetween = {
+    /** `turn` between two marks, or `walk` round it (#1208), where it stands still */
+    role: "turn" | "walk";
     /** Its shape's key: the id of its first mark */
     shapeKey: number;
-    /** The recipe ids of the marks it turns between */
+    /** The recipe ids of the marks it turns between; a walk's mark in force, and no `to` */
     from: number;
-    to: number;
-    /** How far through its riders' walk the playhead is, 0 to 1 */
+    to: number | null;
+    /** How far through its riders' walk, or the walk round it, the playhead is, 0 to 1 */
     progress: number;
     /** Its outline's points as drawn, half a step out */
     corners: { x: number; y: number }[];

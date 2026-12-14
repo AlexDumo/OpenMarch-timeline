@@ -77,8 +77,8 @@ export interface ShapeBetween {
     readonly spots: number;
     /** How far through the move, 0 to 1 */
     readonly p: number;
-    /** The move's frame */
-    readonly frame: RouteFrame;
+    /** The move's frame; null for a walk round the shape, which stands still (bean council D3) */
+    readonly frame: RouteFrame | null;
     /** Carries a point of {@link ShapeBetween.params}'s shape to where it is at `p`: `push(p, ·)` */
     place(x: XY): XY;
 }
@@ -119,6 +119,23 @@ export function shapeBetween(
             const [px, py] = motion.push(p, [x.x, x.y]);
             return { x: px, y: py };
         },
+    };
+}
+
+/**
+ * The shape of `mark` standing still at progress `p` of a walk round it (bean council D3: a walk
+ * goes round the shape as it stands where it starts), or null when the mark can't be read
+ */
+export function shapeStanding(mark: TurnMark, p: number): ShapeBetween | null {
+    const placed = placedOf(mark);
+    if (!placed) return null;
+    return {
+        kind: placed.kind,
+        params: placed.params,
+        spots: placed.spots,
+        p,
+        frame: null,
+        place: (x) => x,
     };
 }
 

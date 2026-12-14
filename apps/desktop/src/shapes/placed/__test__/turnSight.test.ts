@@ -34,8 +34,43 @@ import {
     usePlacedBoxStore,
 } from "@/shapes/placed/placedBoxStore";
 import type { ShapeContext, XY } from "@/shapes/types";
+import { walkShapeRound } from "@/db-functions/timelineShapeWalk";
 import { spotsBetween } from "../turnMotion";
 import { storeReads, turningShapeAt, turnWalks } from "../turnSight";
+
+const CIRCLE = {
+    kind: "circle",
+    center: { x_steps: 0, y_steps: 30 },
+    radius_steps: 6,
+};
+
+/** A circle placed on page 2 (count 17), its members walking `spots` round it over page 3 */
+async function walkedCircle(db: DbConnection, spots = 3) {
+    const placed = await placedOnPage2(db, CIRCLE);
+    const { shapeKey } = (await readAllShapeRecipes(db)).find(
+        (r) => r.beat === 17,
+    )!;
+    const done = await walkShapeRound({
+        db,
+        target: { kind: "range", start: 17, end: 25 },
+        shapeKey,
+        spots,
+    });
+    expect(done.walking).toHaveLength(IDS.length);
+    await timelineResolverSettled();
+    invalidatePlacedBoxes();
+    await placedBoxesRead();
+    return { ...placed, shapeKey };
+}
+
+/** The center and radius the spots of a regular circle stand on */
+function circleOf(spots: readonly XY[]) {
+    const c = {
+        x: spots.reduce((t, p) => t + p.x, 0) / spots.length,
+        y: spots.reduce((t, p) => t + p.y, 0) / spots.length,
+    };
+    return { c, r: Math.hypot(spots[0]!.x - c.x, spots[0]!.y - c.y) };
+}
 
 /**
  * Seeing a turning shape (#355, bean council P9), against the show: the in-between outline's shape
@@ -153,7 +188,7 @@ async function expectInBetweenOnRiders(
         });
         expect(turning, `in between at ${beat}`).not.toBeNull();
         const spots = spotsBetween(turning!.between, ctx);
-        for (const { marcherId, slot } of turning!.to.members) {
+        for (const { marcherId, slot } of turning!.to!.members) {
             const want = positionAt(marcherId, beat);
             const got = spots[slot]!;
             expect(
@@ -410,6 +445,178 @@ describeDbTests("seeing a turning shape", (it) => {
                 const want = positionAt(walk.marcherId, beat);
                 expect(Math.abs(got.x - want.x)).toBeLessThan(EXACT);
                 expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
+            }
+    });
+    it("walked round: mid-walk it's the shape where the walk started, every walker on it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey } = await walkedCircle(db);
+        const recipes = await readAllShapeRecipes(db);
+        const field = await queryClient.fetchQuery(
+            fieldPropertiesQueryOptions(),
+        );
+        const ctx = exactContext(field.pixelsPerStep);
+        const start = recipes.find((r) => r.beat === 17)!;
+        for (const beat of INSIDE) {
+            const walking = turningShapeAt({
+                beat,
+                recipes,
+                selected: ALL,
+                reads: storeReads(),
+            })!;
+            expect(walking, `in a walk at ${beat}`).toMatchObject({
+                role: "walk",
+                shapeKey,
+                to: null,
+                run: { start: 17, end: 25 },
+            });
+            expect(walking.from.id).toBe(start.id);
+            expect(walking.between.p).toBeCloseTo((beat - 17) / 8, 12);
+            const spots = spotsBetween(walking.between, ctx);
+            const { c, r } = circleOf(spots);
+            for (const id of IDS) {
+                const at = positionAt(id, beat);
+                expect(
+                    Math.abs(Math.hypot(at.x - c.x, at.y - c.y) - r),
+                    `${id} on the circle at ${beat}`,
+                ).toBeLessThan(EXACT);
+            }
+        }
+        for (const beat of [17, 25])
+            expect(
+                turningShapeAt({
+                    beat,
+                    recipes,
+                    selected: ALL,
+                    reads: storeReads(),
+                }),
+            ).toBeNull();
+        expect(
+            turningShapeAt({
+                beat: 21,
+                recipes,
+                selected: new Set(IDS.slice(1)),
+                reads: storeReads(),
+            }),
+        ).toBeNull();
+    });
+
+    it("walked round: the walks redrawn round the shape as it's dragged, the stored ones as played", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await walkedCircle(db);
+        const field = await registerField(db, 17);
+        const ctx = exactContext(field.pixelsPerStep);
+        const resolver = useTimelineResolverStore.getState().resolver!;
+        const recipes = await readAllShapeRecipes(db);
+        const [box] = await readPlacedShapesAt(db, 17, resolver);
+        const stored = turnWalks({
+            box: box!,
+            params: box!.params,
+            spots: box!.recipe.members,
+            count: 17,
+            recipes,
+        });
+        expect(stored.into).toEqual([]);
+        expect(stored.out.map((w) => w.marcherId).sort()).toEqual(IDS);
+        for (const walk of stored.out) {
+            expect(walk.via.length).toBeGreaterThan(2);
+            for (const beat of INSIDE) {
+                const got = walk.at((beat - 17) / 8);
+                const want = positionAt(walk.marcherId, beat);
+                expect(Math.abs(got.x - want.x)).toBeLessThan(EXACT);
+                expect(Math.abs(got.y - want.y)).toBeLessThan(EXACT);
+            }
+            const end = positionAt(walk.marcherId, 25);
+            expect(
+                Math.hypot(walk.to.x - end.x, walk.to.y - end.y),
+            ).toBeLessThan(EXACT);
+        }
+
+        // Made half as big again, not let go: each walk goes round the bigger circle, from its spot
+        // there to the spot three on
+        const frame = box!.kind.frameOf(box!.params, box!.spots);
+        const bigger = box!.kind.withFrame(box!.params, box!.spots, {
+            ...frame,
+            halfWidth: frame.halfWidth * 1.5,
+            halfDepth: frame.halfDepth * 1.5,
+        });
+        const targets = liveTargets(box!, bigger, ctx).members;
+        const live = turnWalks({
+            box: box!,
+            params: bigger,
+            spots: targets,
+            count: 17,
+            recipes,
+        });
+        expect(live.out).toHaveLength(IDS.length);
+        const { c, r } = circleOf(targets);
+        const bySlot = new Map(targets.map((t) => [t.slot, t]));
+        for (const walk of live.out) {
+            const from = targets.find((t) => t.marcherId === walk.marcherId)!;
+            expect(
+                Math.hypot(walk.from.x - from.x, walk.from.y - from.y),
+            ).toBeLessThan(1e-9);
+            const end = bySlot.get((from.slot + 3) % IDS.length)!;
+            expect(
+                Math.hypot(walk.to.x - end.x, walk.to.y - end.y),
+            ).toBeLessThan(1e-9);
+            for (const p of [...walk.via, walk.at(0.3), walk.at(0.8)])
+                expect(
+                    Math.abs(Math.hypot(p.x - c.x, p.y - c.y) - r),
+                ).toBeLessThan(1e-9);
+        }
+    });
+
+    it("walked round and cut at a count: either half is inside the walk, drawn whole from the first", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await walkedCircle(db);
+        const lanes = await db.select().from(schema.timeline_lanes).all();
+        const transition = await db
+            .select()
+            .from(schema.timeline_transitions)
+            .where(eq(schema.timeline_transitions.id, lanes[0]!.transition_id))
+            .get();
+        await splitTimelineAtBeat({
+            db,
+            timelineId: transition!.timeline_id,
+            beat: 21,
+        });
+        await timelineResolverSettled();
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+        const recipes = await readAllShapeRecipes(db);
+        for (const beat of [18, 20.5, 21.5, 24])
+            expect(
+                turningShapeAt({
+                    beat,
+                    recipes,
+                    selected: ALL,
+                    reads: storeReads(),
+                })?.role,
+            ).toBe("walk");
+        await registerField(db, 17);
+        const resolver = useTimelineResolverStore.getState().resolver!;
+        const [box] = await readPlacedShapesAt(db, 17, resolver);
+        const { out } = turnWalks({
+            box: box!,
+            params: box!.params,
+            spots: box!.recipe.members,
+            count: 17,
+            recipes,
+        });
+        expect(out).toHaveLength(IDS.length);
+        for (const walk of out)
+            for (const beat of [18, 20.5, 21.5, 24]) {
+                const got = walk.at((beat - 17) / 8);
+                const want = positionAt(walk.marcherId, beat);
+                expect(Math.hypot(got.x - want.x, got.y - want.y)).toBeLessThan(
+                    1e-6,
+                );
             }
     });
 });

@@ -172,7 +172,8 @@ export function useBoxSelection({ isPlaying }: { isPlaying: boolean }): void {
 
     // The box selected as a whole: its members are exactly the selection
     const selected = useSelectedMarchers()?.selectedMarchers;
-    const recipes = usePlacedBoxStore((s) => s.recipes);
+    // Its recipes, and the walks round shapes' links (a shape mid-walk isn't selected, P9)
+    const { recipes, walks } = usePlacedBoxStore();
     const version = useTimelineResolverStore((s) => s.version);
     const beat = usePlacedBoxBeat();
     const saving = useSavingBoxStore((s) => savingBoxAt(s, beat));
@@ -231,6 +232,7 @@ export function useBoxSelection({ isPlaying }: { isPlaying: boolean }): void {
         enabled,
         selected,
         recipes,
+        walks,
         version,
         beat,
         saving,

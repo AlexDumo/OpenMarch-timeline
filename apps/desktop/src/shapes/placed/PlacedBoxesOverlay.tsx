@@ -184,10 +184,12 @@ function boundsOf(box: PlacedBox, rows: readonly (readonly XY[])[]) {
 export interface InBetweenDrawing {
     /** The shape's key: the id of its first mark */
     readonly shapeKey: number;
-    /** The marks it turns between, by recipe id */
+    /** `turn`: turning between two marks; `walk`: walked round, standing still (#1208) */
+    readonly role: "turn" | "walk";
+    /** The marks it turns between, by recipe id; a walk's mark in force, and no `to` */
     readonly from: number;
-    readonly to: number;
-    /** How far through its riders' walk the playhead is, 0 to 1 */
+    readonly to: number | null;
+    /** How far through its riders' walk, or the walk round it, the playhead is, 0 to 1 */
     readonly p: number;
     readonly corners: readonly XY[];
     readonly open: boolean;
@@ -202,9 +204,10 @@ export function inBetweenDrawing(
     const { between } = turning;
     const outline = placedOutline(between, stepPx / 2, stepPx);
     return {
+        role: turning.role,
         shapeKey: turning.shapeKey,
         from: turning.from.id,
-        to: turning.to.id,
+        to: turning.to?.id ?? null,
         p: between.p,
         corners: outline.corners.map(between.place),
         open: outline.open,
@@ -320,6 +323,7 @@ export function PlacedBoxesOverlay({
 }) {
     const mode = useUiSettingsStore((s) => s.uiSettings.shapes ?? "selected");
     const recipes = usePlacedBoxStore((s) => s.recipes);
+    const walks = usePlacedBoxStore((s) => s.walks);
     const version = useTimelineResolverStore((s) => s.version);
     const beat = usePlacedBoxBeat();
     const toolOpen = useShapeToolStore((s) => s.tool !== null);
@@ -337,8 +341,9 @@ export function PlacedBoxesOverlay({
     }, [version]);
     useEffect(() => followPlacedBoxChanges(), []);
 
-    // The selected shape part way through a turn: its outline where it stands, with no handles
-    // (taste call 7: only while it's selected). At a mark it's selected as ever, with its handles
+    // The selected shape part way through a turn, or a walk round it: its outline where it stands,
+    // with no handles (taste call 7: only while it's selected). At a mark it's selected as ever,
+    // with its handles
     const between = useMemo(() => {
         if (mode === "off" || isPlaying || toolOpen || editing !== null)
             return null;
@@ -348,7 +353,7 @@ export function PlacedBoxesOverlay({
             selected: new Set((selected ?? []).map((m) => m.id)),
         });
         return turning && inBetweenDrawing(turning, stepPx);
-        // turningShapeAt reads the resolver, which `version` stands for
+        // turningShapeAt reads the resolver, which `version` stands for, and the walks' links
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
         mode,
@@ -357,6 +362,7 @@ export function PlacedBoxesOverlay({
         editing,
         selected,
         recipes,
+        walks,
         beat,
         version,
         stepPx,

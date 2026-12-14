@@ -188,6 +188,7 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
             const between = field.inBetween();
             return (
                 between && {
+                    role: between.role,
                     shapeKey: between.shapeKey,
                     from: between.from,
                     to: between.to,
