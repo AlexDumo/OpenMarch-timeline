@@ -15,10 +15,11 @@
  * - a timeline ending at or before beat 1 then holds nothing and goes, with its page-move label
  *   (`timeline_page_moves`) and, in a file whose recipes still hang off a move, the shape recipes
  *   saved on it (both `ON DELETE CASCADE`, done by hand since foreign keys may be off here);
- * - a shape or ungroup mark standing after the starting spots but at or before beat 1 goes too:
- *   once recipes stand at a count (0032), that is where such a move's recipe was put, and nothing
- *   else writes a mark there (a shape stands at a page's end; the starting spots are count 0).
- *   Order marks stand at a count of their own, not a move's end, so they stay;
+ * - a shape or ungroup mark standing after the starting spots but at or before beat 1 goes too
+ *   when it lists a marcher whose deleted move ends exactly there: once recipes stand at a count
+ *   (0032), that is where such a move's recipe was put (its move's end, or its timeline's). A mark
+ *   there that lists none of them isn't that move's, so it stays, as does any designer data the
+ *   moves don't explain. Order marks stand at a count of their own, not a move's end, so they stay;
  * - a route those moves walked that nobody walks any more goes too, with its lanes and links,
  *   as `sweepOrphanRoutesInTransaction` does after an edit (E-R3: every route is walked).
  *
@@ -78,8 +79,10 @@ export function dropMovesBeforeShowStart(db: DatabaseSync): void {
     const earlyTimelines = `SELECT id FROM timelines WHERE end_beat <= ${SHOW_START_BEAT}`;
     const lanes = hasTable(db, "timeline_lanes");
     const routes = hasTable(db, "timeline_routes");
+    const atCount = recipesStandAtCount(db);
     db.exec("BEGIN IMMEDIATE");
     try {
+        if (atCount) readEarlyEnds(db, early);
         // The routes the early moves walk, read before their rows go
         if (routes) {
             db.exec("CREATE TEMP TABLE early_routes (id INTEGER PRIMARY KEY)");
@@ -114,15 +117,7 @@ export function dropMovesBeforeShowStart(db: DatabaseSync): void {
                 `DELETE FROM timeline_held_marks WHERE end_beat <= ${SHOW_START_BEAT}`,
             );
         const earlyRecipes = earlyRecipesSql(db, earlyTimelines);
-        if (earlyRecipes) {
-            if (hasTable(db, "timeline_shape_recipe_marchers"))
-                db.exec(
-                    `DELETE FROM timeline_shape_recipe_marchers WHERE recipe_id IN (${earlyRecipes})`,
-                );
-            db.exec(
-                `DELETE FROM timeline_shape_recipes WHERE id IN (${earlyRecipes})`,
-            );
-        }
+        if (earlyRecipes) deleteRecipes(db, earlyRecipes);
         const goneTimelines = `SELECT id FROM timelines WHERE end_beat <= ${SHOW_START_BEAT}
              AND id NOT IN (SELECT timeline_id FROM timeline_transitions)`;
         if (hasTable(db, "timeline_page_moves"))
@@ -134,6 +129,7 @@ export function dropMovesBeforeShowStart(db: DatabaseSync): void {
             sweepEarlyRoutes(db, lanes);
             db.exec("DROP TABLE temp.early_routes");
         }
+        if (atCount) db.exec("DROP TABLE temp.early_ends");
         emptyHistory(db);
         db.exec("COMMIT");
     } catch (error) {
@@ -143,9 +139,60 @@ export function dropMovesBeforeShowStart(db: DatabaseSync): void {
 }
 
 /**
+ * Notes in `temp.early_ends` where each early move of each marcher ends (its own end and its
+ * timeline's), read before their rows go: the shape marks such a move left stand there and list
+ * its marcher. `early` selects the early moves' ids.
+ */
+function readEarlyEnds(db: DatabaseSync, early: string): void {
+    db.exec(
+        "CREATE TEMP TABLE early_ends (marcher_id INTEGER NOT NULL, end_beat REAL NOT NULL)",
+    );
+    db.exec(
+        `INSERT INTO temp.early_ends
+         SELECT marcher_id, end_beat FROM timeline_assignments
+          WHERE transition_id IN (${early}) OR end_beat <= ${SHOW_START_BEAT}
+         UNION
+         SELECT a.marcher_id, t.end_beat FROM timeline_assignments a
+           JOIN timeline_transitions t ON t.id = a.transition_id
+          WHERE t.end_beat <= ${SHOW_START_BEAT}
+         UNION
+         SELECT a.marcher_id, tl.end_beat FROM timeline_assignments a
+           JOIN timeline_transitions t ON t.id = a.transition_id
+           JOIN timelines tl ON tl.id = t.timeline_id
+          WHERE tl.end_beat <= ${SHOW_START_BEAT}`,
+    );
+}
+
+/**
+ * Deletes the recipes `ids` selects, and their members. The ids are read once, first: which marks
+ * go can depend on whom they list, and their members go first.
+ */
+function deleteRecipes(db: DatabaseSync, ids: string): void {
+    db.exec(`CREATE TEMP TABLE early_recipes AS SELECT id FROM (${ids})`);
+    if (hasTable(db, "timeline_shape_recipe_marchers"))
+        db.exec(
+            "DELETE FROM timeline_shape_recipe_marchers WHERE recipe_id IN (SELECT id FROM temp.early_recipes)",
+        );
+    db.exec(
+        "DELETE FROM timeline_shape_recipes WHERE id IN (SELECT id FROM temp.early_recipes)",
+    );
+    db.exec("DROP TABLE temp.early_recipes");
+}
+
+/** Whether the file's shape recipes stand at a count (0032), not on a move */
+function recipesStandAtCount(db: DatabaseSync): boolean {
+    return (
+        hasTable(db, "timeline_shape_recipes") &&
+        !hasColumn(db, "timeline_shape_recipes", "timeline_id") &&
+        hasColumn(db, "timeline_shape_recipes", "beat")
+    );
+}
+
+/**
  * The shape recipes the early moves leave behind (see the file comment), as a query of their ids,
  * or null when the file has no recipes. A recipe hangs off a move (`timeline_id`) before 0032 and
- * stands at a count (`beat`) after it.
+ * stands at a count (`beat`) after it: there, only a shape or ungroup mark that lists a marcher at
+ * a count one of its early moves ends (`temp.early_ends`, filled by `dropMovesBeforeShowStart`).
  */
 function earlyRecipesSql(
     db: DatabaseSync,
@@ -154,9 +201,16 @@ function earlyRecipesSql(
     if (!hasTable(db, "timeline_shape_recipes")) return null;
     if (hasColumn(db, "timeline_shape_recipes", "timeline_id"))
         return `SELECT id FROM timeline_shape_recipes WHERE timeline_id IN (${earlyTimelines})`;
-    if (!hasColumn(db, "timeline_shape_recipes", "beat")) return null;
-    return `SELECT id FROM timeline_shape_recipes
-             WHERE beat > 0 AND beat <= ${SHOW_START_BEAT} AND kind NOT IN ('order', 'orderClear')`;
+    if (
+        !recipesStandAtCount(db) ||
+        !hasTable(db, "timeline_shape_recipe_marchers")
+    )
+        return null;
+    return `SELECT r.id FROM timeline_shape_recipes r
+             WHERE r.beat > 0 AND r.beat <= ${SHOW_START_BEAT} AND r.kind NOT IN ('order', 'orderClear')
+               AND EXISTS (SELECT 1 FROM timeline_shape_recipe_marchers m
+                             JOIN temp.early_ends e ON e.marcher_id = m.marcher_id
+                            WHERE m.recipe_id = r.id AND abs(e.end_beat - r.beat) < 1e-9)`;
 }
 
 /**

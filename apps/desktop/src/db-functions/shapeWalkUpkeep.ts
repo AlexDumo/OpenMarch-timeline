@@ -626,7 +626,8 @@ export function startSlot(
 
 /** The spot of `loop` that `at` stands on, or null when it's on none */
 function spotUnder(loop: KindLoop, at: readonly [number, number]) {
-    for (let slot = 0; slot < loopSpots(loop); slot++)
+    const n = loopSpots(loop);
+    for (let slot = 0; slot < n; slot++)
         if (onSpot(at, loopSpot(loop, slot))) return slot;
     return null;
 }
@@ -2728,8 +2729,9 @@ async function saveFollowedMarkInTransaction(
  * designer's (the loop they go round, before or after the edit, with no turn as drawn: written as
  * members left or joined the shape there, or the same shape saved there), that mark is saved again
  * as the loop the walks go round now (the mark in force where they start, with no turn as drawn).
- * Each walker it lists is listed on the spot it stands on there as the walk plays; one between
- * spots there (a count between two, or a walk riding a frame) keeps its slot. Anyone else it lists
+ * Each walker is listed on the spot it stands on there as the walk plays, the walkers it doesn't
+ * list yet (joiners) too; one between spots there (a count between two, or a walk riding a frame)
+ * keeps its slot, and a joiner there takes the free spot nearest it. Anyone else it lists
  * keeps their slot only while they stand on its spot there and no walker stands on it. Nothing is
  * written when it already says so. So a mark inside a walk stays the walk's own when the shape
  * where it starts is edited, and only a mark the designer places or turns there ends the walk
@@ -2795,8 +2797,10 @@ async function followInsideMarksInTransaction(
 /**
  * Whom the walk's own `mark` inside a walk round `loop` lists as it follows the walk
  * (`followInsideMarksInTransaction`): each of `walkers` on the spot it stands on there, one to a
- * spot, or on its slot when it stands between spots; then anyone else on its slot while they stand
- * on its spot and no walker does
+ * spot, or when it stands between spots, on its slot (a walker the mark doesn't list yet, one that
+ * joined where the walk starts, on the free spot nearest it); then anyone else on its slot while
+ * they stand on its spot and no walker does. So every walker is listed, as the end mark lists
+ * every walker that lands (`followEndMarksInTransaction`), and the shape after the walk has them.
  */
 async function insideListing(
     mark: StoredShapeRecipe,
@@ -2812,7 +2816,11 @@ async function insideListing(
         filled.add(slot);
         members.push({ marcherId, slot, x: spot.x, y: spot.y });
     };
-    // Walkers on a spot there first, one to a spot
+    // Walkers on a spot there first, one to a spot: those it lists, then those it doesn't yet
+    const listed = new Set(mark.members.map((m) => m.marcherId));
+    const joining = [...walkers]
+        .filter((id) => !listed.has(id))
+        .sort((a, b) => a - b);
     const between: ShapeRecipeMember[] = [];
     for (const m of mark.members) {
         if (!walkers.has(m.marcherId)) continue;
@@ -2820,8 +2828,19 @@ async function insideListing(
         if (slot === null) between.push(m);
         else if (!filled.has(slot)) list(m.marcherId, slot);
     }
+    const joiningBetween: { marcherId: number; at: [number, number] }[] = [];
+    for (const marcherId of joining) {
+        const at = await standsAt(marcherId, mark.beat);
+        const slot = spotUnder(loop, at);
+        if (slot === null) joiningBetween.push({ marcherId, at });
+        else if (!filled.has(slot)) list(marcherId, slot);
+    }
     for (const m of between)
         if (!filled.has(m.slot % n)) list(m.marcherId, m.slot % n);
+    for (const { marcherId, at } of joiningBetween) {
+        const slot = nearestFreeSpot(loop, at, filled);
+        if (slot !== null) list(marcherId, slot);
+    }
     for (const m of mark.members) {
         if (walkers.has(m.marcherId)) continue;
         const slot = m.slot % n;
@@ -2836,6 +2855,23 @@ async function insideListing(
         list(m.marcherId, slot);
     }
     return members;
+}
+
+/** The spot of `loop` nearest `at` that isn't in `filled`, or null when every spot is */
+function nearestFreeSpot(
+    loop: KindLoop,
+    at: readonly [number, number],
+    filled: ReadonlySet<number>,
+): number | null {
+    let best: number | null = null;
+    let least = Infinity;
+    for (let slot = 0; slot < loopSpots(loop); slot++) {
+        if (filled.has(slot)) continue;
+        const spot = loopSpot(loop, slot)!;
+        const far = Math.hypot(spot.x - at[0], spot.y - at[1]);
+        if (far < least) [best, least] = [slot, far];
+    }
+    return best;
 }
 
 /**
@@ -2991,6 +3027,13 @@ async function joinWalksInTransaction(
                 marcherId: routes.marcherId,
                 endSlot: d.endSlot,
                 endAt: d.endAt,
+            });
+            // The walk's own marks inside it list it too, as its end mark does
+            kept.walking.push({
+                shapeKey,
+                start: range.start,
+                end: range.end,
+                marcherId: routes.marcherId,
             });
         }
     }
