@@ -93,8 +93,9 @@ export interface PathTarget {
      */
     lane?: OneLane;
     /**
-     * An own path that is a walk round a shape (#1208, D6): the shape it follows and the count its
-     * walk starts, which the path bar names ("Follows Circle (page 14)"). Absent for any other path.
+     * An own path that is a walk round a shape (#1208, D6), or a trail rippled onto a shape (P10):
+     * the shape it follows and the count its walk starts (onto a shape, ends), which the path bar
+     * names ("Follows Circle (page 14)"). Absent for any other path.
      */
     walk?: WalkFollow;
 }
@@ -102,7 +103,10 @@ export interface PathTarget {
 /** The shape a walk round a shape follows (`PathTarget.walk`) */
 export interface WalkFollow {
     readonly shapeKey: number;
-    /** The count the walk starts on (a walk cut in two: its first part's start) */
+    /**
+     * The count the walk starts on (a walk cut in two: its first part's start); for a line rippled
+     * onto a shape (P10), the count its move ends on, where the shape it walks onto stands
+     */
     readonly start: number;
 }
 
@@ -958,6 +962,10 @@ function targetOfTrail(
         ...toBulgeOf(trail.geometry),
         ends: { from: xy(trail.geometry.from), to: xy(trail.geometry.to) },
         group: null,
+        // A line rippled onto a shape follows the shape where its move ends (bean council P10)
+        ...(trail.onto === undefined
+            ? {}
+            : { walk: { shapeKey: trail.onto, start: trail.end } }),
         trail: {
             members,
             leaderId: leader.marcherId,

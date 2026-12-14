@@ -161,6 +161,16 @@ export const walkReverseReason = (): string =>
         "A walk round a shape has no leader. Follow again and slide the other way.",
     );
 
+/**
+ * Why Reverse leader is greyed out on a line rippled onto a shape (P10): it ends along the shape's
+ * own line from where it entered
+ */
+export const reverseOntoReason = (): string =>
+    tolgee.t(
+        "timeline.refusals.trail.reverseOnto",
+        "Reverse leader is off for a line rippled onto a shape. Remove the trail and ripple in from the other end instead.",
+    );
+
 /** K29's refusal: the shape is placed at the end of this move, so they aren't in it yet */
 export const slideTooEarlyReason = (): string =>
     tolgee.t(
