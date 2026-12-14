@@ -63,10 +63,10 @@ import {
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
  * mark deleted; a page deleted; a member deleted; the circle turned where the next move ends (its
  * members ride the turn from where the walk lands); a member's Expert move inside the walk's page
- * (with or without a drawn path), which ends its walk (`ownMove`); and the walk done again from the mark or from
- * the next page's carried shape, in Expert or Basic, over the move, over its whole page (a move
- * cut in two, a walk to a count inside it) or to a count inside the page. After each walk, its
- * paths play as written (`expectWalkPlays`).
+ * (with or without a drawn path), which ends its walk (`ownMove`); and the walk done again from
+ * the mark or from the next page's carried shape, in Expert or Basic, over the move, over its
+ * whole page (a move cut in two, a walk to a count inside it) or to a count inside the page. After
+ * each walk, its paths play as written (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints

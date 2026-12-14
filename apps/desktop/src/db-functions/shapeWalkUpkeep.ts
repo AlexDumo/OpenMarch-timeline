@@ -908,11 +908,11 @@ async function takenAhead(
 }
 
 /**
- * Whether a move of `marcherId`'s own plays over part of the walk on `lane` (`ownMove`): a row of
- * its, in another move, on a higher layer than its row in the walk's move, runs inside the walk's
- * move (an Expert move set there; the highest layer plays, R-2). A row on a lower layer is under the
- * walk, and one only touching the walk's start or end doesn't overlap it. A joiner (not in the
- * walk's move yet) is never played over: joining writes its move above its others.
+ * Whether a move of `marcherId`'s own plays over part of the walk on `lane` (`ownMove`): a row
+ * of its, in another move, on a higher layer than its row in the walk's move, runs inside the
+ * walk's move (an Expert move set there; the highest layer plays, R-2). A row on a lower layer is
+ * under the walk, and one only touching the walk's start or end doesn't overlap it. A joiner with
+ * no row in the walk's move yet has nothing to compare, so it isn't checked.
  */
 async function playedOver(
     db: DbConnection | DbTransaction,
