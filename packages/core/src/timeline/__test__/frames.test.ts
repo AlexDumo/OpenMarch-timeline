@@ -795,5 +795,5 @@ describe("random shows with frames (R-21)", () => {
             }
             expectOracleAgrees(resolver, host, `seed ${seed} after edits`);
         }
-    });
+    }, 60_000); // 40 shows with a fresh build per edit: about 9 s on a CI runner, past the default 5 s
 });

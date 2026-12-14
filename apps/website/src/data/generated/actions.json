@@ -2075,11 +2075,6 @@
         "category": "shape",
         "bindings": []
     },
-    "shapeWalkRound": {
-        "label": "Walk round shape",
-        "category": "shape",
-        "bindings": []
-    },
     "shapeCenterPivot": {
         "label": "Shape: Move the pivot back to the center",
         "category": "shape",
