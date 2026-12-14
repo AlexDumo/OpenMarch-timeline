@@ -6,7 +6,8 @@
  *
  * One toss, thrown by its number as the rifle's is: the cue's `turns`
  * setting, 1 to 4 on a flag. The single toss a show stored resolves to it
- * as a 1. A pop is a value of its own: it is not a numbered toss.
+ * as a 1. A pop is a value of its own: it is not a numbered toss. The 45
+ * toss takes the same number.
  */
 import type { CueSettingField, CueValue, PerformerCarry } from "../types";
 import { TOSS_TURNS, position, toss } from "./define";
@@ -33,6 +34,13 @@ export const values: readonly CueValue[] = [
     toss("flag.dropSpin", "Flag drop spin", "Drop", FLAG, 2),
     toss("flag.pop", "Pop toss", "Pop", FLAG, 1),
     toss("flag.toss", "Toss", "Toss", FLAG, 1, {
+        settings: [FLAG_TOSS_TURNS],
+    }),
+    toss("flag.doubleTime", "Double time", "Double", FLAG, 2),
+    // once round, or one swoop to each side, is four counts
+    toss("flag.cone", "Cone", "Cone", FLAG, 4),
+    toss("flag.carve", "Carve", "Carve", FLAG, 4),
+    toss("flag.toss45", "45 toss", "45", FLAG, 1, {
         settings: [FLAG_TOSS_TURNS],
     }),
 ];

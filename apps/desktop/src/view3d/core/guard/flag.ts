@@ -193,19 +193,19 @@ const BACK_ANGLE = flagHold(
  */
 const RIGHT_ANGLE = flagHold(
     "flag.rightAngle",
-    poleThrough([0.05, 1.2, 0.2], ON.sideLower, acrossBody(-45)),
+    poleThrough([0.05, 1.2, 0.26], ON.sideLower, acrossBody(-45)),
     { on: ON.sideUpper },
     { on: ON.sideLower },
 );
 const LEFT_ANGLE = flagHold(
     "flag.leftAngle",
-    poleThrough([-0.05, 1.2, 0.2], ON.sideLower, acrossBody(45)),
+    poleThrough([-0.05, 1.2, 0.26], ON.sideLower, acrossBody(45)),
     { on: ON.sideLower },
     { on: ON.sideUpper },
 );
 /** How high the two flats hold the pole, and how far in front of the body. */
 const FLAT_HEIGHT = 1.15;
-const FLAT_PLANE = 0.28;
+const FLAT_PLANE = 0.3;
 /**
  * How far above level a flat's tip is, degrees. Not level: flat right and
  * flat left would then be exactly half a turn apart, and nothing would say
@@ -341,13 +341,17 @@ const SPIN_PLANE = 0.25;
  * left), its tab on the center line at the belly button's height. The
  * silk lies in the plane, trailing the pole.
  */
-function poleAboutTab(turns: number): Hold["instrument"] {
+function poleAboutTab(
+    turns: number,
+    height = SPIN_HEIGHT,
+    plane = SPIN_PLANE,
+): Hold["instrument"] {
     const a = 2 * Math.PI * turns;
     // rounded at the eighth turns the spin was first keyed on, where rounding keeps the angle; exact between them
     const eighth = Number.isInteger(turns * 8);
     const exact: Vec3 = [Math.sin(a), Math.cos(a), 0];
     const toTip = eighth ? round3(exact) : exact;
-    const at = sub([0, SPIN_HEIGHT, SPIN_PLANE], mul(toTip, ON.tab));
+    const at = sub([0, height, plane], mul(toTip, ON.tab));
     return {
         origin: eighth ? round3(at) : at,
         bellAxis: toTip,
@@ -457,6 +461,200 @@ const DROP_SPIN: GuardMove = {
     ],
 };
 
+/**
+ * The hands in double time: the choke's stations, each hand wrapping the
+ * pole from behind with its fingers forward, as in the positions.
+ */
+const DOUBLE_RIGHT: MoveKey["right"] = {
+    on: ON.underTab,
+    fingers: SILK_FACE,
+    out: ELBOW.right,
+};
+const DOUBLE_LEFT: MoveKey["left"] = {
+    on: ON.tab,
+    fingers: SILK_FACE,
+    out: ELBOW.left,
+};
+/** How high the tab is in double time, and how far in front of the body: a little above and in front of the drop spin's, where every position's hands reach it. */
+const DOUBLE_HEIGHT = 1.25;
+const DOUBLE_PLANE = 0.27;
+/**
+ * A hand off the pole in double time: open just behind the tab, a hand's
+ * width back from the pole. It is off for a quarter count, too short to
+ * drop the arm to the side and bring it back as the drop spin does (that
+ * trip takes three eighths of a count each way).
+ */
+const DOUBLE_RIGHT_OFF: MoveKey["right"] = {
+    wrist: [-0.05, DOUBLE_HEIGHT - 0.06, DOUBLE_PLANE - 0.15],
+    fingers: SILK_FACE,
+    out: ELBOW.right,
+};
+const DOUBLE_LEFT_OFF: MoveKey["left"] = {
+    wrist: [0.05, DOUBLE_HEIGHT + 0.03, DOUBLE_PLANE - 0.15],
+    fingers: SILK_FACE,
+    out: ELBOW.left,
+};
+/** A double time key at count `at`: the pole a whole turn on for every count. */
+const doubleTimeKey = (
+    at: number,
+    right: MoveKey["right"],
+    left: MoveKey["left"],
+): MoveKey => ({
+    at,
+    piece: poleAboutTab(at, DOUBLE_HEIGHT, DOUBLE_PLANE),
+    right,
+    left,
+});
+
+/**
+ * Double time, a first take (2026-12-14): the drop spin at twice the rate,
+ * a whole turn a count in the plane across the body, upright on every
+ * count and silk-down on every "and". The hands pass the pole at the tab
+ * as in the drop spin, each taking it for half a turn.
+ *
+ * It starts from the choke, upright at the belly: out of a position the
+ * performer changes into the choke over half a count and the pole turns
+ * from there (`enters`). A quarter-count blend, as the drop spin has,
+ * can't catch a pole that is a quarter turn on by its end.
+ */
+const DOUBLE_TIME: GuardMove = {
+    id: "flag.doubleTime",
+    family: "flag",
+    kind: "spin",
+    lead: 0,
+    loop: 1,
+    plane: "toaster",
+    enters: 0.5,
+    keys: [
+        doubleTimeKey(0, DOUBLE_RIGHT, DOUBLE_LEFT),
+        doubleTimeKey(0.125, DOUBLE_RIGHT, DOUBLE_LEFT_OFF),
+        doubleTimeKey(0.25, DOUBLE_RIGHT, DOUBLE_LEFT_OFF),
+        doubleTimeKey(0.375, DOUBLE_RIGHT, DOUBLE_LEFT),
+        doubleTimeKey(0.5, DOUBLE_RIGHT, DOUBLE_LEFT),
+        doubleTimeKey(0.625, DOUBLE_RIGHT_OFF, DOUBLE_LEFT),
+        doubleTimeKey(0.75, DOUBLE_RIGHT_OFF, DOUBLE_LEFT),
+        doubleTimeKey(0.875, DOUBLE_RIGHT, DOUBLE_LEFT),
+        doubleTimeKey(1, DOUBLE_RIGHT, DOUBLE_LEFT),
+    ],
+};
+
+/** Where the lower hand holds the pole through a cone: front angle's, a hand above the cap at the belly button. The cone's apex. */
+const CONE_APEX: Vec3 = [0, 1.2, 0.25];
+/** How far the cone's axis leans forward of upright, and how far the pole leans from that axis, degrees: the pole is 45 forward at the front and 10 back at the back, where it passes over the head. */
+const CONE_LEAN = 17.5;
+const CONE_HALF = 27.5;
+/** Counts for the tip to go once round. */
+const CONE_COUNTS = 4;
+/** The pole `round` of the way round the cone (0 the front, a quarter the performer's left), held as front angle holds it. */
+function coneKey(at: number): MoveKey {
+    const round = (2 * Math.PI * at) / CONE_COUNTS;
+    const [lean, half] = [CONE_LEAN, CONE_HALF].map((d) => (d * Math.PI) / 180);
+    // about the leaning axis: toward the front at 0, the performer's left a quarter round
+    const axis: Vec3 = [0, Math.cos(lean), Math.sin(lean)];
+    const front: Vec3 = [0, -Math.sin(lean), Math.cos(lean)];
+    const toTip: Vec3 = [
+        Math.sin(half) * Math.sin(round),
+        axis[1] * Math.cos(half) + front[1] * Math.sin(half) * Math.cos(round),
+        axis[2] * Math.cos(half) + front[2] * Math.sin(half) * Math.cos(round),
+    ];
+    // exactly front angle at the front, so a cone out of front angle starts on its click
+    const piece =
+        at % CONE_COUNTS === 0
+            ? poleThrough(CONE_APEX, ON.frontLower, [0, 1, 1])
+            : {
+                  ...poleThrough(CONE_APEX, ON.frontLower, toTip),
+                  origin: sub(CONE_APEX, mul(unit(toTip), ON.frontLower)),
+              };
+    const fingers = instrumentOf(frameOf(piece)).capsAxis;
+    return {
+        at,
+        piece,
+        right: { on: ON.frontUpper, fingers, out: ELBOW.right },
+        left: { on: ON.frontLower, fingers, out: ELBOW.left },
+    };
+}
+
+/**
+ * The cone, a first take (2026-12-14): the tip goes round a circle over
+ * and in front of the head while the lower hand stays where it is, a hand
+ * above the cap at the belly button: the pole sweeps a cone with that
+ * hand as its point. Once round in four counts, counterclockwise seen
+ * from above: front on the first count, the performer's left on the
+ * second, back on the third, right on the fourth. It starts and ends in
+ * front angle; out of another position the performer changes to front
+ * angle over half a count first (`enters`).
+ *
+ * The cone leans forward: 45 degrees at the front and 10 at the back,
+ * where the pole passes over the head. An even 45 all round would take
+ * the pole through the chest and head at the back.
+ */
+const CONE: GuardMove = {
+    id: "flag.cone",
+    family: "flag",
+    kind: "spin",
+    lead: 0,
+    loop: CONE_COUNTS,
+    plane: "parallel",
+    enters: 0.5,
+    keys: Array.from({ length: CONE_COUNTS * 4 + 1 }, (_, i) => coneKey(i / 4)),
+};
+
+/** How far round from upright the tip swoops on each side in a carve, degrees: 40 below level. */
+const CARVE_SWING = 130;
+/** How far forward of the plane across the body the tip leans at the bottom of each swoop, degrees. */
+const CARVE_REACH = 20;
+/** How far to the side the hands go with each swoop, meters. */
+const CARVE_SIDE = 0.08;
+/** Counts for one carve: a swoop to each side. */
+const CARVE_COUNTS = 4;
+/** The pole `at` counts into a carve, held at the choke as double time holds it. */
+function carveKey(at: number): MoveKey {
+    const side = Math.sin((2 * Math.PI * at) / CARVE_COUNTS);
+    const round = (CARVE_SWING * side * Math.PI) / 180;
+    const reach = (CARVE_REACH * side * side * Math.PI) / 180;
+    // upright and in the plane on the even counts: exactly the choke, where the carve starts
+    const flat = Number.isInteger((at * 2) / CARVE_COUNTS);
+    const toTip: Vec3 = flat
+        ? UPRIGHT
+        : [
+              Math.sin(round) * Math.cos(reach),
+              Math.cos(round) * Math.cos(reach),
+              Math.sin(reach),
+          ];
+    const piece = flat
+        ? poleAboutTab(0, DOUBLE_HEIGHT, DOUBLE_PLANE)
+        : poleThrough(
+              [CARVE_SIDE * side, DOUBLE_HEIGHT, DOUBLE_PLANE],
+              ON.tab,
+              toTip,
+          );
+    return { at, piece, right: DOUBLE_RIGHT, left: DOUBLE_LEFT };
+}
+
+/**
+ * The carve, a first take (2026-12-14): the flag swoops down to one side
+ * and then the other, a figure eight with both hands at the tab. From
+ * upright the tip falls to the performer's left, down past level and out
+ * in front (the first count), comes back up over the top (the second),
+ * and does the same to the right (the third and fourth). The hands go a
+ * little to each side with it and keep their grip: the pole turns in
+ * them. Heavy at the bottom of each swoop, light at the top.
+ *
+ * It starts from the choke, as double time does (`enters`).
+ */
+const CARVE: GuardMove = {
+    id: "flag.carve",
+    family: "flag",
+    kind: "spin",
+    lead: 0,
+    loop: CARVE_COUNTS,
+    plane: "toaster",
+    enters: 0.5,
+    keys: Array.from({ length: CARVE_COUNTS * 4 + 1 }, (_, i) =>
+        carveKey(i / 4),
+    ),
+};
+
 const FOOT = 0.3048;
 /** How far in front of the body a toss turns: the flats' plane, clear of the face. */
 const TOSS_PLANE = FLAT_PLANE;
@@ -466,6 +664,8 @@ const TOSS_PLANE = FLAT_PLANE;
  * and the silk's weight is above, so the real balance point is near here.
  */
 const BALANCE = ON.tab;
+/** How high each number's toss peaks, the tab above the floor: 8, 12, 16 and 20 ft for a 1 to a 4. First takes. The numbered tosses share it. */
+const TOSS_PEAKS = [8, 12, 16, 20].map((feet) => feet * FOOT);
 
 /** The pole in the plane a toss turns in, `deg` counterclockwise from upright as the performer sees it, the right hand's grip at `grip` (left of center, height). */
 const tossPole = (deg: number, [side, height]: [number, number]) =>
@@ -547,8 +747,90 @@ const TOSS: GuardMove = {
         turnSign: 1,
         plane: "toaster",
         balance: BALANCE,
-        peaks: [8, 12, 16, 20].map((feet) => feet * FOOT),
+        peaks: TOSS_PEAKS,
         // the arms wait as every toss's do (`READY_ARMS`), the eyes on the flag
+        ready: { head: { pitch: 25, roll: 0 } },
+    },
+};
+
+/** `v` turned `deg` degrees about unit `axis`, right-handed. */
+function turned(v: Vec3, axis: Vec3, deg: number): Vec3 {
+    const a = (deg * Math.PI) / 180;
+    const d = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
+    const c: Vec3 = [
+        axis[1] * v[2] - axis[2] * v[1],
+        axis[2] * v[0] - axis[0] * v[2],
+        axis[0] * v[1] - axis[1] * v[0],
+    ];
+    return [0, 1, 2].map(
+        (i) =>
+            v[i] * Math.cos(a) +
+            c[i] * Math.sin(a) +
+            axis[i] * d * (1 - Math.cos(a)),
+    ) as Vec3;
+}
+/** The 45 plane's axis (`PLANE_AXIS` in `sample.ts`): up and forward. */
+const AXIS_45: Vec3 = [0, Math.SQRT1_2, Math.SQRT1_2];
+/** How far the pole has turned in the 45 plane when it leaves the hands, degrees: the start of the turn it carries on in the air. */
+const WIND_45 = 15;
+/**
+ * Where the right hand's grip is when a 45 toss leaves the hands: in front
+ * of the right ribs. Lower and further right than the toss's: lifted to
+ * the chest, a 45 toss with a short prep out of front angle straightens
+ * the right arm.
+ */
+const RELEASE_GRIP_45: [number, number] = [-0.24, 1.3];
+/**
+ * The 45 toss's prep: from flat right on the count before the release,
+ * the hands lift the pole and start it turning in the 45 plane, the tip
+ * going up and back on the performer's right, gathering speed, and it
+ * leaves them on the click.
+ */
+function lockAndTurn(): MoveKey[] {
+    const flat = acrossBody(FLAT_TILT - 90);
+    const swing = (at: number): MoveKey => {
+        const through = (1 + at) ** 2;
+        const mix = (a: number, b: number) => a + (b - a) * through;
+        return {
+            at,
+            piece: poleThrough(
+                [
+                    mix(FLAT_GRIP[0], RELEASE_GRIP_45[0]),
+                    mix(FLAT_GRIP[1], RELEASE_GRIP_45[1]),
+                    TOSS_PLANE,
+                ],
+                ON.belowTab,
+                at === -1 ? flat : turned(flat, AXIS_45, -WIND_45 * through),
+            ),
+            ...TOSS_GRIPS,
+        };
+    };
+    return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
+}
+/**
+ * The 45 toss, a first take (2026-12-14): the pole turns in the plane
+ * halfway between upright and level, tilted back over the performer.
+ * Thrown by its number as the toss is, to the same heights, from flat
+ * right and into flat right, the arms waiting up and down.
+ *
+ * It turns clockwise seen from above: the tip, on the performer's right,
+ * goes up and back first and the bottom cap forward and down, away from
+ * the body. The other way round, the cap end comes back through the chest
+ * in the first quarter turn.
+ */
+const TOSS_45: GuardMove = {
+    id: "flag.toss45",
+    family: "flag",
+    kind: "toss",
+    lead: 1.5,
+    keys: lockAndTurn(),
+    ends: "flag.flatRight",
+    air: {
+        turns: "setting",
+        turnSign: -1,
+        plane: "45",
+        balance: BALANCE,
+        peaks: TOSS_PEAKS,
         ready: { head: { pitch: 25, roll: 0 } },
     },
 };
@@ -638,8 +920,12 @@ export const FLAG: GuardFamily = {
     },
     moves: {
         "flag.dropSpin": DROP_SPIN,
+        "flag.doubleTime": DOUBLE_TIME,
+        "flag.cone": CONE,
+        "flag.carve": CARVE,
         "flag.pop": POP,
         "flag.toss": TOSS,
+        "flag.toss45": TOSS_45,
     },
     defaultPosition: "flag.carry",
 };

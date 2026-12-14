@@ -143,17 +143,115 @@ Built in box A; checked here against the written technique.
   in both flats, so they stay where they are and the pole turns over between
   them.
 
+## Double time (`flag.doubleTime`)
+
+First take, 2026-12-14. All of it is the builder's call; the owner has not
+ruled on any of it.
+
+- The drop spin at twice the rate: a whole turn a count in the plane across
+  the body, the same way round, upright on every count and silk-down on
+  every "and".
+- It starts from the choke: upright, both hands at the tab, in front of the
+  lower chest (6 in higher than the drop spin's). Out of a position the
+  performer changes to the choke over half a count and the pole turns from
+  there, and changes back over the cue's last half count. So a 2-count cue
+  turns once and a 4-count cue three times.
+- The hands pass the pole at the tab as in the drop spin, each taking it
+  for half a turn.
+- **The free hand does not go to the side.** The owner's rule puts the free
+  arm by the side in a drop spin. In double time a hand is off the pole for
+  a quarter count, and the trip to the side takes three eighths each way,
+  so the free hand waits open just behind the tab. The owner should rule
+  whether that is right for double time.
+
+## Cone (`flag.cone`)
+
+First take, 2026-12-14; the builder's call throughout.
+
+- The form built is the two-handed cone from the angles: the lower hand
+  stays at the bottom of the pole in front of the belly button and is the
+  point of the cone, and the tip goes round a circle. The reference pack
+  breaks a cone down through the front, back and side angles at 4 counts
+  and then 2, which is this form. It names one other cone variant and gives it no description.
+- Once round in 4 counts, counterclockwise seen from above: front on the
+  first count, the performer's left on the second, back on the third, right
+  on the fourth.
+- It starts and ends in front angle. Out of front angle it starts on its
+  click. Out of any other position the performer changes to front angle
+  over half a count first, and back over the last half count, so a whole
+  cone needs a 5-count cue there. A shorter cue only changes to front angle
+  and back.
+- **The cone leans forward**: the pole is 45 degrees forward at the front and
+  10 degrees back at the back, where it passes over the head. An even 45
+  degrees all round takes the pole through the chest and head at the back.
+- The 2-count cone is not built: one speed only.
+
+## Carve (`flag.carve`)
+
+First take, 2026-12-14; the builder's call throughout. The reference pack
+has the feel of carving in words ("let gravity pull the weight of the flag
+down and then out", "heavy and light") and no counts.
+
+- A figure eight with both hands at the tab. From upright the tip falls to
+  the performer's left, down to 40 degrees below level and out in front
+  (the first count), comes back up over the top (the second), and does the
+  same to the right (the third and fourth).
+- The hands go 3 in to each side with the swoop and keep their grip.
+- It starts from the choke as double time does, half a count in and half a
+  count out, so one carve needs a 5-count cue.
+- The arms hardly move: the model has no wrists or fingers, and a real
+  carve is worked from the shoulders with the elbows a little bent.
+
+## 45 toss (`flag.toss45`)
+
+First take, 2026-12-14; the builder's call throughout.
+
+- Thrown by its number, 1 to 4, to the toss's heights (the same table).
+- From flat right on the count before the release, and caught directly in
+  flat right on a beat, the hands already there. No settle.
+- The pole turns in the plane halfway between upright and level, tilted
+  back over the performer.
+- **It turns clockwise seen from above**: the tip, on the right, goes up and
+  back first and the bottom cap forward and down, away from the body. The
+  other way round, the cap end comes back through the chest in the first
+  quarter turn. Which way a 45 really turns is the owner's to say.
+- It leaves the hands lower than the toss does, in front of the right ribs.
+  Lifted to the chest, a short prep out of front angle straightens the right
+  arm.
+
 ## Not built
 
-- **Double time.** At a whole turn a count the pole is a quarter turn on by
-  the end of the quarter count a spin has to come in. From flat right that
-  is a 176 degree swing in a quarter count, over the speed limit of the
-  checks, and from a slam the pole flips the long way. It needs the sampler
-  to bring a spin in the spin's own direction, over more time.
-- **Cone, flutter and carve.** No count-by-count written source: the
-  reference pack names them and gives a flutter 4 counts. They wait for the
-  video pass.
-- **45 toss and parallel toss.** Lowest priority; not started.
+- **Parallel toss.** Tried and dropped. A level pole turning about its tab
+  sweeps 3 ft to each side of it. Thrown counterclockwise from in front of
+  the chest, the cap end comes back through the head in the first quarter
+  turn, before the pole has risen. Thrown clockwise it clears at the
+  release and the cap end comes through the head in the last 40 degrees
+  before the catch in flat right. The rifle's parallel toss was dropped for
+  the same reason. It needs a release and a catch above the head, which is a
+  new catch position: the owner's call.
+- **Flutter.** Left for the carve. At this level of detail (no wrists, no
+  fingers) a flutter is a small quick figure eight of the tip, the carve's
+  own family, and the reference pack says only that it takes 4 counts.
+  Built from that it would be a smaller carve under another name.
+- **A dip in the toss.** Not added. The reference pack shows no dip for a
+  flag toss: its flag pages give a 4-count prep and no release heights, and
+  the dip it describes is the rifle's. The toss still locks level in flat
+  right, for the reason above.
+- **The 2-count cone** and **the drop spin's slide to the choke on count
+  2**, as above.
+
+## With the silk on
+
+Looked at in the scrub page, 2026-12-14.
+
+- Double time: the silk wraps close round the pole and crosses in front of
+  the chest and face on each turn. It reads as a fast spin.
+- Cone: clean. The silk streams behind the pole all the way round.
+- Carve: at the bottom of each swoop the silk drags across the front of the
+  legs and, for a frame or two, through them. On the even counts it hangs
+  from the level pole to the ground.
+- 45 toss: the silk flips over in a frame or two as the pole comes down, as
+  it does in the toss.
 
 ## For the owner to look at
 
@@ -166,3 +264,8 @@ Built in box A; checked here against the written technique.
   flat along it; whether the flats should be held higher is open.
 - The toss starting from flat right with no dip.
 - The four toss heights.
+- Double time's free hand staying by the pole, not by the side.
+- Whether the cone should lean forward, and its direction.
+- Whether the carve is a carve: the swoop's depth and its counts.
+- Which way the 45 toss turns.
+- A parallel toss needs a catch above the head.
