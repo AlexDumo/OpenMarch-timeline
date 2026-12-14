@@ -150,7 +150,7 @@ For 0.3:
        done > issues-to-check.txt
    ```
 
-4. **Squash-merge it with a message you wrote**: a short summary of 0.2, a link to the release notes, and a line saying the full history is on `AlexDumo/OpenMarch-timeline` and the `0.2-history` tag. `--match-head-commit` makes the merge fail if the branch moved since you checked it.
+4. **Squash-merge it with a message you wrote**: a short summary of 0.2, a link to the release notes, and a line saying the full history is on `AlexDumo/OpenMarch-timeline` and the `history/0.2` branch. `--match-head-commit` makes the merge fail if the branch moved since you checked it.
 
    ```bash
    gh pr merge <number> -R OpenMarch/OpenMarch --squash --match-head-commit <head sha> \
@@ -178,7 +178,7 @@ For 0.3:
 
    Open the branch as a fork pull request and merge it with **Create a merge commit**.
 
-6. **Push the `0.2-history` tag** at the pull request's head so the full history can be found from the main repository: `git push origin "$HEAD_SHA":refs/tags/0.2-history`. Only org admins can create tags there.
+6. **Push a `history/0.2` branch** at the pull request's head so the full history can be found from the main repository: `git push origin "$HEAD_SHA":refs/heads/history/0.2`. Never a tag: GitHub's releases feed lists bare tags, and beta installs update from the feed's newest entry. A `0.2-history` tag pushed for 0.2.0 made beta.8 look for `latest-mac.yml` on it and fail, until it was deleted.
 7. **Check nothing was closed**: every issue in `issues-to-check.txt` (from step 3) should still be open. For 0.2.0 the list is #300, #379, #392, #393, #514, #634, #876, #980, #990 and #1084. Reopen any that closed.
 8. **Tag `v0.2.0`** on the squash commit and publish it as a normal release with **Set as the latest release** ticked. Beta installs (beta.3 and later) update to it on their own; 0.1.7 installs see the "new version" notice (see [Who gets updates](#who-gets-updates)), so write the notes for them.
 9. `web-editor.yaml` deploys editor.openmarch.com. The `v0.2.0` tag already released the Snap to `stable`, `candidate`, `beta` and `edge` when it built.
