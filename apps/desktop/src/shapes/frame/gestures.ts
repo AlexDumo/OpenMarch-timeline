@@ -24,6 +24,7 @@ import { carryPivot, pivotOf, snapPivot, withPivot } from "./pivot";
 import {
     carryDrawnTurn,
     drawnTurnOf,
+    shortestTurn,
     turnedOnBy,
     withDrawnTurn,
 } from "./drawnTurn";
@@ -566,7 +567,10 @@ export function shapeTurn(
 
 /**
  * The shape turned to `rotation` (radians, as {@link shapeTurn} reads it) about `pivot` (the
- * shape's own, normally)
+ * shape's own, normally). With `typed`, the rotation was typed in (the bar's number, an agent's
+ * `rotation_degrees`): that says where the shape points, not which way it went, so the turn as
+ * drawn takes the shortest way there (bean council, notes for P4 item 4). A knob drag and ⟳ count
+ * as far as they went.
  */
 export function turnShape(
     kind: AnyToolKind,
@@ -575,9 +579,11 @@ export function turnShape(
     rotation: number,
     pivot: Pivot,
     env: ToolEnv,
+    typed = false,
 ): unknown {
     const frame = kind.frameOf(params, n);
-    const by = rotation - shapeTurn(kind, params, n);
+    const was = shapeTurn(kind, params, n);
+    const by = rotation - was;
     const turned = carryPivot(
         params,
         kind.withFrame(
@@ -597,9 +603,13 @@ export function turnShape(
         env,
         samePivot(pivotOf(params), pivot) ? pivotPoint(frame, pivot) : null,
     );
-    // Counted from the turn it had, the way it was asked: ⟳ a quarter clockwise, a typed turn
-    // from the one shown, a scrub as far as it went
-    return withDrawnTurn(out, (drawnTurnOf(params) ?? 0) + by);
+    // Counted from the turn it had, the way it was asked: ⟳ a quarter clockwise, a scrub as far
+    // as it went, a typed turn the shortest way from the one shown
+    return withDrawnTurn(
+        out,
+        (drawnTurnOf(params) ?? 0) +
+            (typed ? shortestTurn(was, normalizeAngle(rotation)) : by),
+    );
 }
 
 /**

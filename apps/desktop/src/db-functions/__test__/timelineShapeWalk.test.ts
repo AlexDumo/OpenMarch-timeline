@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import {
     exactEnd,
     exactPieces,
+    followExactEnds,
     type ExactPath,
     type XY,
 } from "@openmarch/core";
@@ -22,6 +23,7 @@ import {
 import type { TimelineWriteError } from "../timelineErrors";
 import { MAX_WALK_LAPS } from "@/shapes/geometry/loopWalk";
 import { drawRoute } from "../timelineRoutes";
+import { holdOverWindow } from "../timelineHoldOverWindow";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { walksAreTrue, SHAPE_WALK_ROLE } from "../shapeWalkUpkeep";
@@ -44,6 +46,7 @@ import {
     placeCircleAtHome,
     playback,
     resolverOf,
+    routeOf,
     spots,
     tables,
     walk,
@@ -346,6 +349,246 @@ describeDbTests("Walk round a shape: the data", (it) => {
         expect(await walksAreTrue(db)).toEqual([]);
     });
 
+    it("walking again over a walk cut in two replaces both halves: one fresh walk round the circle, dealt from the move's start", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const span = { start: b.start_beat, end: b.end_beat };
+        await walk(db, shapeKey, N);
+        await splitTimelineAtBeat({
+            db,
+            timelineId: b.id,
+            beat: span.start + 4,
+        });
+        expect(await links(db)).toHaveLength(2 * N);
+
+        const again = await walkShapeRound({
+            db,
+            target: { kind: "range", ...span },
+            shapeKey,
+            spots: N,
+        });
+        expect(again.straight).toEqual([]);
+        expect(again.walking).toHaveLength(N);
+        // One link each, a whole walk: the halves went with their rows
+        const rows = await links(db);
+        expect(rows).toHaveLength(N);
+        for (const row of rows)
+            expect(JSON.parse(row.data!).part).toBe(undefined);
+        expectRoundTheCircle(await resolverOf(db), members, span, 0);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(2 * N);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+    });
+
+    it("in Basic, walking again at the page's end over a walk to a count inside it lands on the spots dealt from the page's start", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        // Walk 3 with the playhead four counts into the page
+        const first = await walkShapeRound({
+            db,
+            target: { kind: "point", beat: page.start + 4, box: page },
+            shapeKey,
+            spots: 3,
+        });
+        expect(first.walking).toHaveLength(N);
+        expectRoundTheCircle(
+            await resolverOf(db),
+            members,
+            { start: page.start, end: page.start + 4 },
+            3,
+        );
+
+        // Walk 5 at the page's end: 5 on from where each stood at the page's start
+        const again = await walkShapeRound({
+            db,
+            target: { kind: "point", beat: page.end, box: page },
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.straight).toEqual([]);
+        expect(again.walking).toHaveLength(N);
+        expect(await links(db)).toHaveLength(N);
+        expectRoundTheCircle(await resolverOf(db), members, page, 5);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+    });
+
+    it("in Basic, walking again to a later count inside the page replaces the walk to an earlier one, and the page's end stays", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        await walkShapeRound({
+            db,
+            target: { kind: "point", beat: page.start + 2, box: page },
+            shapeKey,
+            spots: 3,
+        });
+        let r = await resolverOf(db);
+        const pageEnd = members.map((m) => r.positionAt(m, page.end));
+
+        const again = await walkShapeRound({
+            db,
+            target: { kind: "point", beat: page.start + 4, box: page },
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.straight).toEqual([]);
+        expect(again.walking).toHaveLength(N);
+        expect(await links(db)).toHaveLength(N);
+        r = await resolverOf(db);
+        expectRoundTheCircle(
+            r,
+            members,
+            { start: page.start, end: page.start + 4 },
+            5,
+        );
+        members.forEach((m, i) =>
+            expect(
+                near(r.positionAt(m, page.end), {
+                    x: pageEnd[i]![0],
+                    y: pageEnd[i]![1],
+                }),
+            ).toBe(true),
+        );
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+    });
+
+    it("in Basic, a drag inside a hold that grows out of a walk takes the dragged walker out of it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        const count = page.start + 4;
+        // Walk 3 to a count inside the page, then hold over the rest of it
+        await walkShapeRound({
+            db,
+            target: { kind: "point", beat: count, box: page },
+            shapeKey,
+            spots: 3,
+        });
+        const held = await holdOverWindow({
+            db,
+            window: { start: count, end: page.end },
+            marcherIds: members,
+        });
+        expect(held.held).toHaveLength(N);
+        expect(await links(db)).toHaveLength(N);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+
+        // A Basic drag at the page's end moves the hold's arrival, the walk's end: that walker
+        // walks straight there instead, and holds; the others go on round
+        const dragged = members[2]!;
+        let r = await resolverOf(db);
+        const from = r.positionAt(dragged, page.start);
+        const to = { x: CENTER.x + 3, y: CENTER.y + 1 };
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "point", beat: page.end, box: page },
+            moves: [{ marcherId: dragged, ...to }],
+        });
+        expect(await links(db)).toHaveLength(N - 1);
+        r = await resolverOf(db);
+        expect(near(r.positionAt(dragged, count), to)).toBe(true);
+        expect(near(r.positionAt(dragged, page.end), to)).toBe(true);
+        expect(
+            near(r.positionAt(dragged, (page.start + count) / 2), {
+                x: (from[0] + to.x) / 2,
+                y: (from[1] + to.y) / 2,
+            }),
+        ).toBe(true);
+        expect(near(r.positionAt(members[3]!, count), spots[6]!, 1e-6)).toBe(
+            true,
+        );
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+    });
+
+    it("walksAreTrue finds a walk whose walker no longer stands where its path starts, with or without the playback check", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        expect(await walksAreTrue(db, { playback: true })).toEqual([]);
+        // The member's start spot moved under the walk with the upkeep left out: the stored path
+        // is still the walk its link says, but it no longer starts where the member stands
+        const { a } = await moves(db);
+        const T = schema.timeline_transitions;
+        const D = schema.timeline_slot_destinations;
+        const A = schema.timeline_assignments;
+        const row = (await db
+            .select({ transitionId: A.transition_id, slot: A.slot_index })
+            .from(A)
+            .innerJoin(T, eq(T.id, A.transition_id))
+            .where(and(eq(A.marcher_id, members[0]!), eq(T.timeline_id, a.id)))
+            .get())!;
+        await db
+            .update(D)
+            .set({ x: spots[0]!.x + 2 })
+            .where(
+                and(
+                    eq(D.transition_id, row.transitionId),
+                    eq(D.slot_index, row.slot),
+                ),
+            );
+        // A member walks from the spot it stands on (P6): off it, its walk can't be worked out,
+        // which the playback check (on by default) reports as the link's own check does
+        for (const playback of [true, false]) {
+            const untrue = await walksAreTrue(db, { playback });
+            expect(untrue.map((u) => [u.marcherId, u.problem])).toEqual([
+                [members[0], "offSpot"],
+            ]);
+        }
+    });
+
+    it("walksAreTrue finds a walk whose path doesn't end on its end spot, once, with or without the playback check", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        expect(await walksAreTrue(db)).toEqual([]);
+        // The walk's stored path ending off its end spot, with the upkeep left out
+        const route = (await links(db))[0]!.route_id;
+        const path = JSON.parse(
+            (await routeOf(db, route)).exact_path!,
+        ) as ExactPath;
+        const R = schema.timeline_routes;
+        await db
+            .update(R)
+            .set({
+                exact_path: JSON.stringify(
+                    followExactEnds(path, {
+                        to: [exactEnd(path)[0] + 2, exactEnd(path)[1]],
+                    }),
+                ),
+            })
+            .where(eq(R.id, route));
+        expect(
+            (await walksAreTrue(db, { playback: false })).map((u) => u.problem),
+        ).toEqual(["stale"]);
+        expect((await walksAreTrue(db)).map((u) => u.problem)).toEqual([
+            "stale",
+        ]);
+    });
+
     it("a walk that can't be made is refused with words for the screen", async ({
         db,
         marchersAndPages: _,
@@ -451,6 +694,7 @@ describeDbTests("Walk round a shape: the data", (it) => {
             const written = await writeShapeWalksInTransaction({
                 tx,
                 shapeKey,
+                startBeat: b.start_beat,
                 endBeat: b.end_beat,
                 spots: 3,
                 marcherIds: members,
@@ -682,6 +926,38 @@ async function playedOver(
         for (let beat = span.start; beat <= span.end; beat += 0.5)
             out.push(r.positionAt(m, beat));
     return out;
+}
+
+/**
+ * Every member goes round the circle over `span`, never across it, from its listed spot at the
+ * start to the one `k` on at the end
+ */
+function expectRoundTheCircle(
+    r: Awaited<ReturnType<typeof resolverOf>>,
+    members: readonly number[],
+    span: { start: number; end: number },
+    k: number,
+) {
+    const radius = radiusOf(circle, N);
+    members.forEach((m, i) => {
+        expect(near(r.positionAt(m, span.start), spots[i]!, 1e-6)).toBe(true);
+        expect(
+            near(
+                r.positionAt(m, span.end),
+                spots[(((i + k) % N) + N) % N]!,
+                1e-6,
+            ),
+        ).toBe(true);
+        for (let j = 1; j < 32; j++) {
+            const p = r.positionAt(
+                m,
+                span.start + ((span.end - span.start) * j) / 32,
+            );
+            expect(
+                Math.abs(Math.hypot(p[0] - CENTER.x, p[1] - CENTER.y) - radius),
+            ).toBeLessThan(1e-6);
+        }
+    });
 }
 
 function expectSamePlay(now: readonly XY[], was: readonly XY[]) {

@@ -18,6 +18,7 @@ import { transactionWithHistory } from "./history";
 import { refuse } from "./timelineErrors";
 import { marcherName, type RoutePointInput } from "./timelineRoutes";
 import { recipesAtBeat, shapeRecipesOnly } from "./shapeRecipes";
+import { noteShapeMarksEdited } from "./shapeMarksEdited";
 import { readTimeline } from "./timelineMemberRows";
 import {
     endSpotsInMove,
@@ -133,6 +134,21 @@ async function dealRecipesAgainInTransaction(
         .map((r) => r.row)
         .filter((r) => holder.get(r.marcher_id) !== r.marcher_id);
     if (rows.length === 0) return 0;
+    // The turn upkeep lays these shapes' turning moves again (`shapeMarksEdited.ts`)
+    const keys = await tx
+        .selectDistinct({ key: R.shape_key })
+        .from(R)
+        .where(
+            inArray(
+                R.id,
+                rows.map((r) => r.recipe_id),
+            ),
+        )
+        .all();
+    noteShapeMarksEdited(
+        tx,
+        keys.map((k) => k.key),
+    );
     await tx.delete(M).where(
         inArray(
             M.id,

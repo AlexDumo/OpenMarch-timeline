@@ -284,6 +284,9 @@ describeDbTests(
             members.forEach((m, i) =>
                 expect(after.positionAt(m, b.end_beat)).toEqual(before[i]),
             );
+            // Each walk goes round the edited circle and its last leg ends on the kept end spot,
+            // so it plays as stored (the playback check)
+            await expectPlaysAsStored(db);
             expect(await walksAreTrue(db)).toEqual([]);
         });
 
@@ -638,6 +641,36 @@ describeDbTests(
                     (await moves(db)).b.end_beat,
                     (i) => i + 1,
                 );
+                expect(await walksAreTrue(db)).toEqual([]);
+                await expectPlaysAsStored(db);
+            });
+
+        for (const where of ["start", "end"] as const)
+            it(`a member nudged a hair where the walk ${where === "start" ? "starts" : "ends"} (still on its spot) stays on the walk, and its path is on its spots exactly, so it plays as stored`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { shapeKey, members } = await placeCircle(db);
+                await walk(db, shapeKey, 3);
+                const { a, b } = await moves(db);
+                const move = where === "start" ? a : b;
+                const m = members[0]!;
+                const [x, y] = (await resolverOf(db)).positionAt(
+                    m,
+                    move.end_beat,
+                );
+                const did = await reported(() =>
+                    moveMarchersInTarget({
+                        db,
+                        target: range(move),
+                        moves: [{ marcherId: m, x: x + 0.004, y }],
+                        keepUnchanged: true,
+                    }),
+                );
+                expect(did.ended).toEqual([]);
+                expect(await links(db)).toHaveLength(N);
+                // The playback check (on by default): it starts where the member stands and ends
+                // on its end spot
                 expect(await walksAreTrue(db)).toEqual([]);
                 await expectPlaysAsStored(db);
             });

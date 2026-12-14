@@ -1,4 +1,4 @@
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbTransaction } from "./types";
 import {
@@ -10,6 +10,7 @@ import {
     settleRecipesMetInTransaction,
 } from "./shapeRecipes";
 import { assignmentsBeforeEditSql, buriedAtSql } from "./timelineBuriedRow";
+import { noteShapeMarksEdited } from "./shapeMarksEdited";
 
 /**
  * **Keeping shape recipes true after an edit** (ADR 0006 revision of 2026-11-22, §4 as amended by
@@ -193,6 +194,24 @@ async function anyMemberArrivesAt(
     return arriving !== undefined;
 }
 
+/** Notes the shapes of recipes `ids` as edited (`shapeMarksEdited.ts`), before they move or go */
+async function noteShapesOf(
+    tx: DbTransaction,
+    ids: readonly number[],
+): Promise<void> {
+    if (ids.length === 0) return;
+    const r = schema.timeline_shape_recipes;
+    const rows = await tx
+        .selectDistinct({ key: r.shape_key })
+        .from(r)
+        .where(inArray(r.id, [...ids]))
+        .all();
+    noteShapeMarksEdited(
+        tx,
+        rows.map((row) => row.key),
+    );
+}
+
 /** Groups `items` by count (counts the same as stored fall together), keyed by the count */
 function byCount<T>(
     items: readonly T[],
@@ -257,6 +276,10 @@ async function followReTimedArrivalsInTransaction(
     }
     if (moves.length === 0) return;
     const r = schema.timeline_shape_recipes;
+    await noteShapesOf(
+        tx,
+        moves.map((m) => m.id),
+    );
     for (const move of moves)
         await tx
             .update(r)
@@ -371,6 +394,7 @@ async function dropShapesWithNoArrivalInTransaction(
         }
     }
     const r = schema.timeline_shape_recipes;
+    await noteShapesOf(tx, gone);
     for (const id of gone) await tx.delete(r).where(eq(r.id, id)).run();
 }
 
