@@ -178,7 +178,8 @@ export interface TimelineViewModel {
 /**
  * The timeline's selection (ui.md UI-9, "What the selection holds"): home (the initial page box),
  * a range (a page box, a dragged range, or a resized one), or nothing. A page box is the range from
- * the previous flag to its own flag, so a page is selected exactly when its range is. In the app it
+ * the page's first count to its own flag (`pageFlags`), so a page is selected exactly when its
+ * range is. In the app it
  * mirrors `useTimelineSelectionStore`.
  */
 export type TimelineSelection =

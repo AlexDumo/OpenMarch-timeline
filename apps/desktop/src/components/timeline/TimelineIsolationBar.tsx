@@ -20,7 +20,11 @@ import {
     type PageBox,
     type TimelineEditSelection,
 } from "@/stores/TimelineSelectionStore";
-import { pageFlags, type FlagPage } from "@/timeline/timelinePlayhead";
+import {
+    countInOf,
+    pageFlags,
+    type FlagPage,
+} from "@/timeline/timelinePlayhead";
 import { isPageTimeline, moveLabels } from "@/timeline/timelineViewModel";
 import { joinList } from "@/timeline/translateTimelineText";
 import { useIsBasicMode } from "@/stores/EditorModeStore";
@@ -38,7 +42,7 @@ import {
  * How the isolation bar names a timeline, in pages and counts as designers count them:
  * "Page 2's move" when a page box has exactly its range, "Page 2, counts 5–8" inside one page,
  * else "Page 2 count 5 to page 3 count 4". Ranges are spec beats; a page's counts start at 1 on
- * the beat after the previous flag.
+ * the beat after its box's start (`pageFlags`). A count-in before page 1 is home.
  */
 export function isolatedTimelineName(
     range: { readonly start: number; readonly end: number },
@@ -54,6 +58,15 @@ export function isolatedTimelineName(
     // pinned on page 1's start): the same moment, so name it as page 1's
     if (range.start === 0 && boxes[0]?.range?.start === 1)
         range = { start: 1, end: range.end };
+    // After a count-in, page 1 starts later; the counts before it are home's (`countInOf`), where
+    // marchers stand on their starting spots. A range starting there is named from page 1's start,
+    // as without a count-in, and one wholly inside it is home
+    const countIn = countInOf(boxes.map((f) => f.range!));
+    if (countIn && range.start <= countIn.end) {
+        if (range.end <= countIn.end)
+            return tolgee.t("timeline.rangeName.home");
+        range = { start: countIn.end, end: range.end };
+    }
     // Both lines held on one beat (UI-21): an empty window, named by its beat, not as a run of
     // pages read backwards ("Pages 5–4")
     if (range.end <= range.start) {
@@ -346,8 +359,10 @@ export function TimelineFromStartBadge() {
             null
         );
     });
+    // Basic in the count-in before page 1 edits the starting spots, as at home (`countInOf`)
+    const basicHome = plan?.ok === true && plan.target.kind === "home";
     const name =
-        selection.kind === "home"
+        selection.kind === "home" || basicHome
             ? t("timeline.windowLine.home")
             : basicSpot
               ? basicSpot.count === null
@@ -364,9 +379,11 @@ export function TimelineFromStartBadge() {
                 : range
                   ? isolatedTimelineName(range, pages)
                   : "";
-    const wholePage = basicSpot
-        ? basicSpot.count === null
-        : isWholePageWindow(selection, pages);
+    const wholePage = basicHome
+        ? true
+        : basicSpot
+          ? basicSpot.count === null
+          : isWholePageWindow(selection, pages);
     // UI-17: playing on that stops on another page says so loudly (round 3: all four testers
     // missed the quiet line and edited the next page's set). Pages, not names, are compared, so
     // stopping inside the page it started on stays quiet

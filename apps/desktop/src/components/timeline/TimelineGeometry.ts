@@ -353,8 +353,9 @@ export const getMeasureAt = (
 
 /**
  * The page and count at a playhead, counted as designers count them (UI-12): a page's counts run
- * from 1 on the beat after the previous flag to N on its own flag, so the playhead on page 3's
- * flag is "Pg 3, count 8". Home (before the first timed page) is the initial page, count 0.
+ * from 1 on the beat after its first count's start (the previous flag, or after a count-in page 1's
+ * own start) to N on its own flag, so the playhead on page 3's flag is "Pg 3, count 8". Home (before
+ * the first timed page, a count-in included) is the initial page, count 0.
  */
 export const getPageCountAt = (
     model: Pick<TimelineViewModel, "pages">,
