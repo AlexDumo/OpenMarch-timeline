@@ -19,7 +19,9 @@ import {
 import type { DbConnection, DbTransaction } from "./types";
 import { sameBeat } from "./shapeRecipes";
 import {
+    changesInsideWalk,
     claimedBy,
+    countedAs,
     deriveSites,
     dropWalkLanesInTransaction,
     linkData,
@@ -30,6 +32,7 @@ import {
     startSlot,
     type PositionAt,
     type ShapeWalkLink,
+    type SlidAs,
     type WalkEndReason,
     type EndedWalkLink,
     type WalkSite,
@@ -87,6 +90,7 @@ export async function writeShapeWalksInTransaction({
     startBeat,
     endBeat,
     spots,
+    slid = null,
     marcherIds,
 }: {
     tx: DbTransaction;
@@ -94,6 +98,11 @@ export async function writeShapeWalksInTransaction({
     startBeat: number;
     endBeat: number;
     spots: number;
+    /**
+     * How the walk was slid when these members join one (`slidAs`); a new walk is slid as `spots`
+     * of the loop as it is
+     */
+    slid?: SlidAs | null;
     marcherIds: readonly number[];
 }): Promise<ShapeWalkWritten> {
     const A = schema.timeline_assignments;
@@ -103,6 +112,7 @@ export async function writeShapeWalksInTransaction({
         shapeKey,
         role: SHAPE_WALK_ROLE,
         spots,
+        ...(slid ? { spots0: slid.spots, n0: slid.n } : {}),
     };
     const straight: {
         marcherId: number;
@@ -195,7 +205,7 @@ export async function writeShapeWalksInTransaction({
             kind: "recipe",
             source_route_id: null,
             // Counted on the loop as it is, so a re-deal keeps the walk's fraction of it
-            data: linkData({ shapeKey, spots, n }),
+            data: linkData({ shapeKey, ...countedAs(spots, n, slid) }),
         });
         walking.push({ marcherId: site.marcherId!, routeId: w.routeId });
     }
@@ -230,7 +240,8 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
  * window's end (`moveMarchersInTarget`, every member set, the ones landing where they stood too),
  * then its walk and link (`writeShapeWalksInTransaction`). A member that doesn't stand on its spot
  * where the window starts (dragged off it, or a window starting mid-move) isn't moved and isn't
- * linked: it walks as it did (`straight`, `offSpot`; D6).
+ * linked: it walks as it did (`straight`, `offSpot`; D6). Nor is one another shape lists inside the
+ * window (`taken`): it's that shape's there, and nothing of that shape's is touched.
  *
  * Walking again replaces what the members do inside the window: their rows and holds there go
  * first (`clearWalkWindowInTransaction`: an earlier walk's parts, a cut, a count set inside), so
@@ -238,7 +249,8 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
  *
  * Refused (`E-ARGS`, nothing written): a target that isn't a window, a page or a count; no mark of
  * the shape at or before the window's start; a mark of it inside the window (the shape changes
- * there: a walk goes round a shape as it stands); a shape with no loop; `spots` 0 or past
+ * there: a walk goes round a shape as it stands), but for the walk's own mark at its end
+ * (`changesInsideWalk`); a shape with no loop; `spots` 0 or past
  * `MAX_WALK_LAPS` laps; or no member standing on its spot where the window starts.
  */
 export async function walkShapeRound({
@@ -252,11 +264,12 @@ export async function walkShapeRound({
     shapeKey: number;
     spots: number;
 }): Promise<ShapeWalkResult> {
-    const { start, end, loop, n, members, offSpot } = await shapeWalkStart({
-        db,
-        target,
-        shapeKey,
-    });
+    const { start, end, loop, n, members, offSpot, taken } =
+        await shapeWalkStart({
+            db,
+            target,
+            shapeKey,
+        });
     if (!isWalkCount(n, spots))
         refuse(
             text.t("timeline.refusals.walk.spots", {
@@ -273,10 +286,16 @@ export async function walkShapeRound({
     });
     let written: ShapeWalkWritten = {
         walking: [],
-        straight: offSpot.map((marcherId) => ({
-            marcherId,
-            reason: "offSpot" as const,
-        })),
+        straight: [
+            ...offSpot.map((marcherId) => ({
+                marcherId,
+                reason: "offSpot" as const,
+            })),
+            ...taken.map((marcherId) => ({
+                marcherId,
+                reason: "taken" as const,
+            })),
+        ],
     };
     const memberIds = new Set(moves.map((m) => m.marcherId));
     const result = await moveMarchersInTarget({
@@ -328,6 +347,11 @@ export interface ShapeWalkStart {
     }[];
     /** Members that don't stand on their spot there (dragged off it, a window starting mid-move) */
     readonly offSpot: readonly number[];
+    /**
+     * Members another shape lists inside the window (after its start, up to its end): that
+     * shape's there, so they're left out of the walk and do as they did (`taken`)
+     */
+    readonly taken: readonly number[];
 }
 
 /**
@@ -361,7 +385,7 @@ export async function shapeWalkStart({
     const mark = markInForce(marks, start);
     if (!mark || isUngrouped(mark))
         refuse(text.t("timeline.refusals.walk.notPlaced"));
-    if (marks.some((m) => m.beat > start + 1e-9 && m.beat <= end + 1e-9))
+    if (changesInsideWalk(marks, start, end))
         refuse(text.t("timeline.refusals.walk.changesInside"));
     const loop = loopOf(mark);
     if (!loop) refuse(text.t("timeline.refusals.walk.noLoop"));
@@ -378,12 +402,18 @@ export async function shapeWalkStart({
             resolver ??= createResolver(snapshot!);
             return resolver.positionAt(m, beat) as [number, number];
         });
-    const taken = claimedBy(db)(shapeKey);
+    const claimed = claimedBy(db)(shapeKey);
     const members: { marcherId: number; slot: number; at: XY }[] = [];
     const offSpot: number[] = [];
+    const taken: number[] = [];
     for (const member of mark.members) {
-        if (carried && (await taken(member.marcherId, mark.beat, start)))
+        if (carried && (await claimed(member.marcherId, mark.beat, start)))
             continue;
+        // Another shape's inside the window: left out, so nothing of that shape's is touched
+        if (await claimed(member.marcherId, start, end)) {
+            taken.push(member.marcherId);
+            continue;
+        }
         const slot = startSlot(mark, loop, member.marcherId, start, at);
         if (slot == null) {
             offSpot.push(member.marcherId);
@@ -396,7 +426,7 @@ export async function shapeWalkStart({
             at: { x: spot.x, y: spot.y },
         });
     }
-    return { start, end, loop, n, members, offSpot };
+    return { start, end, loop, n, members, offSpot, taken };
 }
 
 /** The walk round shape `shapeKey` ending at `end`: its routes, walkers and spots (`walkAt`) */
@@ -630,12 +660,15 @@ export async function joinWalkInTransaction({
     shapeKey,
     range,
     spots,
+    slid = null,
     joiners,
 }: {
     tx: DbTransaction;
     shapeKey: number;
     range: { start: number; end: number };
     spots: number;
+    /** How the walk they join was slid (`slidAs`), so their links scale as the others' do */
+    slid?: SlidAs | null;
     joiners: readonly {
         marcherId: number;
         at: readonly [number, number];
@@ -667,6 +700,7 @@ export async function joinWalkInTransaction({
         startBeat: range.start,
         endBeat: range.end,
         spots,
+        slid,
         marcherIds: ids,
     });
     return [...written.walking];

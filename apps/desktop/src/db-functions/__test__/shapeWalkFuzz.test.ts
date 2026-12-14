@@ -15,6 +15,8 @@ import {
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
 import { loopOf, markInForce, marksOf, walksAreTrue } from "../shapeWalkUpkeep";
+import { shapeTurnsOutOfTrue } from "../shapeTurnUpkeep";
+import { isUngrouped } from "@/shapes/placed/placedBox";
 import { loopSpot, loopSpots } from "@/shapes/geometry/loopWalk";
 import {
     moveMarchersInTarget,
@@ -43,8 +45,10 @@ import {
  * **Walks are true** (bean council D3, the staleness guard; P5, #1208), as a property: random
  * sequences of edits on a show whose circle is walked round, each through the app's real write
  * wrapper, mixed with undo and redo. After every step each walk's link still says the path
- * stored on its route (`walksAreTrue`): the upkeep worked it out again, or the link ended. The
- * whole sequence then undoes back to the show it started from and redoes back to where it ended.
+ * stored on its route (`walksAreTrue`): the upkeep worked it out again, or the link ended; and
+ * the turns are true with them (`shapeTurnsOutOfTrue`), since the walks' upkeep writes what
+ * turns ride from. The whole sequence then undoes back to the show it started from and redoes
+ * back to where it ended.
  *
  * Two shows: the circle placed at the end of a move and walked over the next, and the circle
  * placed on page 1 (the starting spots) and walked over the first move.
@@ -57,7 +61,8 @@ import {
  * one member's walk; the walk's move or the next made longer or shorter; counts added or taken out
  * around the walk; a path drawn over a member's walk; cuts in the walk (and in its parts); the
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
- * mark deleted; a page deleted; a member deleted; and the walk done again from the mark or from
+ * mark deleted; a page deleted; a member deleted; the circle turned where the next move ends (its
+ * members ride the turn from where the walk lands); and the walk done again from the mark or from
  * the next page's carried shape, in Expert or Basic, over the move, over its whole page (a move
  * cut in two, a walk to a count inside it) or to a count inside the page. After each walk, its
  * paths play as written (`expectWalkPlays`).
@@ -104,6 +109,7 @@ type Step =
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
+    | { kind: "turn"; angle: number }
     | {
           kind: "walk";
           spots: number;
@@ -161,6 +167,13 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("turn" as const),
+            angle: fc.constantFrom(Math.PI / 6, -Math.PI / 4),
+        }),
+    },
     {
         weight: 2,
         arbitrary: fc.record({
@@ -618,6 +631,50 @@ async function run(
                     marcherIds: new Set([members[s.member]!]),
                 });
                 return said;
+            case "turn": {
+                // The circle turned where the next move ends, each member it has where the walk
+                // lands listed on its slot there: they ride the turn from the walk's end (from the
+                // walk's own end mark, once a member left it there)
+                const shape =
+                    (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
+                const from = markInForce(shape, walkMove.end_beat);
+                const loop = from && !isUngrouped(from) ? loopOf(from) : null;
+                if (!from || !loop) return `${said} (no loop)`;
+                const params = outlineCircle(CENTER, 24, s.angle);
+                const at = circleSpots(params, loopSpots(loop));
+                const listed = from.members.map(({ marcherId, slot }) => ({
+                    marcherId,
+                    slot,
+                    x: at[slot]!.x,
+                    y: at[slot]!.y,
+                }));
+                await moveMarchersInTarget({
+                    db,
+                    target: range(next),
+                    moves: listed,
+                    keepUnchanged: true,
+                    afterWrite: async (tx, beat) => {
+                        await saveShapeRecipeInTransaction({
+                            tx,
+                            beat,
+                            shapeKey,
+                            recipe: {
+                                kind: "circle",
+                                kindVersion: 2,
+                                params: {
+                                    ...params,
+                                    spots: loopSpots(loop),
+                                    drawnTurn: s.angle,
+                                },
+                                orderMode: "keep",
+                                reverse: false,
+                            },
+                            members: listed,
+                        });
+                    },
+                });
+                return said;
+            }
             case "deleteMark":
                 if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
                 await transactionWithHistory(db, "deleteShape", (tx) =>
@@ -787,6 +844,16 @@ describeDbTests("Walks are true (property)", (it) => {
                                             startGroups,
                                         ),
                                     );
+                                    // Turns and walks are true together: the walks' upkeep runs
+                                    // after the turns', and the turns are laid again from what
+                                    // it writes. Every turn as stored is what a pass would lay
+                                    // (not whether an edit should have started or ended one: an
+                                    // edit's own stop inside a turn ends its ride, which the
+                                    // pass can't tell from the rows)
+                                    expect(
+                                        await shapeTurnsOutOfTrue(db),
+                                        `turns after ${done.join(", ")}`,
+                                    ).toEqual({ lay: 0, end: 0 });
                                     expect(
                                         await walksAreTrue(db),
                                         `after ${done.join(", ")}`,

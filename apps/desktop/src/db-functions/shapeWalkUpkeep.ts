@@ -36,13 +36,16 @@
  * starting where an earlier walk ends follows from there, in count order. A member added to the
  * shape where the walk starts **joins** it: it gets the move, end spot, path and link the others
  * have (`joinWalkInTransaction`). There's no line-up in a walk, so nobody keeps an old order.
+ * Dealt again to more or fewer spots, a walk goes the same share of the way round, scaled each time
+ * from how it was slid (`spots0`, `n0`), so taking a member out and back doesn't drift it.
  *
  * A link whose walk can't be worked out any more ends (D4): nothing is shown, and the upkeep's
  * report (`ended`, handed to `onShapeWalkReport` listeners once the edit commits, as the turning
  * shapes' is) says whose and why. How it ends depends on why:
  *
- * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it, or it's
- *   dragged off its spot where the walk starts or off its end spot: its link and its path go, so
+ * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it (before
+ *   the walk, or at a count inside its move: `taken`), or it's dragged off its spot where the walk
+ *   starts or off its end spot: its link and its path go, so
  *   it walks straight; the others stay linked. A Basic edit of its row does the same while the
  *   edit runs (`dropWalkLanesInTransaction`), so that end isn't in the report.
  * - Otherwise the link row goes and the route stays as it is, so playback doesn't change: the
@@ -53,8 +56,12 @@
  * keeps the end spot, which a later page's edit can't reach back to. Where the designer placed or
  * turned a mark of the shape at the walk's end, the end spots are that mark's: the link leaves them
  * where they are and the walk's last leg ends on them, as playback bends it (the turning walk, P8,
- * takes it from there). The walk's own mark there (written as members left or joined) follows the
- * walk instead (`followEndMarksInTransaction`).
+ * takes it from there); a member dragged off its spot in that mark leaves. The walk's own mark
+ * there (written as members left or joined) follows the walk instead, listing only who stands on
+ * its spots, one to a spot (`followEndMarksInTransaction`), and walking again there writes over it
+ * (`changesInsideWalk`). A mark the designer placed there that is the start's loop with no turn
+ * can't be told from the walk's own by its geometry, and is taken as the walk's own: following it
+ * changes nothing the designer drew (`ownsEndSpots`).
  */
 import {
     and,
@@ -130,6 +137,14 @@ export interface ShapeWalkLink {
      */
     readonly n?: number;
     /**
+     * The walk as it was slid (written, typed or dragged): its spots and the spot count they were
+     * counted on. Every change of the loop's spot count scales from these (`slidAs`), never from
+     * the spots last worked out, so a walk doesn't drift as members leave and come back (6 of 12,
+     * one out, back in, is 6 of 12 again). Absent: `spots` and `n` themselves; both or neither.
+     */
+    readonly spots0?: number;
+    readonly n0?: number;
+    /**
      * A walk cut in two (Split at a count inside it) is one walk in parts, each linked: the
      * stretch of the whole walk this route plays, in the whole walk's ticks. Absent: the whole walk.
      */
@@ -153,7 +168,7 @@ export function walkLinkOf(data: string | null): ShapeWalkLink | null {
         return null;
     }
     if (!parsed || typeof parsed !== "object") return null;
-    const { v, shapeKey, role, spots, n, part } = parsed as Record<
+    const { v, shapeKey, role, spots, n, spots0, n0, part } = parsed as Record<
         string,
         unknown
     >;
@@ -166,6 +181,12 @@ export function walkLinkOf(data: string | null): ShapeWalkLink | null {
         role: SHAPE_WALK_ROLE,
         spots: spots as number,
         ...(Number.isInteger(n) && (n as number) > 0 ? { n: n as number } : {}),
+        ...(Number.isInteger(spots0) &&
+        spots0 !== 0 &&
+        Number.isInteger(n0) &&
+        (n0 as number) > 0
+            ? { spots0: spots0 as number, n0: n0 as number }
+            : {}),
     };
     if (part === undefined) return link;
     const { from, to, of } = (part ?? {}) as Record<string, unknown>;
@@ -189,16 +210,53 @@ export const linkData = ({
     shapeKey,
     spots,
     n,
+    spots0,
+    n0,
     part,
-}: Pick<ShapeWalkLink, "shapeKey" | "spots" | "n" | "part">): string =>
+}: Pick<
+    ShapeWalkLink,
+    "shapeKey" | "spots" | "n" | "spots0" | "n0" | "part"
+>): string =>
     JSON.stringify({
         v: 1,
         shapeKey,
         role: SHAPE_WALK_ROLE,
         spots,
         ...(n === undefined ? {} : { n }),
+        ...(spots0 === undefined || n0 === undefined ? {} : { spots0, n0 }),
         ...(part ? { part } : {}),
     } satisfies ShapeWalkLink);
+
+/** A walk as it was slid: its spots, counted on a loop of `n` */
+export interface SlidAs {
+    readonly spots: number;
+    readonly n: number;
+}
+
+/**
+ * How link `link`'s walk was slid (`ShapeWalkLink.spots0`), or null for a link that doesn't say
+ * the count it was counted on (it walks its spots as they are)
+ */
+export function slidAs(
+    link: Pick<ShapeWalkLink, "spots" | "n" | "spots0" | "n0">,
+): SlidAs | null {
+    if (link.spots0 !== undefined && link.n0 !== undefined)
+        return { spots: link.spots0, n: link.n0 };
+    return link.n === undefined ? null : { spots: link.spots, n: link.n };
+}
+
+/**
+ * The counting fields of a walk link saying `spots` of `n`, slid as `slid`: `spots0` and `n0` kept
+ * only where they differ from `spots` and `n`
+ */
+export const countedAs = (
+    spots: number,
+    n: number,
+    slid: SlidAs | null,
+): Pick<ShapeWalkLink, "spots" | "n" | "spots0" | "n0"> =>
+    !slid || (slid.spots === spots && slid.n === n)
+        ? { spots, n }
+        : { spots, n, spots0: slid.spots, n0: slid.n };
 
 /**
  * How close a marcher must stand to a spot to be on it, in field units: a placed shape's rule
@@ -233,13 +291,19 @@ export type WalkEndReason =
     | "ungrouped"
     /** The member isn't in the shape there, or another shape has taken it since */
     | "notMember"
+    /**
+     * Another shape lists the member inside the walk's move (after it starts, up to its end): it's
+     * that shape's there, so it doesn't walk round this one
+     */
+    | "taken"
     /** The shape there has no loop (a filled form, an open line) or no such walk */
     | "noLoop"
     /** A later part of a walk cut in two whose part before isn't linked any more */
     | "partBeforeGone"
     /**
      * The member doesn't stand on its spot where the walk starts, or its end spot was moved off
-     * where the walk ends: dragged off at either end
+     * where the walk ends (or, where the designer's mark there owns the end spots, off its spot
+     * in that mark): dragged off at either end
      */
     | "offSpot"
     /** Unlinked by hand (Unlink from shape): its path stays as it plays */
@@ -252,6 +316,7 @@ export type WalkEndReason =
  */
 export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "notMember",
+    "taken",
     "offSpot",
 ]);
 
@@ -360,6 +425,26 @@ export function ownsEndSpots(
 }
 
 /**
+ * Whether the shape whose marks are `marks` changes inside a walk's window `(start, end]`, so it
+ * isn't walked round there (a walk goes round a shape as it stands): any mark of it there, apart
+ * from the walk's own at the window's end (`ownsEndSpots`, written as a member was dragged off its
+ * end spot), which walking again writes over. The walk writer's refusal and the slide's (K29).
+ */
+export function changesInsideWalk(
+    marks: readonly StoredShapeRecipe[],
+    start: number,
+    end: number,
+): boolean {
+    const from = markInForce(marks, start);
+    return marks.some(
+        (m) =>
+            m.beat > start + 1e-9 &&
+            m.beat <= end + 1e-9 &&
+            !(from && sameBeat(m.beat, end) && !ownsEndSpots(m, [from])),
+    );
+}
+
+/**
  * The slot member `marcherId` starts a walk from at `start`, in `mark` with loop `loop`: the spot it
  * stands on there. At the mark's own count that's its listed slot; on a count the shape only
  * carries, any spot (a carried shape's members may stand on each other's spots after a walk).
@@ -385,7 +470,8 @@ export function startSlot(
 
 /**
  * The walk a link says (see the module comment), from the rows alone. `claimed(m, after, upTo)`
- * says whether another shape lists marcher `m` at a count in `(after, upTo]`.
+ * says whether another shape lists marcher `m` at a count in `(after, upTo]`: since the shape's
+ * mark (it isn't this shape's member any more), or inside the move (`taken`).
  */
 export function deriveWalk(
     site: Pick<WalkSite, "link" | "lane" | "marcherId">,
@@ -408,12 +494,14 @@ export function deriveWalk(
         claimed(marcherId, mark.beat, lane.start)
     )
         return { ended: "notMember" };
+    if (claimed(marcherId, lane.start, lane.end)) return { ended: "taken" };
     const loop = loopOf(mark);
     if (!loop) return { ended: "noLoop" };
-    // A loop with more or fewer spots keeps the walk's slide as a fraction of it
+    // A loop with more or fewer spots keeps the walk's slide as a fraction of it, scaled from how
+    // it was slid (`slidAs`)
     const n = loopSpots(loop);
-    const spots =
-        link.n === undefined ? link.spots : scaledSpots(link.spots, link.n, n);
+    const slid = slidAs(link);
+    const spots = slid ? scaledSpots(slid.spots, slid.n, n) : link.spots;
     if (!isWalkCount(n, spots)) return { ended: "noLoop" };
     const slot = startSlot(mark, loop, marcherId, walkStart, positionAt);
     if (slot === undefined) return { ended: "notMember" };
@@ -778,8 +866,8 @@ function onTheirSpots(
 }
 
 /**
- * The walkers of `sites` (each starting at `starts`) another shape took between their shape's
- * mark and their move's start (`claimedBy`), as `marcher:markBeat:moveStart` keys
+ * The walkers of `sites` (each starting at `starts`) another shape took (`claimedBy`): between
+ * their shape's mark and their move's start, or inside their move, as `marcher:after:upTo` keys
  */
 async function takenAhead(
     db: DbConnection | DbTransaction,
@@ -789,19 +877,24 @@ async function takenAhead(
 ): Promise<Set<string>> {
     const taken = new Set<string>();
     const ask = claimedBy(db);
+    const note = async (
+        shapeKey: number,
+        marcherId: number,
+        after: number,
+        upTo: number,
+    ) => {
+        if (await ask(shapeKey)(marcherId, after, upTo))
+            taken.add(`${marcherId}:${after}:${upTo}`);
+    };
     for (const [i, site] of sites.entries()) {
         const start = starts[i];
-        if (!site.lane || site.marcherId === null || start == null) continue;
-        const mark = markInForce(marks.get(site.link.shapeKey) ?? [], start);
-        if (!mark || sameBeat(mark.beat, site.lane.start)) continue;
-        if (
-            await ask(site.link.shapeKey)(
-                site.marcherId,
-                mark.beat,
-                site.lane.start,
-            )
-        )
-            taken.add(`${site.marcherId}:${mark.beat}:${site.lane.start}`);
+        const { lane, marcherId } = site;
+        if (!lane || marcherId === null || start == null) continue;
+        const key = site.link.shapeKey;
+        await note(key, marcherId, lane.start, lane.end);
+        const mark = markInForce(marks.get(key) ?? [], start);
+        if (mark && !sameBeat(mark.beat, lane.start))
+            await note(key, marcherId, mark.beat, lane.start);
     }
     return taken;
 }
@@ -864,6 +957,17 @@ export async function deriveSites(
             ]);
         const stored =
             ends.get(slotKey(site.lane.transitionId, site.lane.slot)) ?? null;
+        // Where the designer's mark owns the end spots, the member's is its spot in that mark:
+        // dragged off it (or out of the shape there, as the canvas drags it), it leaves (D6)
+        const frozen = owned
+            ? end.members.find((m) => m.marcherId === site.marcherId)
+            : undefined;
+        if (
+            owned &&
+            stored &&
+            !(frozen && samePlace(stored, [frozen.x, frozen.y]))
+        )
+            return { ended: "offSpot" };
         // The path starts where the member stands (on its spot, within `ON_SPOT`), and ends on
         // its end spot where that's on the walk's end too; or, where the designer's mark owns the
         // end spots, its last leg ends on them. Either way it plays as stored, never bent (EP-F)
@@ -1106,6 +1210,8 @@ export interface WalkUpkeep {
     readonly joined: readonly { marcherId: number; routeId: number }[];
     /** Every link it ended, with whose it was and why (D4, D6); nothing is shown */
     readonly ended: readonly EndedWalkLink[];
+    /** The shapes whose own end marks it saved again, following their walks (`ownsEndSpots`) */
+    readonly marks: readonly number[];
 }
 
 const NOTHING_KEPT: WalkUpkeep = {
@@ -1113,7 +1219,19 @@ const NOTHING_KEPT: WalkUpkeep = {
     endsMoved: [],
     joined: [],
     ended: [],
+    marks: [],
 };
+
+/**
+ * Whether the walk upkeep wrote anything (`report`): then the turns, which ride from the end spots
+ * and marks it writes, are laid again (`keepShapeTurnsTrueAfterWalksInTransaction`)
+ */
+export const walkUpkeepWrote = (report: WalkUpkeep): boolean =>
+    report.rewritten.length > 0 ||
+    report.endsMoved.length > 0 ||
+    report.joined.length > 0 ||
+    report.ended.length > 0 ||
+    report.marks.length > 0;
 
 const reportListeners = new Set<(report: WalkUpkeep) => void>();
 
@@ -1286,6 +1404,7 @@ interface Kept {
     endsMoved: number[];
     joined: { marcherId: number; routeId: number }[];
     ended: EndedWalkLink[];
+    marks: number[];
     /** The routes whose links ended so far */
     endedRoutes: Set<number>;
     /** End spots moved so far: a walk starting from one is worked out again after it */
@@ -1353,11 +1472,16 @@ function decideSites(
             );
         else if (!endKept(d) && site.lane) {
             // Still where the walk left it: the end spot goes with the walk (the shape where it
-            // starts was edited). Moved off it, the member leaves (D6)
+            // starts was edited). Moved off it, the member leaves (D6). Exactly where it left it
+            // (`ON_ITS_SPOTS`): a path already put on an end spot nudged a hair (`onTheirSpots`)
+            // would otherwise take a second nudge back, where one as far leaves
             const raw = stored.get(site.routeId);
+            const left =
+                raw == null ? null : exactEnd(JSON.parse(raw) as ExactPath);
             if (
-                raw != null &&
-                samePlace(d.endSpot!, exactEnd(JSON.parse(raw) as ExactPath))
+                left !== null &&
+                Math.hypot(d.endSpot![0] - left[0], d.endSpot![1] - left[1]) <=
+                    ON_ITS_SPOTS
             )
                 moves.add(site);
             else ends.set(site, "offSpot");
@@ -1411,12 +1535,16 @@ async function writeKeptSiteInTransaction(
         });
     const pathKept = samePath(stored.get(site.routeId), d.path);
     if (!pathKept) await writeExactPathInTransaction(tx, site.routeId, d.path);
-    // The link counts its spots on the loop as it is now (`scaledSpots`)
+    // The link counts its spots on the loop as it is now (`scaledSpots`), keeping how it was slid
     if (!linkKept(site.link, d) || site.link.n === undefined) {
         const S = schema.timeline_route_sources;
+        const { spots0: _, n0: __, ...link } = site.link;
+        const slid = slidAs(site.link) ?? { spots: d.spots, n: d.n };
         await tx
             .update(S)
-            .set({ data: linkData({ ...site.link, spots: d.spots, n: d.n }) })
+            .set({
+                data: linkData({ ...link, ...countedAs(d.spots, d.n, slid) }),
+            })
             .where(eq(S.id, site.linkId));
     }
     if (!pathKept || !linkKept(site.link, d)) kept.rewritten.push(site.routeId);
@@ -1473,15 +1601,24 @@ async function settleWalksInTransaction(
  * that `landed` worked out end on a mark of their shape that isn't the designer's (written as
  * members left or joined the shape there), that mark is saved again as the loop the walks go round
  * now (the mark in force where they start, with no turn as drawn), each walker listed on the spot
- * it lands on and joiners added; anyone else it lists keeps their spot. Nothing is written when it
- * already says so. A walk starting there then starts from it.
+ * it lands on and joiners added. Anyone else it lists keeps their slot only while they stand on
+ * its spot there and no walker lands on it; otherwise they're left out (a hole), so the mark never
+ * lists a member off its spot, or two on one. Nothing is written when it already says so. A walk
+ * starting there then starts from it.
  */
 async function followEndMarksInTransaction(
     tx: DbTransaction,
     landed: readonly Landed[],
     before: MarksByShape | null,
+    kept: Kept,
 ): Promise<void> {
     if (landed.length === 0) return;
+    // Where the others the end marks list stand, read once when one is asked
+    let resolver: Resolver | undefined;
+    const standsAt = async (marcherId: number, beat: number) => {
+        resolver ??= createResolver((await readTimelineTables(tx)).snapshot);
+        return resolver.positionAt(marcherId, beat) as [number, number];
+    };
     const walks = new Map<string, Landed[]>();
     for (const l of landed) {
         const key = `${l.shapeKey}:${l.start}:${l.end}`;
@@ -1505,26 +1642,31 @@ async function followEndMarksInTransaction(
         if (!loop) continue;
         const n = loopSpots(loop);
         const at = new Map(walk.map((l) => [l.marcherId, l]));
-        const members: ShapeRecipeMember[] = [
-            ...endMark.members
-                .filter((m) => !at.has(m.marcherId))
-                .map((m) => {
-                    const slot = m.slot % n;
-                    const spot = loopSpot(loop, slot)!;
-                    return {
-                        marcherId: m.marcherId,
-                        slot,
-                        x: spot.x,
-                        y: spot.y,
-                    };
-                }),
-            ...walk.map((l) => ({
-                marcherId: l.marcherId,
-                slot: l.endSlot,
-                x: l.endAt[0],
-                y: l.endAt[1],
-            })),
-        ].sort((a, b) => a.slot - b.slot || a.marcherId - b.marcherId);
+        const members: ShapeRecipeMember[] = walk.map((l) => ({
+            marcherId: l.marcherId,
+            slot: l.endSlot,
+            x: l.endAt[0],
+            y: l.endAt[1],
+        }));
+        const filled = new Set(members.map((m) => m.slot));
+        for (const m of endMark.members) {
+            if (at.has(m.marcherId)) continue;
+            const slot = m.slot % n;
+            const spot = loopSpot(loop, slot)!;
+            if (
+                filled.has(slot) ||
+                !onSpot(await standsAt(m.marcherId, end), spot)
+            )
+                continue;
+            filled.add(slot);
+            members.push({
+                marcherId: m.marcherId,
+                slot,
+                x: spot.x,
+                y: spot.y,
+            });
+        }
+        members.sort((a, b) => a.slot - b.slot || a.marcherId - b.marcherId);
         const listed = new Map(endMark.members.map((m) => [m.marcherId, m]));
         const same =
             sameLoop(endMark, from) &&
@@ -1552,6 +1694,7 @@ async function followEndMarksInTransaction(
             replaces: endMark.id,
             keepOrderMarks: true,
         });
+        if (!kept.marks.includes(shapeKey)) kept.marks.push(shapeKey);
     }
 }
 
@@ -1665,6 +1808,7 @@ async function joinWalksInTransaction(
             link.shapeKey,
             range,
             spots,
+            slidAs(link),
             ready,
         )) {
             const { d } = ready.find((j) => j.marcherId === routes.marcherId)!;
@@ -1692,6 +1836,7 @@ async function joinAll(
     shapeKey: number,
     range: { start: number; end: number },
     spots: number,
+    slid: SlidAs | null,
     ready: readonly {
         marcherId: number;
         d: Extract<Derived, { path: ExactPath }>;
@@ -1708,6 +1853,7 @@ async function joinAll(
                     shapeKey,
                     range,
                     spots,
+                    slid,
                     joiners: ready
                         .filter((j) => ids.includes(j.marcherId))
                         .map(({ marcherId, d }) => ({
@@ -1815,6 +1961,7 @@ export async function keepLinkedWalksTrueInTransaction(
         endsMoved: [],
         joined: [],
         ended: [],
+        marks: [],
         endedRoutes: new Set(),
         moved: [],
         landed: [],
@@ -1858,6 +2005,7 @@ export async function keepLinkedWalksTrueInTransaction(
             tx,
             kept.landed.slice(landedBefore),
             was,
+            kept,
         );
     }
     const { moved: _, endedRoutes: __, landed: ___, ...did } = kept;
