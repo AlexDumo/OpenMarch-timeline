@@ -40,6 +40,7 @@ import {
 } from "../timelineTrailRipplePlan";
 import { ontoLinkOf, ontoTrailsAreTrue } from "../shapeOntoUpkeep";
 import { hasShapeWalks, readWalkUpkeepBefore } from "../shapeWalkUpkeep";
+import { reported } from "./shapeWalkShow";
 import { writePlacementIn } from "@/shapes/tool/shapePlacement";
 import {
     startTimelineResolver,
@@ -892,7 +893,7 @@ describeDbTests("Ripple in onto a shape: the review's fixes (P10b)", (it) => {
         expect(await ontoLinks(db)).toEqual([]);
     });
 
-    it("R1: a member dragged off the shape is left out: the rest, still in trail order, stay linked", async ({
+    it("R1: a member dragged off the shape leaves the trail: the rest, still in trail order, stay linked", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -915,9 +916,13 @@ describeDbTests("Ripple in onto a shape: the review's fixes (P10b)", (it) => {
         expect((await transitionOf(db, result.transitionId)).path_style).toBe(
             "follow_the_leader",
         );
+        expect(await trailLineOf(db, result.transitionId)).toEqual(
+            IDS.filter((m) => m !== second),
+        );
         expect(await ontoLinks(db)).toHaveLength(1);
         expect(await geometryOf(db, result.routeId)).toEqual(route);
         expect(await ontoTrailsAreTrue(db)).toEqual([]);
+        await expectWalksStraight(db, second!);
     });
 
     it("R2: the end mark made the form the start mark is: the trail goes, and the turn's riders are laid in that edit, as with no trail", async ({
@@ -1044,6 +1049,273 @@ describeDbTests("Ripple in onto a shape: the review's fixes (P10b)", (it) => {
         expect(refusalText(error)).toMatch(/as one shape/);
     });
 });
+
+/** Who walks the trail of move `transitionId` now, by id */
+async function trailLineOf(
+    db: DbConnection,
+    transitionId: number,
+): Promise<number[]> {
+    const A = schema.timeline_assignments;
+    const rows = await db
+        .selectDistinct({ id: A.marcher_id })
+        .from(A)
+        .where(eq(A.transition_id, transitionId))
+        .orderBy(A.marcher_id)
+        .all();
+    return rows.map((r) => r.id);
+}
+
+/** Whether marcher `m` walks straight from where it starts to where it ends over the window */
+async function expectWalksStraight(db: DbConnection, m: number) {
+    const r = await resolverOf(db);
+    const from = r.positionAt(m, 9);
+    const to = r.positionAt(m, 17);
+    for (let b = 9; b <= 17; b += 0.25) {
+        const p = (b - 9) / 8;
+        expect(
+            near(
+                r.positionAt(m, b),
+                [
+                    from[0] + (to[0] - from[0]) * p,
+                    from[1] + (to[1] - from[1]) * p,
+                ],
+                1e-6,
+            ),
+        ).toBe(true);
+    }
+}
+
+/** Marcher `m`'s own move over the window: its transition there */
+async function ownTransitionOf(db: DbConnection, m: number) {
+    const A = schema.timeline_assignments;
+    const rows = await db
+        .select({ transitionId: A.transition_id })
+        .from(A)
+        .where(eq(A.marcher_id, m))
+        .all();
+    const all = await Promise.all(
+        rows.map((row) => transitionOf(db, row.transitionId)),
+    );
+    return all.find((t) => t.start_beat === 9 && t.end_beat === 17)!;
+}
+
+/** Where `ids` play at every quarter count of the window */
+async function playOf(db: DbConnection, ids: readonly number[]) {
+    const r = await resolverOf(db);
+    const out: XY[] = [];
+    for (let b = 9; b <= 17; b += 0.25)
+        for (const m of ids) out.push(r.positionAt(m, b) as XY);
+    return out;
+}
+
+/** The end spot of `m` moved `far` steps toward `degrees`, as an Expert move over the window */
+async function dragEndOff(
+    db: DbConnection,
+    moves: readonly { m: number; degrees: number; far: number }[],
+    step: number,
+): Promise<Map<number, XY>> {
+    const r = await resolverOf(db);
+    const to = new Map<number, XY>();
+    for (const { m, degrees, far } of moves) {
+        const [x, y] = r.positionAt(m, 17);
+        const a = (degrees * Math.PI) / 180;
+        to.set(m, [x + Math.cos(a) * far * step, y + Math.sin(a) * far * step]);
+    }
+    await moveMarchersInTarget({
+        db,
+        target: { kind: "range", ...WINDOW },
+        moves: [...to].map(([marcherId, [x, y]]) => ({ marcherId, x, y })),
+        keepUnchanged: true,
+    });
+    return to;
+}
+
+describeDbTests(
+    "Ripple in onto a shape: a member dragged off (N12, N14)",
+    (it) => {
+        /** The two shapes of the re-check: the circle (N12) and a placed arc (N14) */
+        const shapes = (step: number, x0: number, y0: number) => ({
+            circle: circleOf(
+                { x: x0 + 20 * step, y: y0 - 12 * step },
+                4 * step,
+            ),
+            arc: arcOf(
+                { x: x0 + 14 * step, y: y0 - 12 * step },
+                { x: x0 + 26 * step, y: y0 - 12 * step },
+                120,
+            ),
+        });
+
+        for (const [kind, degrees, far] of [
+            ["circle", 0, 3],
+            ["arc", 0, 6],
+        ] as const)
+            it(`${kind === "circle" ? "N12" : "N14"}: M1's end spot moved ${far} steps off the ${kind} leaves the trail and walks straight to it; the rest keep following, true; one undo step`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { step, x0, y0 } = await setUp(db);
+                const shape = shapes(step, x0, y0)[kind];
+                const shapeKey = await place(db, shape);
+                const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+                const route = await geometryOf(db, result.routeId);
+                const trail = await transitionOf(db, result.transitionId);
+                const rest = [2, 3, 4];
+                const played = await playOf(db, rest);
+                const before = await dataOf(db);
+
+                let to = new Map<number, XY>();
+                const report = await reported(async () => {
+                    to = await dragEndOff(db, [{ m: 1, degrees, far }], step);
+                });
+
+                // The link ends for M1 only
+                expect(report.ended).toEqual([
+                    { shapeKey, marcherId: 1, reason: "offSpot" },
+                ]);
+                // M1 walks straight to its spot, in a move of its own over the same counts: no
+                // trail, nothing following the shape
+                const r = await resolverOf(db);
+                expect(near(r.positionAt(1, 17), to.get(1)!, 1e-9)).toBe(true);
+                await expectWalksStraight(db, 1);
+                const own = await ownTransitionOf(db, 1);
+                expect(own).toMatchObject({
+                    path_style: "direct",
+                    route_id: null,
+                    timeline_id: trail.timeline_id,
+                });
+                // The rest keep following: the trail, its link and its route as they were, true,
+                // and they play as they did
+                expect(
+                    (await transitionOf(db, result.transitionId)).path_style,
+                ).toBe("follow_the_leader");
+                expect(await trailLineOf(db, result.transitionId)).toEqual(
+                    rest,
+                );
+                expect(await ontoLinks(db)).toHaveLength(1);
+                expect(await geometryOf(db, result.routeId)).toEqual(route);
+                expect(await ontoTrailsAreTrue(db)).toEqual([]);
+                const now = await playOf(db, rest);
+                now.forEach((p, i) =>
+                    expect(near(p, played[i]!, 1e-6)).toBe(true),
+                );
+
+                // One undo step, table-exact both ways
+                const after = await dataOf(db);
+                await performUndo(db);
+                expect(await dataOf(db)).toEqual(before);
+                await performRedo(db);
+                expect(await dataOf(db)).toEqual(after);
+            });
+
+        for (const kind of ["circle", "arc"] as const)
+            it(`every member dragged off the ${kind}, eight ways, 3 and 6 steps: only it leaves, the rest stay linked and true; undone exactly`, async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { step, x0, y0 } = await setUp(db);
+                const shapeKey = await place(db, shapes(step, x0, y0)[kind]);
+                const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+                const base = await dataOf(db);
+                let drags = 0;
+                for (const m of IDS)
+                    for (let k = 0; k < 8; k++)
+                        for (const far of [3, 6]) {
+                            const report = await reported(() =>
+                                dragEndOff(
+                                    db,
+                                    [{ m, degrees: k * 45, far }],
+                                    step,
+                                ),
+                            );
+                            expect(report.ended).toEqual([
+                                { shapeKey, marcherId: m, reason: "offSpot" },
+                            ]);
+                            expect(
+                                await trailLineOf(db, result.transitionId),
+                            ).toEqual(IDS.filter((x) => x !== m));
+                            expect(await ontoLinks(db)).toHaveLength(1);
+                            expect(await ontoTrailsAreTrue(db)).toEqual([]);
+                            await expectWalksStraight(db, m);
+                            await performUndo(db);
+                            expect(await dataOf(db)).toEqual(base);
+                            drags++;
+                        }
+                expect(drags).toBe(64);
+            });
+
+        it("two dragged off in one edit both leave; everyone dragged off, the trail goes and they all walk straight", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { step, x0, y0 } = await setUp(db);
+            const shapeKey = await place(db, shapes(step, x0, y0).circle);
+            const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+            const base = await dataOf(db);
+
+            const two = await reported(() =>
+                dragEndOff(
+                    db,
+                    [
+                        { m: 1, degrees: 90, far: 3 },
+                        { m: 3, degrees: 0, far: 3 },
+                    ],
+                    step,
+                ),
+            );
+            expect(two.ended).toEqual([
+                { shapeKey, marcherId: 1, reason: "offSpot" },
+                { shapeKey, marcherId: 3, reason: "offSpot" },
+            ]);
+            expect(await trailLineOf(db, result.transitionId)).toEqual([2, 4]);
+            expect(await ontoLinks(db)).toHaveLength(1);
+            expect(await ontoTrailsAreTrue(db)).toEqual([]);
+            await performUndo(db);
+            expect(await dataOf(db)).toEqual(base);
+
+            const all = await reported(() =>
+                dragEndOff(
+                    db,
+                    IDS.map((m) => ({ m, degrees: 90, far: 3 })),
+                    step,
+                ),
+            );
+            expect(all.ended).toEqual(
+                IDS.map((m) => ({ shapeKey, marcherId: m, reason: "offSpot" })),
+            );
+            expect(
+                (await transitionOf(db, result.transitionId)).path_style,
+            ).toBe("direct");
+            expect(await ontoLinks(db)).toEqual([]);
+            for (const m of IDS) await expectWalksStraight(db, m);
+            const after = await dataOf(db);
+            await performUndo(db);
+            expect(await dataOf(db)).toEqual(base);
+            await performRedo(db);
+            expect(await dataOf(db)).toEqual(after);
+        });
+
+        it("Basic: an end spot on the shape still can't be moved there; nothing changes", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { step, x0, y0 } = await setUp(db);
+            await place(db, shapes(step, x0, y0).circle);
+            await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+            const base = await dataOf(db);
+            const [x, y] = (await resolverOf(db)).positionAt(1, 17);
+            const error = await moveMarchersInTarget({
+                db,
+                target: { kind: "point", beat: 17, box: { start: 9, end: 17 } },
+                moves: [{ marcherId: 1, x: x + 3 * step, y }],
+                keepUnchanged: true,
+            }).catch((e: unknown) => e);
+            expect(refusalText(error)).toBeTruthy();
+            expect(await dataOf(db)).toEqual(base);
+            expect(await ontoTrailsAreTrue(db)).toEqual([]);
+        });
+    },
+);
 
 describe("Ripple in onto a shape: the plan (P10b)", () => {
     const params = outlineCircle({ x: 0, y: 0 }, 2, 0);

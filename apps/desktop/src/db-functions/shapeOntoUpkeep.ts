@@ -26,11 +26,16 @@
  *   it (two members swapped, Who goes where: walking the way from the entrance, someone on the
  *   shape comes before the one ahead of them in the line, or past the leader's spot): the trail
  *   goes (Remove trail), so each member walks straight to its end spot, as a walker does when its
- *   end mark is another form. Members off the shape there (dragged off) are left out of that, so
- *   the rest stay linked. A
+ *   end mark is another form. Members off the shape there (dragged off) are left out of that. A
  *   walk carried onto its end mark needs the same layout too (P8 blends one mark into the other);
  *   a line onto a shape is worked out from the end mark alone, so a box made bigger, or any shape
  *   turned, flipped or moved, keeps its trail.
+ * - **A member dragged off**: its end spot moved where it stands on none of the shape's spots
+ *   (`ONTO_END_ON_SPOT`), so the shape no longer reaches it. That member leaves (`offSpot`, as a
+ *   walker dragged off its end spot does, D6): it leaves the trail for a move of its own over the
+ *   same counts and walks straight to its spot (AP-T6, as Split by marcher takes one off a trail),
+ *   never bent onto the trail. The rest keep following, their trail as true as it was. With
+ *   everyone dragged off, the trail goes, as onto another form.
  * - The shape's mark there deleted or ungrouped, the move's end moved off it, the trail removed, or
  *   the shape's part of the route drawn over by hand: the link row goes, and the trail plays on as
  *   it is. A connector edited by hand keeps the link (its points before the shape's part).
@@ -52,13 +57,18 @@ import { sameBeat, type StoredShapeRecipe } from "./shapeRecipes";
 import { shapeMarksEditedIn } from "./shapeMarksEdited";
 import {
     marksOf,
-    onSpot,
     type EndedWalkLink,
     type MarksByShape,
     type WalkEndReason,
 } from "./shapeWalkUpkeep";
 import { pointsToStore } from "./timelineGroupRoutes";
 import { removeTrailInTransaction } from "./timelineTrails";
+import { removeAssignmentRowsInTransaction } from "./timelineMembership";
+import { createTimelineTransitionsInTransaction } from "./timelineTransitionsInTransaction";
+import {
+    createTimelineAssignmentsInTransaction,
+    rankOfPart,
+} from "./timelineAssignments";
 import { TimelineWriteError } from "./timelineErrors";
 import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
 import type { RoutePointInput } from "./timelineRoutes";
@@ -369,15 +379,21 @@ export function shapeFormOf(mark: StoredShapeRecipe): ShapeForm | null {
     };
 }
 
-/** Why an onto link ends (D4): the walk links' reasons, as their report lists them */
+/**
+ * Why an onto link ends (D4): the walk links' reasons, as their report lists them. `offSpot` is a
+ * member's alone: its end spot was moved off the shape, so it leaves the trail and walks straight
+ */
 export type OntoEndReason = Extract<
     WalkEndReason,
-    "notOwnPath" | "noShape" | "ungrouped" | "anotherForm"
+    "notOwnPath" | "noShape" | "ungrouped" | "anotherForm" | "offSpot"
 >;
 
-/** What an onto link says the shape's part of its route is, worked out from the rows */
+/**
+ * What an onto link says the shape's part of its route is, worked out from the rows, and which of
+ * its line's members stand off the shape where the move ends (dragged off: they leave the trail)
+ */
 export type OntoDerived =
-    | { readonly form: readonly FormPoint[] }
+    | { readonly form: readonly FormPoint[]; readonly off: readonly number[] }
     | { readonly ended: OntoEndReason };
 
 /**
@@ -404,7 +420,28 @@ export function deriveOnto(site: OntoSite, marks: MarksByShape): OntoDerived {
     )
         return { ended: "anotherForm" };
     const way = formWay(form.line, form.closed, o.from, o.to, o.way);
-    return way ? { form: way } : { ended: "anotherForm" };
+    return way
+        ? { form: way, off: offTheShape(site, mark, form) }
+        : { ended: "anotherForm" };
+}
+
+/**
+ * The members of `site`'s line whose end spots stand on none of `form`'s spots (its mark `mark`):
+ * dragged off the shape, which no longer reaches them, in trail order
+ */
+function offTheShape(
+    site: OntoSite,
+    mark: StoredShapeRecipe,
+    form: ShapeForm,
+): number[] {
+    const listed = new Map(mark.members.map((m) => [m.marcherId, m.slot]));
+    return site.line
+        .filter(
+            ({ marcherId, at }) =>
+                at !== null &&
+                slotStoodOn(form.line, at, listed.get(marcherId)) === null,
+        )
+        .map((m) => m.marcherId);
 }
 
 /**
@@ -437,8 +474,25 @@ function dealtInTrailOrder(
 }
 
 /**
- * The slot of `line` whose spot `at` stands on (`onSpot`), the member's listed slot `listed` first
- * (spots stacked on one place); null when none, or no spot is given
+ * How near a trail member's end spot must be to one of the shape's spots to stand on the shape, in
+ * field units, across and down: the walk's rule for standing on a spot (`ON_SPOT`, a placed
+ * shape's), kept here by its own name. Farther off, the member was dragged off the shape and
+ * leaves the trail (`offTheShape`)
+ */
+const ONTO_END_ON_SPOT = 0.01;
+
+/** Whether an end spot `at` stands on the shape's spot `spot` (`ONTO_END_ON_SPOT`) */
+const onShapeSpot = (
+    at: readonly [number, number],
+    spot: { readonly x: number; readonly y: number } | null,
+): boolean =>
+    spot !== null &&
+    Math.abs(spot.x - at[0]) <= ONTO_END_ON_SPOT &&
+    Math.abs(spot.y - at[1]) <= ONTO_END_ON_SPOT;
+
+/**
+ * The slot of `line` whose spot `at` stands on (`onShapeSpot`), the member's listed slot `listed`
+ * first (spots stacked on one place); null when none, or no spot is given
  */
 function slotStoodOn(
     line: KindLoop,
@@ -446,10 +500,12 @@ function slotStoodOn(
     listed: number | undefined,
 ): number | null {
     if (!at) return null;
-    if (listed !== undefined && onSpot(at, loopSpot(line, listed)))
+    if (listed !== undefined && onShapeSpot(at, loopSpot(line, listed)))
         return listed;
-    if (onSpot(at, line.start)) return 0;
-    const leg = line.legs.find((l) => l.slot !== undefined && onSpot(at, l.at));
+    if (onShapeSpot(at, line.start)) return 0;
+    const leg = line.legs.find(
+        (l) => l.slot !== undefined && onShapeSpot(at, l.at),
+    );
     return leg?.slot ?? null;
 }
 
@@ -485,8 +541,9 @@ export interface UntrueOnto {
 
 /**
  * **Onto trails are true**: every onto link's route holds, after its `drawn` connector points, the
- * way along the shape it says, worked out again from the rows (`deriveOnto`). Empty when they all
- * do; the history fuzzer checks it after every edit, undo and redo.
+ * way along the shape it says, worked out again from the rows (`deriveOnto`), and every member of
+ * its line stands on the shape where the move ends (one dragged off has left it: `offSpot`). Empty
+ * when they all do; the history fuzzer checks it after every edit, undo and redo.
  */
 export async function ontoTrailsAreTrue(
     db: DbConnection | DbTransaction,
@@ -501,6 +558,8 @@ export async function ontoTrailsAreTrue(
     for (const site of sites) {
         const d = deriveOnto(site, marks);
         if ("ended" in d) out.push({ routeId: site.routeId, problem: d.ended });
+        else if (d.off.length > 0)
+            out.push({ routeId: site.routeId, problem: "offSpot" });
         else if (
             !sameForm(site.geometry.points.slice(site.link.onto.drawn), d.form)
         )
@@ -515,19 +574,21 @@ export interface OntoUpkeep {
     readonly rewritten: readonly number[];
     /** The trails it took away, so their members walk straight (their routes) */
     readonly removed: readonly number[];
+    /** The members dragged off the shape that left their trail to walk straight (their ids) */
+    readonly left: readonly number[];
     /** Every link it ended, with why (nothing is shown) */
     readonly ended: readonly EndedWalkLink[];
 }
 
-const NOTHING: OntoUpkeep = { rewritten: [], removed: [], ended: [] };
+const NOTHING: OntoUpkeep = { rewritten: [], removed: [], left: [], ended: [] };
 
 /**
- * Whether the onto upkeep wrote anything a turn rides from (`report`): a trail it took away, whose
- * members now walk straight, so a turning shape's riders may be laid on that move
+ * Whether the onto upkeep wrote anything a turn rides from (`report`): a trail it took away, or a
+ * member that left one, who now walk straight, so a turning shape's riders may be laid on that move
  * (`keepShapeTurnsTrueAfterWalksInTransaction`)
  */
 export const ontoUpkeepWrote = (report: OntoUpkeep): boolean =>
-    report.removed.length > 0;
+    report.removed.length > 0 || report.left.length > 0;
 
 /** The line of a trail's move: who's in it, by id */
 async function lineOf(
@@ -555,7 +616,10 @@ async function lineOf(
  *   connector changed, and the link counts the connector's points again; when not, the shape's part
  *   was drawn over, and the link ends with the route playing as it is;
  * - a link whose way can't be worked out ends (`deriveOnto`): onto another form the trail goes, so
- *   its members walk straight to their end spots; otherwise only the link row goes.
+ *   its members walk straight to their end spots; otherwise only the link row goes;
+ * - a member of the line dragged off the shape (`offTheShape`) leaves the trail and walks straight
+ *   to its spot (`leaveTrailInTransaction`); the link stays for the rest. With nobody left on the
+ *   shape, the trail goes, as onto another form.
  *
  * `transactionWithHistory` runs it after the walk upkeep; never in undo or redo replay. A show with
  * no onto links pays one read.
@@ -573,10 +637,11 @@ export async function keepOntoTrailsTrueInTransaction(
     const S = schema.timeline_route_sources;
     const rewritten: number[] = [];
     const removed: number[] = [];
+    const left: number[] = [];
     const ended: EndedWalkLink[] = [];
     const end = async (site: OntoSite, reason: OntoEndReason) => {
         const line = await lineOf(tx, site.trail?.transitionId);
-        if (reason === "anotherForm" && site.trail) {
+        if ((reason === "anotherForm" || reason === "offSpot") && site.trail) {
             // The members walk straight to their end spots (Remove trail); its link goes with it
             await removeTrailInTransaction({ tx, routeId: site.routeId });
             removed.push(site.routeId);
@@ -590,6 +655,22 @@ export async function keepOntoTrailsTrueInTransaction(
         if ("ended" in d) {
             await end(site, d.ended);
             continue;
+        }
+        if (d.off.length > 0) {
+            // Dragged off the shape: those members leave the trail and walk straight to their
+            // spots; with nobody left on the shape, the trail goes
+            if (d.off.length === site.line.length) {
+                await end(site, "offSpot");
+                continue;
+            }
+            await leaveTrailInTransaction(tx, site.trail!.transitionId, d.off);
+            left.push(...d.off);
+            for (const marcherId of d.off)
+                ended.push({
+                    shapeKey: site.link.shapeKey,
+                    marcherId,
+                    reason: "offSpot",
+                });
         }
         const { onto } = site.link;
         const points = site.geometry.points;
@@ -619,7 +700,93 @@ export async function keepOntoTrailsTrueInTransaction(
     }
     return rewritten.length === 0 && ended.length === 0
         ? NOTHING
-        : { rewritten, removed, ended };
+        : { rewritten, removed, left, ended };
+}
+
+/**
+ * Members `marcherIds` of trail `transitionId` leave it and walk straight to their end spots, as
+ * Split by marcher takes one off a trail (AP-T6): each one's rows in it go into a one-slot straight
+ * transition of its own in the same move over the same counts, ending on its slot's end spot. The
+ * trail's line keeps a gap where it stood, and the rest follow on as a line split by marcher does.
+ */
+async function leaveTrailInTransaction(
+    tx: DbTransaction,
+    transitionId: number,
+    marcherIds: readonly number[],
+): Promise<void> {
+    const A = schema.timeline_assignments;
+    const D = schema.timeline_slot_destinations;
+    const T = schema.timeline_transitions;
+    const trail = await tx
+        .select({ timelineId: T.timeline_id })
+        .from(T)
+        .where(eq(T.id, transitionId))
+        .get();
+    if (!trail) return;
+    const rows = await tx
+        .select()
+        .from(A)
+        .where(
+            and(
+                eq(A.transition_id, transitionId),
+                inArray(A.marcher_id, [...marcherIds]),
+            ),
+        )
+        .orderBy(A.marcher_id, A.start_beat, A.layer)
+        .all();
+    const endOf = new Map(
+        (
+            await tx
+                .select()
+                .from(D)
+                .where(eq(D.transition_id, transitionId))
+                .all()
+        ).map((p) => [p.slot_index, [p.x, p.y] as [number, number]]),
+    );
+    // One straight transition per marcher and slot, its rows with it
+    const groups = new Map<string, typeof rows>();
+    for (const row of rows) {
+        if (!endOf.has(row.slot_index)) continue;
+        const key = `${row.marcher_id}:${row.slot_index}`;
+        groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    if (groups.size === 0) return;
+    const leaving = [...groups.values()];
+    // The old rows go first, so the new ones don't overlap them on their layer (I-A3); the trail
+    // keeps its gaps (AP-T6)
+    await removeAssignmentRowsInTransaction({
+        tx,
+        removed: leaving.flat(),
+        compact: true,
+    });
+    const own = await createTimelineTransitionsInTransaction({
+        tx,
+        newTransitions: leaving.map((group) => ({
+            timelineId: trail.timelineId,
+            slotCount: 1,
+            destination: {
+                kind: "individual" as const,
+                points: [endOf.get(group[0]!.slot_index)!],
+            },
+            pathStyle: "direct" as const,
+            pathParams: null,
+            orderMode: "inherit" as const,
+        })),
+    });
+    await createTimelineAssignmentsInTransaction({
+        tx,
+        newAssignments: leaving.flatMap((group, i) =>
+            group.map((row) => ({
+                marcherId: row.marcher_id,
+                transitionId: own[i]!.id,
+                slotIndex: 0,
+                startBeat: row.start_beat,
+                endBeat: row.end_beat,
+                layer: row.layer,
+                ...rankOfPart(row, row.start_beat, row.end_beat),
+            })),
+        ),
+    });
 }
 
 /**
