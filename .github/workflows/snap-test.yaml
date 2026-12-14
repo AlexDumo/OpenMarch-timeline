@@ -1,0 +1,60 @@
+# TEMPORARY: build the Snap the way the release does, install it on a real Ubuntu runner and use it.
+# Lives only on the throwaway branch test/snap; delete the branch when done.
+name: Snap test (temporary)
+
+on:
+  push:
+    branches: [test/snap]
+
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4.1.0
+
+      - name: Install pnpm dependencies
+        run: pnpm install
+        env:
+          CI: true
+          ADBLOCK: true
+
+      - name: Build for production
+        run: pnpm turbo run build --filter='@openmarch/desktop...'
+
+      - name: Replace package name in package.json (as the release does)
+        working-directory: apps/desktop
+        run: |
+          sed -i 's/"name": "@openmarch\/desktop"/"name": "OpenMarch"/g' package.json
+
+      - name: Install Snapcraft (as the release does)
+        run: sudo snap install snapcraft --classic
+
+      # The release's command, with --publish never instead of always
+      - name: Build the Snap (as the release does, without publishing)
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          CHANNELS=$(../../scripts/snap-channels.sh v0.2.0)
+          echo "A v0.2.0 tag would release the Snap to: $CHANNELS"
+          pnpm exec electron-builder --linux snap --publish never "-c.snap.publish.channels=$CHANNELS" \
+            -c.extraMetadata.version=0.2.0
+          ls -la release
+        env:
+          SNAPCRAFT_BUILD_ENVIRONMENT: lxd
+
+      - name: Install the Snap, open, create and save shows
+        run: bash .github/snap-test/run.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snap-results
+          path: ${{ runner.temp }}/results
