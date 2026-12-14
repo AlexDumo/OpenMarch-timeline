@@ -1395,7 +1395,11 @@ describeDbTests("completeNewShow", (it) => {
             equipment: [],
             styleChanges: 0,
             propPictures: [],
+            performerPictures: 0,
             fieldPictureNotFitted: false,
+            modeledProps: 0,
+            standInProps: 0,
+            standInKinds: [],
             musicNotStored: false,
         });
         expect(takeDrillImportReport()).toBeNull();

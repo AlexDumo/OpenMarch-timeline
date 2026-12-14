@@ -2,7 +2,8 @@
  * Plans how a third-party drill ({@link DrillShow}, from `@openmarch/drill-interop`) becomes an
  * OpenMarch show in the timeline model. Pure: no database. `writeDrillImport.ts` writes the plan.
  *
- * - Performers become marchers; props become items (with their box in meters).
+ * - Performers become marchers; props become items (with their box in meters). A prop another
+ *   stands on is a Platform, so the 3D View stands that one on it (`withPropsStoodOn`).
  * - Every count is a beat, timed from the source's audio sync (or its tempo); each set after the
  *   first is a page on the beat it starts, subsets flagged, with the set's chart note.
  * - Set 1's spots are the homes; every later set is one move over its page (C-11).
@@ -40,6 +41,13 @@ import {
 import { SECTIONS } from "@/global/classes/Sections";
 import { PROP_DRILL_PREFIX } from "@/db-functions/items";
 import { firstInstruments, sectionOfInstrument } from "./drillInstruments";
+import {
+    isStandInProp,
+    MIN_PROP_DEPTH_M,
+    propBuiltInModelOf,
+    propKindOf,
+    propOutlineOf,
+} from "./drillPropShapes";
 import { planDrillCues, type PlannedCue } from "./planDrillCues";
 import {
     distanceToPolyline,
@@ -89,6 +97,8 @@ export interface PlannedItem {
     home: XY;
     color: string | null;
     surfaceType: "floor" | "platform" | "obstacle";
+    /** The footprint's outline: a circle for a round prop (`drillPropShapes.ts`) */
+    outline: "rectangle" | "circle";
     /** Meters */
     width: number;
     depth: number;
@@ -97,7 +107,11 @@ export interface PlannedItem {
     rotation: number;
     /** Rotation at the end of each page that changes it: [pageIndex, degrees]. */
     turns: [number, number][];
-    /** The model it is drawn as (`library:<id>@<version hash>`); none draws it as a block */
+    /**
+     * The model it is drawn as: a built-in its shape id names (`pit/<name>`, `drillPropShapes.ts`)
+     * or a generated one wearing its picture (`library:<id>@<version hash>`); none draws it as a
+     * block
+     */
     model?: string;
 }
 
@@ -156,10 +170,26 @@ export interface DrillImportNotice {
         /** A picture in the file that nothing uses (label: its role and number) */
         | "pictureUnused"
         /**
+         * Performers who wear a picture (by inference a uniform or costume), which isn't brought
+         * in: once for the whole show (`amount` of them)
+         */
+        | "performerPictures"
+        /**
          * A picture props wear that couldn't be put on them, so they stay blocks (label: the
          * first such prop's name; `amount`: how many such props wear it)
          */
         | "pictureNotApplied"
+        /**
+         * Props that were given a generated model wearing their picture, once for the whole
+         * show (`amount` of them). Information, not something left out
+         */
+        | "propsModeled"
+        /**
+         * Props of one kind that came in as a stand-in (a block, or a built-in model of something
+         * similar) because OpenMarch can't draw their shape yet (label: the kind's translation
+         * key, `drillPropShapes.ts`; `amount`: how many such props)
+         */
+        | "propsStandIn"
         /** March style changes no cue carries, for the whole show (`amount` of them) */
         | "styleNotApplied"
         /** Something the file holds that isn't carried (label: its code) */
@@ -217,10 +247,11 @@ export const PACE_TOLERANCE = 0.05;
 export const PANEL_DEPTH_STEPS = 0.25;
 /**
  * A prop's box in meters, as its item is sized: the file's size (a default without one), a flat
- * panel the file sizes given a little depth so it draws.
+ * panel the file sizes given a little depth so it draws. A round prop is as deep as it is wide:
+ * its width is its diameter, at least {@link MIN_PROP_DEPTH_M}.
  */
 export function propItemSize(
-    p: Pick<DrillPerformer, "propSize" | "propSizeSource">,
+    p: Pick<DrillPerformer, "propSize" | "propSizeSource" | "propModel">,
     grid: Pick<DrillGrid, "stepsPerUnitX" | "stepsPerUnitY">,
 ): { width: number; depth: number; height: number } {
     /** Source units to meters; a prop's depth runs along Y, so it takes the Y scale */
@@ -231,17 +262,83 @@ export function propItemSize(
         size.depth === 0 && p.propSizeSource === "file"
             ? PANEL_DEPTH_STEPS * FEET_PER_STEP * METERS_PER_FOOT
             : unitsToMeters(size.depth, grid.stepsPerUnitY);
-    return {
-        width: unitsToMeters(size.width),
-        depth: Math.max(depth, 0.01),
-        height: unitsToMeters(size.height),
-    };
+    const width = unitsToMeters(size.width);
+    const height = unitsToMeters(size.height);
+    if (propKindOf(p)?.size === "diameter") {
+        // Never thinner than a box, nor a size that isn't a number
+        const diameter = Number.isFinite(width)
+            ? Math.max(width, MIN_PROP_DEPTH_M)
+            : MIN_PROP_DEPTH_M;
+        return { width: diameter, depth: diameter, height };
+    }
+    return { width, depth: Math.max(depth, MIN_PROP_DEPTH_M), height };
 }
 
 /** A prop lower than this is a Floor prop (a tarp, a mat), in meters */
 export const FLOOR_PROP_HEIGHT_M = 0.05;
 /** Whether a prop `height` meters tall is a Floor prop */
 export const isFloorProp = (height: number) => height < FLOOR_PROP_HEIGHT_M;
+
+/** A prop no taller than this (m), and no narrower than it, is a Platform prop on its own */
+const LOW_PLATFORM_M = 0.5;
+
+/** A prop's surface type from its box alone: Floor, a low Platform, else an Obstacle */
+function surfaceOfSize(
+    width: number,
+    depth: number,
+    height: number,
+): PlannedItem["surfaceType"] {
+    if (isFloorProp(height)) return "floor";
+    return height <= LOW_PLATFORM_M && Math.min(width, depth) >= LOW_PLATFORM_M
+        ? "platform"
+        : "obstacle";
+}
+
+/** A footprint's area, in m² */
+const footprintArea = (item: PlannedItem) =>
+    item.outline === "circle"
+        ? (Math.PI * item.width * item.depth) / 4
+        : item.width * item.depth;
+
+/** Whether canvas point `at` is inside `item`'s footprint at its home, as the field turns it */
+function onFootprint(item: PlannedItem, at: XY, pixelsPerMeter: number) {
+    const radians = (item.rotation * Math.PI) / 180;
+    const dx = (at[0] - item.home[0]) / pixelsPerMeter;
+    const dy = (at[1] - item.home[1]) / pixelsPerMeter;
+    // Into the item's own axes: undo its clockwise turn
+    const along = dx * Math.cos(radians) + dy * Math.sin(radians);
+    const across = -dx * Math.sin(radians) + dy * Math.cos(radians);
+    const halfW = item.width / 2;
+    const halfD = item.depth / 2;
+    return item.outline === "circle"
+        ? (along / halfW) ** 2 + (across / halfD) ** 2 <= 1
+        : Math.abs(along) <= halfW && Math.abs(across) <= halfD;
+}
+
+/**
+ * The items with every prop that another stands on made a Platform, so the 3D View stands that
+ * one on its top (`propLayout.ts`) and performers whose dots cross it step up onto it: a prop
+ * stands on another when, at their homes (count 0), its center is inside the other's footprint
+ * and the other is larger (its footprint's area) and lower (its height). Floor props neither
+ * stand on anything nor are stood on.
+ */
+export function withPropsStoodOn(
+    items: readonly PlannedItem[],
+    pixelsPerMeter: number,
+): PlannedItem[] {
+    const solid = items.filter((item) => item.surfaceType !== "floor");
+    return items.map((under) => {
+        if (under.surfaceType !== "obstacle") return under;
+        const stoodOn = solid.some(
+            (on) =>
+                on !== under &&
+                on.height > under.height &&
+                footprintArea(under) > footprintArea(on) &&
+                onFootprint(under, on.home, pixelsPerMeter),
+        );
+        return stoodOn ? { ...under, surfaceType: "platform" } : under;
+    });
+}
 
 /** A prop's turn from one page to the next smaller than this, in degrees, isn't written. */
 const TURN_TOLERANCE_DEGREES = 0.5;
@@ -351,25 +448,27 @@ export function planDrillImport(
         });
     }
 
-    const items: PlannedItem[] = show.props.map((p) => {
+    const pixelsPerMeter =
+        field.pixelsPerStep / ((field.stepSizeInches / 12) * METERS_PER_FOOT);
+    const sized: PlannedItem[] = show.props.map((p) => {
         const { width, depth, height } = propItemSize(p, grid);
+        const builtIn = propBuiltInModelOf(p);
         return {
             key: p.id,
             name: p.label,
             home: homeOf(p.id),
             color: cssToRgba(p.color),
-            surfaceType: isFloorProp(height)
-                ? "floor"
-                : height <= 0.5 && Math.min(width, depth) >= 0.5
-                  ? "platform"
-                  : "obstacle",
+            surfaceType: surfaceOfSize(width, depth, height),
+            outline: propOutlineOf(p),
             width,
             depth,
             height,
             rotation: rotationAt(p.id, homeCount),
             turns: [],
+            ...(builtIn ? { model: builtIn } : {}),
         };
     });
+    const items = withPropsStoodOn(sized, pixelsPerMeter);
 
     const pages: PlannedPage[] = [];
     /** Set index -> page index; a zero-count set shares the page before it */
@@ -700,9 +799,33 @@ export function sizeInferredNotices(
 }
 
 /**
+ * A notice per kind of the `props` that come in as a stand-in because OpenMarch can't draw their
+ * shape yet, or doesn't know it (`isStandInProp`): a block or a built-in model of something
+ * similar. Labeled by the kind's translation key (`drillPropShapes.ts`), counted, in the order
+ * each kind first appears.
+ */
+export function standInNotices(
+    props: readonly DrillPerformer[],
+): DrillImportNotice[] {
+    const kinds = new Map<string, number>();
+    for (const p of props) {
+        if (!isStandInProp(p)) continue;
+        const key = propKindOf(p)!.key;
+        kinds.set(key, (kinds.get(key) ?? 0) + 1);
+    }
+    return [...kinds].map(([label, amount]) => ({
+        kind: "propsStandIn",
+        page: "",
+        label,
+        amount,
+    }));
+}
+
+/**
  * A notice per picture in the package: the props that wear it and don't show it (all but
  * `shown`, by prop id), named by the first of them, or that nothing wears it. A picture every
- * wearer shows gets none.
+ * wearer shows gets none, and so does one only performers or supplemental performers wear
+ * ({@link performerPictureNotices} says that once for the show, counting performers only).
  */
 export function pictureNotices(
     show: DrillShow,
@@ -712,9 +835,11 @@ export function pictureNotices(
     // A prop with no label is known by the drill number the import gives it
     const propName = (i: number) =>
         show.props[i]!.label || `${PROP_DRILL_PREFIX}${firstPropNumber + i}`;
+    const worn = wornPictures(show);
     return (show.images ?? []).flatMap((image, i): DrillImportNotice[] => {
         const wears = (p: DrillPerformer) => p.propImage === image.name;
-        if (!show.props.some(wears))
+        if (!show.props.some(wears)) {
+            if (worn.pictures.has(image.name)) return [];
             return [
                 {
                     kind: "pictureUnused",
@@ -723,6 +848,7 @@ export function pictureNotices(
                     amount: 0,
                 },
             ];
+        }
         const first = show.props.findIndex((p) => wears(p) && !shown.has(p.id));
         if (first < 0) return [];
         return [
@@ -735,6 +861,40 @@ export function pictureNotices(
             },
         ];
     });
+}
+
+/**
+ * The pictures the show's performers and supplemental performers wear, at the start or from a
+ * later change, and the performers who wear one. Supplemental performers get no marcher, so
+ * they make a picture worn but aren't among the performers counted.
+ */
+function wornPictures(show: DrillShow): {
+    pictures: Set<string>;
+    performers: Set<string>;
+} {
+    const ids = new Set(show.performers.map((p) => p.id));
+    const wearers = [...show.performers, ...show.supplemental];
+    const wearerIds = new Set(wearers.map((p) => p.id));
+    const pictures = new Set<string>();
+    const performers = new Set<string>();
+    const wear = (id: string, image: string) => {
+        pictures.add(image);
+        if (ids.has(id)) performers.add(id);
+    };
+    for (const p of wearers)
+        if (p.wornImage !== undefined) wear(p.id, p.wornImage);
+    for (const c of show.changes ?? [])
+        if (c.kind === "picture" && wearerIds.has(c.performerId))
+            wear(c.performerId, c.image);
+    return { pictures, performers };
+}
+
+/** One notice for the whole show: how many performers wear a picture, which isn't brought in */
+export function performerPictureNotices(show: DrillShow): DrillImportNotice[] {
+    const amount = wornPictures(show).performers.size;
+    return amount > 0
+        ? [{ kind: "performerPictures", page: "", label: "performers", amount }]
+        : [];
 }
 
 /**
@@ -759,19 +919,43 @@ export function withPropModels(
         firstPropNumber,
         new Set(propModels.keys()),
     );
+    const items = plan.items.map((item) => {
+        const model = propModels.get(item.key);
+        return model ? { ...item, model } : item;
+    });
+    // Props wearing their picture, not models: several props can share one model, and a
+    // generated shape with no picture isn't news
+    const pictured = new Set(
+        show.props.filter((p) => p.propImage).map((p) => p.id),
+    );
+    const modeled = items.filter(
+        (item) =>
+            item.model && propModels.has(item.key) && pictured.has(item.key),
+    ).length;
     return {
         ...plan,
-        items: plan.items.map((item) => {
-            const model = propModels.get(item.key);
-            return model ? { ...item, model } : item;
-        }),
+        items,
         // Where the picture notices were, as the plan ordered them
-        notices: [...others.slice(0, at), ...pictures, ...others.slice(at)],
+        notices: [
+            ...others.slice(0, at),
+            ...pictures,
+            ...others.slice(at),
+            ...(modeled > 0
+                ? [
+                      {
+                          kind: "propsModeled",
+                          page: "",
+                          label: "props",
+                          amount: modeled,
+                      } satisfies DrillImportNotice,
+                  ]
+                : []),
+        ],
     };
 }
 
 /**
- * Notices about the whole show: prop sizes, pictures (worn by props
+ * Notices about the whole show: prop sizes, stand-in props, pictures (worn by props, by performers
  * or unused), march styles, what isn't carried. No prop shows its picture yet: {@link withPropModels} gives them theirs.
  */
 function showNotices(
@@ -784,7 +968,9 @@ function showNotices(
     ).length;
     return [
         ...sizeInferredNotices(show.props),
+        ...standInNotices(show.props),
         ...pictureNotices(show, firstPropNumber),
+        ...performerPictureNotices(show),
         ...(styles > 0
             ? [
                   {
