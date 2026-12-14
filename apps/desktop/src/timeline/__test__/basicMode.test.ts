@@ -89,6 +89,57 @@ describe("planCanvasEdit in Basic", () => {
     });
 });
 
+describe("planCanvasEdit in Basic, in a count-in before page 1", () => {
+    // Page 1 starts on beat 5: beats 2 to 5 are the count-in, home's
+    const COUNT_IN_BOXES = [
+        { start: 5, end: 9, name: "1" },
+        { start: 9, end: 17, name: "2" },
+    ];
+    const at = (end: number) => ({
+        selection: { kind: "range" as const, start: 0, end },
+        isolation: null,
+        pageBoxes: COUNT_IN_BOXES,
+    });
+
+    it("edits the starting spots, as at home, on every count-in beat", () => {
+        for (const beat of [2, 3, 4, 5])
+            expect(planCanvasEdit(at(beat), true, [])).toEqual({
+                ok: true,
+                target: { kind: "home" },
+                beat: 0,
+            });
+        // Page 1's counts still edit page 1
+        expect(planCanvasEdit(at(6), true, [])).toMatchObject({
+            target: { kind: "point", beat: 6, box: { start: 5, end: 9 } },
+        });
+    });
+
+    it("refuses with the Expert-moves message when a move sits in the count-in", () => {
+        const rows = [
+            { marcherId: 7, start: 2, end: 4 },
+            { marcherId: 3, start: 4, end: 9 },
+            { marcherId: 9, start: 5, end: 9 },
+        ];
+        const plan = planCanvasEdit(at(3), true, rows);
+        expect(plan.ok).toBe(false);
+        expect(!plan.ok && plan.error).toMatchObject({
+            refusal: "notSimple",
+            marcherIds: [3, 7],
+        });
+        // Moves only on page 1's own counts leave the count-in free
+        expect(planCanvasEdit(at(3), true, [rows[2]!])).toMatchObject({
+            ok: true,
+            target: { kind: "home" },
+        });
+    });
+
+    it("Expert keeps the window", () => {
+        expect(planCanvasEdit(at(3), false, [])).toMatchObject({
+            target: { kind: "range", start: 0, end: 3 },
+        });
+    });
+});
+
 describe("basicPageBox", () => {
     it("is the box holding the beat, or ending on it", () => {
         expect(basicPageBox({ pageBoxes: BOXES }, 1)).toBeNull();

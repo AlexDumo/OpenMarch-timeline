@@ -23,7 +23,7 @@ import {
  * new one never takes a number already on screen.
  */
 
-/** The page boxes, previous flag to flag (UI-9), as `[start, end)` spec beats. */
+/** The page boxes, each page's first count to its flag (`pageFlags`), as `[start, end)` spec beats. */
 export const readPageBoxes = async (
     db: DbConnection | DbTransaction,
 ): Promise<{ start: number; end: number }[]> => {
@@ -80,7 +80,7 @@ export const readNamedMoves = async (
 export const readMoveWords = async (
     db: DbConnection | DbTransaction,
 ): Promise<{ boxes: NamedPageBox[]; moves: NamedMove[] }> => {
-    // A page's grid range is its box (`pageEndBeat` of the page before it to its own); home has none
+    // A page's grid range is its box (its first count to its flag, as `pageFlags`); home has none
     const boxes = (await readPageGrid(db)).pages.slice(1);
     return { boxes, moves: await readNamedMoves(db) };
 };

@@ -115,7 +115,7 @@ export const probed = (): FeatureProbe => {
 
 /**
  * Sets the timeline selection (ui.md UI-9), as clicking the timeline does: `"home"` selects
- * home and moves the playhead to beat 0; a page selects its box (previous flag to its own flag)
+ * home and moves the playhead to beat 0; a page selects its box (its first count to its flag)
  * and moves the playhead to its flag, or home for the first page; a range selects it and moves the
  * playhead to its end. Waits for the selected page to follow the playhead (the TEMPORARY bridge
  * until P8.12) and for the stored timelines to load, so dimming and the selected timeline are

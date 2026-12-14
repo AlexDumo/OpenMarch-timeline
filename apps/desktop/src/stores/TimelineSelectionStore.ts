@@ -115,7 +115,7 @@ export interface TimelineLoop {
     readonly end: number;
 }
 
-/** A page's box: the previous flag to its own flag (`pageFlags`), in spec beats. */
+/** A page's box: its first count to its own flag (`pageFlags`), in spec beats. */
 export interface PageBox {
     readonly start: number;
     readonly end: number;
