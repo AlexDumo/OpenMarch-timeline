@@ -2,7 +2,7 @@ import {
     exactPlayer,
     frameMotion,
     TICKS_PER_BEAT,
-    type ExactPath,
+    type ExactPlayer,
     type FrameMotion,
     type Resolver,
     type RouteFrame,
@@ -25,9 +25,11 @@ import {
 import type { XY } from "../types";
 import type { KindLoop } from "../geometry/loop";
 import {
+    isWalkCount,
     loopSpot,
     loopSpots,
     loopWalkPath,
+    scaledSpots,
     walkEndSlot,
 } from "../geometry/loopWalk";
 import type { PlacedBox, PlacedRecipe } from "./placedBox";
@@ -40,6 +42,8 @@ import {
     riderLine,
     runProgress,
     shapeBetween,
+    loopLegLines,
+    loopWalkVia,
     shapeStanding,
     type ShapeBetween,
 } from "./turnMotion";
@@ -81,6 +85,8 @@ export interface TurnReads {
     lane(transitionId: number, slot: number): "turn" | "own" | null;
     /** The walk round a shape (#1208) the lane on a slot of a move walks, null for none */
     walk(transitionId: number, slot: number): ShapeWalkLink | null;
+    /** The frame (R-21) the lane on a slot of a move is walked in, null for none */
+    frame(transitionId: number, slot: number): RouteFrame | null;
 }
 
 /** A shape's marks (no order marks), in count order */
@@ -178,8 +184,8 @@ function turnAt(
 
 /**
  * Shape `key` walked round at `beat` (#1208): a member of the mark in force is strictly inside a
- * move whose lane walks round it. The shape is the mark in force where that move starts, as the
- * walk goes round it (D3).
+ * walk round it. The shape is the mark in force where the walk starts, carried as the walk's
+ * routes carry their walkers (`walkThrough`): standing still (D3), or with a frame on them (P8).
  */
 function walkAt(
     marks: readonly PlacedRecipe[],
@@ -188,38 +194,118 @@ function walkAt(
     selected: ReadonlySet<number>,
     reads: TurnReads,
 ): TurningShape | null {
-    const before = marks.filter((m) => recipeCount(m) < beat);
-    const last = before.at(-1);
+    const last = marks.filter((m) => recipeCount(m) < beat).at(-1);
     if (!last) return null;
     const inForce = turnMarkOf(last);
     if (!listsExactly(inForce, selected)) return null;
     for (const { marcherId } of inForce.members) {
-        const span = reads
-            .spans(marcherId)
-            .find(
-                (s) =>
-                    s.kind !== "hold" &&
-                    s.start < beat - 1e-9 &&
-                    beat < s.end - 1e-9,
-            );
-        if (span?.transitionId == null || span.slot == null) continue;
-        if (reads.walk(span.transitionId, span.slot)?.shapeKey !== key)
-            continue;
-        const start = before.filter((m) => recipeCount(m) <= span.start + 1e-9);
-        const from = start.at(-1) && turnMarkOf(start.at(-1)!);
-        const run = { start: span.start, end: span.end };
-        const between = from && shapeStanding(from, runProgress(run, beat));
-        if (from && between)
+        const walk = walkThrough(reads.spans(marcherId), key, beat, reads);
+        if (!walk) continue;
+        const at = marks
+            .filter((m) => recipeCount(m) <= walk.run.start + 1e-9)
+            .at(-1);
+        const from = at && turnMarkOf(at);
+        const standing = from && shapeStanding(from, walk.p);
+        if (from && standing)
             return {
                 role: "walk",
                 shapeKey: key,
                 from,
                 to: null,
-                run,
-                between,
+                run: walk.run,
+                between: { ...standing, frame: walk.frame, place: walk.place },
             };
     }
     return null;
+}
+
+/**
+ * The walk round shape `key` that a member with `spans` is strictly inside at `beat`, read as the
+ * resolver plays it: its parts (a walk cut in two, each part on its own move, linked as the
+ * stretch of the whole it plays), and the frame each part's route is walked in (R-21), if any. A
+ * frame is in field coordinates as its move starts, so the shape where the walk starts is carried
+ * to the playhead through every part before at its end, then this one at its progress. Null when
+ * the member isn't walking round the shape there.
+ */
+export function walkThrough(
+    spans: readonly SpanInfo[],
+    key: number,
+    beat: number,
+    reads: TurnReads,
+): {
+    run: { start: number; end: number };
+    p: number;
+    frame: RouteFrame | null;
+    place: (x: XY) => XY;
+} | null {
+    const here = spans.findIndex(
+        (s) =>
+            s.kind !== "hold" && s.start < beat - 1e-9 && beat < s.end - 1e-9,
+    );
+    const linkAt = (i: number) => {
+        const s = spans[i];
+        return s?.transitionId == null || s.slot == null
+            ? null
+            : reads.walk(s.transitionId, s.slot);
+    };
+    const link = here < 0 ? null : linkAt(here);
+    if (link?.shapeKey !== key) return null;
+    // The parts before it and after it, each linked on the move next to it
+    const nextTo = (i: number, way: -1 | 1) => {
+        for (let j = i + way; j >= 0 && j < spans.length; j += way) {
+            const s = spans[j]!;
+            const meet = way < 0 ? s.end : s.start;
+            const at = way < 0 ? spans[i]!.start : spans[i]!.end;
+            if (!sameCount(meet, at)) return -1;
+            if (s.kind !== "hold") return j;
+        }
+        return -1;
+    };
+    const joined = (a: ShapeWalkLink | null, b: ShapeWalkLink | null) =>
+        a?.part !== undefined &&
+        b?.part !== undefined &&
+        a.shapeKey === b.shapeKey &&
+        a.spots === b.spots &&
+        a.part.of === b.part.of &&
+        a.part.to === b.part.from;
+    let first = here;
+    for (
+        let j = nextTo(first, -1);
+        j >= 0 && joined(linkAt(j), linkAt(first));
+    )
+        [first, j] = [j, nextTo(j, -1)];
+    let last = here;
+    for (let j = nextTo(last, 1); j >= 0 && joined(linkAt(last), linkAt(j)); )
+        [last, j] = [j, nextTo(j, 1)];
+    const frameAt = (i: number) => {
+        const s = spans[i]!;
+        return reads.frame(s.transitionId!, s.slot!);
+    };
+    const before = spans
+        .slice(first, here)
+        .map((_, k) => frameAt(first + k))
+        .flatMap((f) => (f ? [frameMotion(f)] : []));
+    const frame = frameAt(here);
+    const motion = frame && frameMotion(frame);
+    const q = runProgress(
+        { start: spans[here]!.start, end: spans[here]!.end },
+        beat,
+    );
+    const run = { start: spans[first]!.start, end: spans[last]!.end };
+    return {
+        run,
+        p: runProgress(run, beat),
+        frame,
+        place:
+            before.length === 0 && !motion
+                ? (x) => x
+                : (x) => {
+                      let y: readonly [number, number] = [x.x, x.y];
+                      for (const m of before) y = m.push(1, y);
+                      if (motion) y = motion.push(q, y);
+                      return { x: y[0], y: y[1] };
+                  },
+    };
 }
 
 const listsExactly = (mark: TurnMark, ids: ReadonlySet<number>) =>
@@ -384,6 +470,8 @@ function walksRound({
     if (!loop) return [];
     const was = box.kind.loop?.(box.params, box.spots) ?? null;
     const n = loopSpots(loop);
+    // Drawn from the loop's legs, sampled once for every walker
+    const lines = loopLegLines(loop);
     const walks: TurnWalk[] = [];
     for (const spot of spots) {
         for (const span of reads.spans(spot.marcherId)) {
@@ -394,21 +482,39 @@ function walksRound({
             if (link?.shapeKey !== box.recipe.shapeKey) continue;
             if (link.part && link.part.from > 0) continue;
             // From its spot in the mark, or on a count the shape is carried onto, the spot it
-            // stands on there (`startSlot`)
+            // stands on there; off every spot it leaves the walk (`startSlot`, D6)
             const slot = sameCount(span.start, count)
                 ? spot.slot
-                : ((was &&
-                      slotAt(
-                          was,
-                          reads.positionAt(spot.marcherId, span.start),
-                      )) ??
-                  spot.slot);
+                : was &&
+                  slotAt(was, reads.positionAt(spot.marcherId, span.start));
+            if (slot === null) continue;
+            // A loop with more or fewer spots keeps the walk's slide as a fraction of it (P6)
+            const turns =
+                link.n === undefined
+                    ? link.spots
+                    : scaledSpots(link.spots, link.n, n);
+            if (!isWalkCount(n, turns)) continue;
             const ticks =
                 link.part?.of ??
                 Math.round((span.end - span.start) * TICKS_PER_BEAT);
-            const path = loopWalkPath(loop, slot, link.spots, ticks);
-            const end = loopSpot(loop, walkEndSlot(n, slot, link.spots));
-            if (path && end) walks.push(exactWalkOf(spot.marcherId, path, end));
+            const from = loopSpot(loop, slot);
+            const end = loopSpot(loop, walkEndSlot(n, slot, turns));
+            const via = loopWalkVia(loop, lines, slot, turns);
+            if (!from || !end || !via) continue;
+            // Where it stands part way: the exact path the upkeep writes, worked out only when asked
+            let player: ExactPlayer | null | undefined;
+            const at = (p: number): XY => {
+                if (p <= 0) return from;
+                if (p >= 1) return end;
+                if (player === undefined) {
+                    const path = loopWalkPath(loop, slot, turns, ticks);
+                    player = path && exactPlayer(path);
+                }
+                if (!player) return from;
+                const [x, y] = player.pointAt(p * ticks);
+                return { x, y };
+            };
+            walks.push({ marcherId: spot.marcherId, from, to: end, via, at });
         }
     }
     return walks;
@@ -426,44 +532,6 @@ function slotAt(loop: KindLoop, at: XY): number | null {
             return slot;
     }
     return null;
-}
-
-/** A walk along exact path `path` (ADR 0018), drawn through its corners and round its arcs */
-function exactWalkOf(marcherId: number, path: ExactPath, end: XY): TurnWalk {
-    const player = exactPlayer(path);
-    const ticks = path.keys[path.keys.length - 1]!.tick;
-    const xy = ([x, y]: readonly [number, number]): XY => ({ x, y });
-    const via: XY[] = [];
-    player.pieces.forEach((piece, i) => {
-        const last = i === player.pieces.length - 1;
-        const steps =
-            piece.kind === "line"
-                ? 1
-                : Math.min(
-                      48,
-                      Math.max(
-                          2,
-                          Math.ceil(
-                              Math.abs(piece.circle?.sweep ?? Math.PI) /
-                                  (Math.PI / 24),
-                          ),
-                      ),
-                  );
-        for (let k = 1; k <= steps; k++)
-            if (!(last && k === steps)) via.push(xy(piece.pointAt(k / steps)));
-    });
-    return {
-        marcherId,
-        from: xy(path.from),
-        to: end,
-        via,
-        at: (p) =>
-            p <= 0
-                ? xy(path.from)
-                : p >= 1
-                  ? end
-                  : xy(player.pointAt(p * ticks)),
-    };
 }
 
 /** The riders' walks of the move from mark `a` to mark `b`, from and to where `ends` puts them */
@@ -565,10 +633,11 @@ export function editedCount(box: PlacedBox): number {
         : displayedBeat(useTimelineSelectionStore.getState());
 }
 
-/** A lane as these read it: whether its route turns, and the route */
+/** A lane as these read it: whether its route turns, the route, and its frame */
 interface LaneSeen {
     readonly kind: "turn" | "own";
     readonly route: number;
+    readonly frame: RouteFrame | null;
 }
 
 /** The lanes of `snapshot` by move and slot, each told whether its route turns */
@@ -589,8 +658,10 @@ function lanesOf(
         const frame: RouteFrame | undefined =
             snapshot.routes?.[lane.route]?.geometry.frame;
         lanes.set(`${lane.transition}:${lane.slot}`, {
-            kind: frame ? "turn" : "own",
+            kind:
+                frame && !snapshot.routes?.[lane.route]?.exact ? "turn" : "own",
             route: lane.route,
+            frame: frame ?? null,
         });
     }
     laneIndex = { snapshot, version, lanes };
@@ -629,5 +700,7 @@ export function readsOf(
             const lane = lanes.get(`${transitionId}:${slot}`);
             return (lane && walks.get(lane.route)) ?? null;
         },
+        frame: (transitionId, slot) =>
+            lanes.get(`${transitionId}:${slot}`)?.frame ?? null,
     };
 }

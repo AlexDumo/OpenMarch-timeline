@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { frameMotion, type SpanInfo } from "@openmarch/core";
+import { exactPointAt, frameMotion, type SpanInfo } from "@openmarch/core";
+import { circleLoop, type KindLoop } from "../../geometry/loop";
+import { loopSpot, loopWalkPath } from "../../geometry/loopWalk";
 import { boxTool } from "../../box/boxTool";
 import { filesBox, type BoxParams } from "../../box/boxGeometry";
 import { circleTool } from "../../circle/circleTool";
@@ -14,6 +16,8 @@ import type { ShapeContext, XY } from "../../types";
 import { turnFrameBetween, type TurnMark } from "../turnPairs";
 import {
     lerpParams,
+    loopLegLines,
+    loopWalkVia,
     moveRun,
     riderAt,
     riderLine,
@@ -263,5 +267,76 @@ describe("a member's run between two marks", () => {
         expect(moveRun([span(8, 16, "join")], 8, 16)).toBeNull();
         expect(moveRun([span(8, 20)], 8, 16)).toBeNull();
         expect(moveRun([span(8, 16, "hold")], 8, 16)).toBeNull();
+    });
+});
+
+describe("a walk round a loop, as drawn", () => {
+    const C = { x: 400, y: 300 };
+    const R = 50;
+    /** `n` spots round a circle, slot 0 at the top, the way a circle's loop runs */
+    const circle = (n: number): KindLoop =>
+        circleLoop(
+            Array.from({ length: n }, (_, i) => {
+                const a = (2 * Math.PI * i) / n;
+                return { x: C.x + R * Math.sin(a), y: C.y + R * Math.cos(a) };
+            }),
+            (-2 * Math.PI) / n,
+        )!;
+    const box: KindLoop = {
+        start: { x: 0, y: 0 },
+        legs: [
+            { at: { x: 10, y: 0 }, slot: 1 },
+            { at: { x: 20, y: 0 }, slot: 2 },
+            { at: { x: 20, y: 10 } },
+            { at: { x: 10, y: 10 }, slot: 3 },
+            { at: { x: 0, y: 10 }, slot: 4 },
+            { at: { x: 0, y: 0 }, slot: 0 },
+        ],
+    };
+
+    it("draws round the circle the exact walk goes, either way and over a lap", () => {
+        const loop = circle(12);
+        const lines = loopLegLines(loop);
+        for (const [slot, spots] of [
+            [0, 3],
+            [5, 12],
+            [7, -4],
+            [11, 17],
+            [2, -30],
+        ] as const) {
+            const via = loopWalkVia(loop, lines, slot, spots)!;
+            expect(via.length).toBeGreaterThan(Math.min(Math.abs(spots), 12));
+            for (const p of via)
+                expect(
+                    Math.abs(Math.hypot(p.x - C.x, p.y - C.y) - R),
+                ).toBeLessThan(1e-9);
+            // It leaves its spot toward where the exact walk goes, and arrives from where it comes
+            const path = loopWalkPath(loop, slot, spots, 4800)!;
+            const early = exactPointAt(path, 4800 * 0.001);
+            const from = loopSpot(loop, slot)!;
+            const first = via[0]!;
+            const dot =
+                (first.x - from.x) * (early[0] - from.x) +
+                (first.y - from.y) * (early[1] - from.y);
+            expect(dot).toBeGreaterThan(0);
+            const end = loopSpot(loop, (((slot + spots) % 12) + 12) % 12)!;
+            const late = exactPointAt(path, 4800 * 0.999);
+            const last = via.at(-1)!;
+            expect(
+                (last.x - end.x) * (late[0] - end.x) +
+                    (last.y - end.y) * (late[1] - end.y),
+            ).toBeGreaterThan(0);
+        }
+    });
+
+    it("goes through a box's corners and spots in turn, the end left out", () => {
+        const lines = loopLegLines(box);
+        expect(loopWalkVia(box, lines, 1, 2)).toEqual([
+            { x: 20, y: 0 },
+            { x: 20, y: 10 },
+        ]);
+        expect(loopWalkVia(box, lines, 1, -2)).toEqual([{ x: 0, y: 0 }]);
+        expect(loopWalkVia(box, lines, 0, 1)).toEqual([]);
+        expect(loopWalkVia(box, lines, 9, 1)).toBeNull();
     });
 });

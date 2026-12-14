@@ -1,4 +1,5 @@
 import {
+    arcPoint,
     frameMotion,
     type FrameMotion,
     type RouteFrame,
@@ -7,6 +8,7 @@ import {
 import { withDrawnTurn } from "../frame/drawnTurn";
 import type { AnyToolKind } from "../tool/toolKind";
 import type { ShapeContext, XY } from "../types";
+import type { KindLoop } from "../geometry/loop";
 import { placedOf } from "./placedBox";
 import { turnFrameBetween, type TurnMark } from "./turnPairs";
 
@@ -263,3 +265,77 @@ export const runProgress = (
     beat: number,
 ): number =>
     Math.min(1, Math.max(0, (beat - run.start) / (run.end - run.start)));
+
+/** How far apart, in radians round an arc, the points of a walk round a shape are drawn */
+const DRAWN_ARC_STEP = Math.PI / 24;
+
+/**
+ * Each leg of `loop` as a walk round it is drawn: the points after the leg's start up to where it
+ * arrives (exactly), round an arc every `DRAWN_ARC_STEP` (core `arcPoint`). Worked out once for a
+ * loop, for every walk round it.
+ */
+export function loopLegLines(loop: KindLoop): XY[][] {
+    const L = loop.legs.length;
+    return loop.legs.map((leg, i) => {
+        const from = i === 0 ? loop.start : loop.legs[i - 1]!.at;
+        const k = leg.bulge ?? 0;
+        if (k === 0 || L === 0) return [leg.at];
+        const sweep = 4 * Math.atan(2 * Math.abs(k));
+        const steps = Math.min(
+            48,
+            Math.max(2, Math.ceil(sweep / DRAWN_ARC_STEP)),
+        );
+        const points: XY[] = [];
+        for (let j = 1; j < steps; j++) {
+            const [x, y] = arcPoint(
+                [from.x, from.y],
+                [leg.at.x, leg.at.y],
+                k,
+                j / steps,
+            );
+            points.push({ x, y });
+        }
+        points.push(leg.at);
+        return points;
+    });
+}
+
+/**
+ * The points a walk `spots` spots round `loop` from slot `slot` passes between its ends, drawn
+ * from `lines` (`loopLegLines`): forward through the legs after the one arriving on the spot, or
+ * back through that one and those before (the walk `loopWalkPath` writes). One of more than a lap
+ * draws a lap and then the rest, as the line only goes round the same way again. Null when the
+ * loop has no spot `slot`.
+ */
+export function loopWalkVia(
+    loop: KindLoop,
+    lines: readonly (readonly XY[])[],
+    slot: number,
+    spots: number,
+): XY[] | null {
+    const legs = loop.legs;
+    const L = legs.length;
+    const arriving =
+        slot === 0 ? L - 1 : legs.findIndex((l) => l.slot === slot);
+    if (arriving < 0 || L === 0) return null;
+    const n = legs.filter((l) => l.slot !== undefined).length;
+    const all = Math.abs(spots);
+    const drawn = all <= n ? all : n + (all % n);
+    const via: XY[] = [];
+    let passed = 0;
+    if (spots > 0)
+        for (let i = (arriving + 1) % L; passed < drawn; i = (i + 1) % L) {
+            via.push(...lines[i]!);
+            if (legs[i]!.slot !== undefined) passed++;
+        }
+    else
+        for (let i = arriving; passed < drawn; i = (i - 1 + L) % L) {
+            const back = legs[(i - 1 + L) % L]!;
+            const line = lines[i]!;
+            for (let j = line.length - 2; j >= 0; j--) via.push(line[j]!);
+            via.push(i === 0 ? loop.start : back.at);
+            if (back.slot !== undefined) passed++;
+        }
+    via.pop();
+    return via;
+}

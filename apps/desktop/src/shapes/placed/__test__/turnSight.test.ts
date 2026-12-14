@@ -1,5 +1,13 @@
 /* eslint-disable max-lines-per-function */
-import { afterEach, expect } from "vitest";
+import { afterEach, describe, expect, it as plainIt } from "vitest";
+import {
+    frameMotion,
+    splitFrame,
+    TICKS_PER_BEAT,
+    type RouteFrame,
+    type SpanInfo,
+} from "@openmarch/core";
+import type { ShapeWalkLink } from "@/db-functions/shapeWalkUpkeep";
 import { QueryClient } from "@tanstack/react-query";
 import { eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
@@ -36,7 +44,13 @@ import {
 import type { ShapeContext, XY } from "@/shapes/types";
 import { walkShapeRound } from "@/db-functions/timelineShapeWalk";
 import { spotsBetween } from "../turnMotion";
-import { storeReads, turningShapeAt, turnWalks } from "../turnSight";
+import {
+    storeReads,
+    turningShapeAt,
+    turnWalks,
+    walkThrough,
+    type TurnReads,
+} from "../turnSight";
 
 const CIRCLE = {
     kind: "circle",
@@ -619,4 +633,106 @@ describeDbTests("seeing a turning shape", (it) => {
                 );
             }
     });
+});
+
+describe("a walk round a shape, read as played", () => {
+    const span = (
+        start: number,
+        end: number,
+        transitionId: number | null,
+    ): SpanInfo =>
+        ({
+            marcherId: 1,
+            start,
+            end,
+            kind: transitionId === null ? "hold" : "founding",
+            assignmentId: transitionId,
+            assignmentEnd: transitionId === null ? null : end,
+            transitionId,
+            slot: transitionId === null ? null : 0,
+        }) as SpanInfo;
+    // Walked over counts 17 to 25, cut at 21 into moves 1 and 2
+    const spans = [
+        span(-Infinity, 17, null),
+        span(17, 21, 1),
+        span(21, 25, 2),
+        span(25, Infinity, null),
+    ];
+    const of = 8 * TICKS_PER_BEAT;
+    const links = new Map<number, ShapeWalkLink>([
+        [
+            1,
+            {
+                v: 1,
+                shapeKey: 5,
+                role: "walk",
+                spots: 3,
+                part: { from: 0, to: of / 2, of },
+            },
+        ],
+        [
+            2,
+            {
+                v: 1,
+                shapeKey: 5,
+                role: "walk",
+                spots: 3,
+                part: { from: of / 2, to: of, of },
+            },
+        ],
+    ]);
+    const whole: RouteFrame = {
+        at: [10, 20],
+        to: [40, 5],
+        turn: 2.5,
+        scale: [1.5, 1.5],
+    };
+    const reads = (frames: ReadonlyMap<number, RouteFrame>): TurnReads => ({
+        spans: () => spans,
+        positionAt: () => ({ x: 0, y: 0 }),
+        lane: () => "own",
+        walk: (t) => links.get(t) ?? null,
+        frame: (t) => frames.get(t) ?? null,
+    });
+
+    plainIt(
+        "carries the shape through each part's frame as the resolver walks it: the whole frame's push",
+        () => {
+            const [first, second] = splitFrame(whole, 0.5);
+            const parts = reads(
+                new Map([
+                    [1, first],
+                    [2, second],
+                ]),
+            );
+            const motion = frameMotion(whole);
+            for (const beat of [18, 20.5, 21.5, 23, 24.75]) {
+                const walk = walkThrough(spans, 5, beat, parts)!;
+                expect(walk.run).toEqual({ start: 17, end: 25 });
+                expect(walk.p).toBeCloseTo((beat - 17) / 8, 12);
+                for (const x of [
+                    { x: 0, y: 0 },
+                    { x: 33, y: -7 },
+                ]) {
+                    const got = walk.place(x);
+                    const [wx, wy] = motion.push((beat - 17) / 8, [x.x, x.y]);
+                    expect(Math.abs(got.x - wx)).toBeLessThan(1e-9);
+                    expect(Math.abs(got.y - wy)).toBeLessThan(1e-9);
+                }
+            }
+        },
+    );
+
+    plainIt(
+        "stands still with no frame (D3), and is none for another shape or at the walk's ends",
+        () => {
+            const still = reads(new Map());
+            const walk = walkThrough(spans, 5, 22, still)!;
+            expect(walk.frame).toBeNull();
+            expect(walk.place({ x: 3, y: 4 })).toEqual({ x: 3, y: 4 });
+            expect(walkThrough(spans, 6, 22, still)).toBeNull();
+            expect(walkThrough(spans, 5, 17, still)).toBeNull();
+            expect(walkThrough(spans, 5, 25, still)).toBeNull();
+        },
+    );
 });

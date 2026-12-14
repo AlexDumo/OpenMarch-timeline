@@ -165,7 +165,14 @@ async function dragFps(page: Page) {
     await waitForIdle(page);
     const gaps = frames.slice(1).map((t, i) => t - frames[i]!);
     const sorted = [...gaps].sort((a, b) => a - b);
+    // Frames over 25 ms, as ms from the first frame: one at the press is the drag starting
+    const slow = gaps.flatMap((g, i) =>
+        g > 25
+            ? [`${Math.round(frames[i]! - frames[0]!)}+${Math.round(g)}`]
+            : [],
+    );
     return {
+        slow,
         fps: (frames.length - 1) / ((frames.at(-1)! - frames[0]!) / 1000),
         p95: sorted[Math.floor(sorted.length * 0.95)]!,
         worst: sorted.at(-1)!,
