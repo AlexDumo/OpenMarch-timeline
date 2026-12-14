@@ -1458,6 +1458,7 @@ const TurnControls = memo(function TurnControls({
                         typed * DEGREE,
                         pivotOf(target.params),
                         env,
+                        true,
                     ),
                 );
                 return true;

@@ -37,7 +37,8 @@ import type { ShapeContext, XY } from "../types";
 /**
  * The turn as drawn (bean council D5, P3): the rotate gesture's signed sweep adds up in the
  * shape's `drawnTurn`, unwrapped, so a knob taken round one and a half times reads 540°; ⟳ adds a
- * quarter; a typed or scrubbed turn counts from the turn it had. With no hint a move turns the
+ * quarter; a scrubbed turn counts from the turn it had, as far as it went; a typed one goes the
+ * shortest way from the turn shown (it says where, not which way). With no hint a move turns the
  * shortest way, a half turn counterclockwise on screen. The shape's own rotation stays as it was,
  * in [0, 2π).
  */
@@ -289,7 +290,7 @@ describe("the editor's turns", () => {
         ).toBeCloseTo(Math.PI, 9);
     });
 
-    it("a typed turn counts from the turn shown", () => {
+    it("a turn to an angle counts from the turn shown, as far as it went", () => {
         const at30 = turnShape(
             boxTool,
             drawnBox().params,
@@ -299,7 +300,7 @@ describe("the editor's turns", () => {
             flat,
         );
         expect(turnOf(at30)).toBeCloseTo(30 * DEGREE, 12);
-        const typed = turnShape(
+        const turned = turnShape(
             boxTool,
             at30,
             N,
@@ -307,9 +308,45 @@ describe("the editor's turns", () => {
             DEFAULT_PIVOT,
             flat,
         );
-        expect(turnOf(typed)).toBeCloseTo(300 * DEGREE, 12);
-        const back = turnShape(boxTool, typed, N, 0, DEFAULT_PIVOT, flat);
+        expect(turnOf(turned)).toBeCloseTo(300 * DEGREE, 12);
+        const back = turnShape(boxTool, turned, N, 0, DEFAULT_PIVOT, flat);
         expect(drawnTurnOf(back)).toBeUndefined();
+    });
+
+    it("a typed turn goes the shortest way from the turn shown: it says where, not which way", () => {
+        const at30 = turnShape(
+            boxTool,
+            drawnBox().params,
+            N,
+            30 * DEGREE,
+            DEFAULT_PIVOT,
+            flat,
+        );
+        const typed = turnShape(
+            boxTool,
+            at30,
+            N,
+            300 * DEGREE,
+            DEFAULT_PIVOT,
+            flat,
+            true,
+        );
+        // 300° is 60° counterclockwise of 0°: 30° back, then 60° more
+        expect(turnOf(typed)).toBeCloseTo(-60 * DEGREE, 12);
+        expect(boxTool.frameOf(typed, N).rotation).toBeCloseTo(300 * DEGREE, 9);
+        // A turn already drawn on the mark stays; the typed part adds the shortest way
+        const spun = scrubTurn(boxTool, at30, N, 720, DEFAULT_PIVOT, env);
+        expect(turnOf(spun)).toBeCloseTo(390 * DEGREE, 9);
+        const typedOn = turnShape(
+            boxTool,
+            spun,
+            N,
+            45 * DEGREE,
+            DEFAULT_PIVOT,
+            flat,
+            true,
+        );
+        expect(turnOf(typedOn)).toBeCloseTo(405 * DEGREE, 9);
     });
 
     it("a scrubbed turn adds as far as it went, past a whole turn", () => {

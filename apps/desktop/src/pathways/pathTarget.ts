@@ -9,7 +9,7 @@ import { schema } from "@/global/database/db";
 import type { DbConnection } from "@/db-functions/types";
 import { readRoutes, type MoveRoute } from "@/db-functions/timelineRoutes";
 import { meanOf, readGroupPaths } from "@/db-functions/timelineGroupRoutes";
-import { lanesOfTransitions } from "@/db-functions/timelineLanes";
+import { drawnLanesOfTransitions } from "@/db-functions/timelineLanes";
 import { assert } from "@/utilities/assert";
 import {
     followOrder,
@@ -389,7 +389,7 @@ export class PathReads {
     private readonly routesOf = new Map<number, Promise<MoveRoute[]>>();
     private readonly lanesOf = new Map<
         number,
-        Promise<Awaited<ReturnType<typeof lanesOfTransitions>>>
+        Promise<Awaited<ReturnType<typeof drawnLanesOfTransitions>>>
     >();
 
     constructor(
@@ -431,13 +431,14 @@ export class PathReads {
     }
 
     /**
-     * `laneOn`, from every lane of the transition, read once. Read the lanes of several
+     * `laneOn`, from every drawn lane of the transition, read once: a turning shape's rider lane
+     * is the shape's, not a path (#355), so the path tools see none there. Read the lanes of several
      * transitions together first with {@link preloadLanes}.
      */
     async laneOn(transitionId: number, slot: number) {
         let read = this.lanesOf.get(transitionId);
         if (!read) {
-            read = lanesOfTransitions(this.db, [transitionId]);
+            read = drawnLanesOfTransitions(this.db, [transitionId]);
             this.lanesOf.set(transitionId, read);
         }
         return (await read).find((lane) => lane.slot_index === slot);
@@ -454,7 +455,7 @@ export class PathReads {
             ),
         ].filter((id) => !this.lanesOf.has(id));
         if (ids.length === 0) return;
-        const all = lanesOfTransitions(this.db, ids);
+        const all = drawnLanesOfTransitions(this.db, ids);
         for (const id of ids)
             this.lanesOf.set(
                 id,

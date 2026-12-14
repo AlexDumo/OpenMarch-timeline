@@ -74,6 +74,7 @@ import {
 } from "./shapeRecipes";
 import { writeExactPathInTransaction } from "./timelineRouteGeometry";
 import { sweepOrphanRoutesInTransaction } from "./timelineLanes";
+import { shapeMarksEditedIn } from "./shapeMarksEdited";
 
 /** The `role` of a walk's link */
 export const SHAPE_WALK_ROLE = "walk";
@@ -963,26 +964,6 @@ async function readWalkChanges(tx: DbTransaction): Promise<{
 }
 
 /**
- * The shapes whose marks the edit in undo group `group` wrote (`timeline_shape_recipes` or who
- * they list), or `"all"` when it can't say which. Until the turning shapes' tx-scoped set lands
- * (P4's `shapeMarksEditedIn(tx)` in `shapeMarksEdited.ts`, which this becomes), it reads the
- * edit's undo statements: any mark written counts as every shape's, coarser but never missing a
- * writer.
- */
-async function shapesEditedIn(
-    tx: DbTransaction,
-    group: number,
-): Promise<ReadonlySet<number> | "all"> {
-    const rows = (await tx.all(
-        sql`SELECT 1 AS hit FROM history_undo WHERE history_group = ${group} AND (
-            "sql" LIKE 'UPDATE "timeline_shape_recipe%' OR
-            "sql" LIKE 'INSERT INTO "timeline_shape_recipe%' OR
-            "sql" LIKE 'DELETE FROM "timeline_shape_recipe%') LIMIT 1`,
-    )) as unknown[];
-    return rows.length > 0 ? "all" : new Set();
-}
-
-/**
  * The marchers the marks of `shapeKeys` list: a shape placed or changed elsewhere may take a walk's
  * member (`claimedBy`) without moving it
  */
@@ -1008,34 +989,25 @@ async function membersOf(
  * walk is worked out again and its path written when it differs; a link whose walk can't be worked
  * out ends (D4), its route kept as it is. `transactionWithHistory` runs it after the shape recipe
  * upkeep, so what it writes is in the edit's undo step; never in undo or redo replay. A show with
- * no walks pays one read.
- *
- * @param group the edit's undo group, to read which shapes' marks it wrote
+ * no walks pays one read. The shapes whose marks the edit wrote are the ones it noted
+ * (`shapeMarksEditedIn`, every mark writer notes its keys: `shapeTurnLists.test.ts`).
  */
 export async function keepLinkedWalksTrueInTransaction(
     tx: DbTransaction,
-    group: number,
 ): Promise<WalkUpkeep> {
     if (!(await hasShapeWalks(tx))) return NOTHING_KEPT;
     const sites = await readWalkSites(tx);
-    const shapes = await shapesEditedIn(tx, group);
-    const affected =
-        shapes === "all"
-            ? sites
-            : await (async () => {
-                  const changed = await readWalkChanges(tx);
-                  const listed = await membersOf(tx, shapes);
-                  return sites.filter(
-                      (s) =>
-                          shapes.has(s.link.shapeKey) ||
-                          changed.routes.has(s.routeId) ||
-                          (s.lane !== null &&
-                              changed.transitions.has(s.lane.transitionId)) ||
-                          (s.marcherId !== null &&
-                              (changed.marchers.has(s.marcherId) ||
-                                  listed.has(s.marcherId))),
-                  );
-              })();
+    const shapes = shapeMarksEditedIn(tx);
+    const changed = await readWalkChanges(tx);
+    const listed = await membersOf(tx, shapes);
+    const affected = sites.filter(
+        (s) =>
+            shapes.has(s.link.shapeKey) ||
+            changed.routes.has(s.routeId) ||
+            (s.lane !== null && changed.transitions.has(s.lane.transitionId)) ||
+            (s.marcherId !== null &&
+                (changed.marchers.has(s.marcherId) || listed.has(s.marcherId))),
+    );
     // A walk cut in two is worked out whole: every part of one with a part affected, and a part
     // whose part before the edit unlinked (a path drawn over it) ends
     const broken = sites.filter(

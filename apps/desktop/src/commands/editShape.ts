@@ -1239,6 +1239,7 @@ function applyEdits(
                 input.rotation_degrees * DEGREE,
                 pivotOf(next),
                 env,
+                true,
             );
         }
     }

@@ -188,7 +188,7 @@ describeDbTests("What walks cost (benchmark)", (it) => {
                     (
                         await timed(() =>
                             db.transaction((tx) =>
-                                keepLinkedWalksTrueInTransaction(tx, -1),
+                                keepLinkedWalksTrueInTransaction(tx),
                             ),
                         )
                     )[1],

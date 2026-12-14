@@ -25,6 +25,8 @@ import { chunked } from "./timelineAssignments";
 import {
     deleteLanesFromSlotInTransaction,
     deleteLanesOfTransitionsInTransaction,
+    dropRiderLanesInTransaction,
+    drawnLanesOfTransitions,
     lanesOfTransitions,
     retimeExactPathsInTransaction,
     sweepOrphanRoutesInTransaction,
@@ -258,9 +260,14 @@ export const updateTimelineTransitionsInTransaction = async ({
         const existing = await requireTransition(tx, m.id);
         // v0.10 (AP-R6, I-LN2): a laned transition doesn't follow the leader. Any other style
         // change keeps its lanes, which a laned slot walks whatever the style (R-14′)
-        const lanes = await lanesOfTransitions(tx, [m.id]);
-        if (m.pathStyle === "follow_the_leader" && lanes.length > 0)
-            refuseRouteEdit();
+        let lanes = await lanesOfTransitions(tx, [m.id]);
+        if (m.pathStyle === "follow_the_leader" && lanes.length > 0) {
+            if ((await drawnLanesOfTransitions(tx, [m.id])).length > 0)
+                refuseRouteEdit();
+            // A turning shape's riders go: a move that follows the leader doesn't turn (#355)
+            await dropRiderLanesInTransaction(tx, { transitionIds: [m.id] });
+            lanes = [];
+        }
         const dropLanesFrom =
             m.slotCount !== undefined &&
             lanes.some((l) => l.slot_index >= m.slotCount!)
