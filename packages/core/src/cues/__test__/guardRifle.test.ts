@@ -29,6 +29,8 @@ const IDS = [
     "builtin:rifle.toss",
     "builtin:rifle.rightShoulder",
     "builtin:rifle.leftSpin",
+    "builtin:rifle.doubleTime",
+    "builtin:rifle.leftDoubleTime",
 ];
 
 describe("the rifle's cue values", () => {
@@ -136,6 +138,8 @@ describe("the rifle's toss (owner, 2026-12-12: a toss is thrown by its number)",
             "builtin:rifle.dropSpin",
             "builtin:rifle.toss",
             "builtin:rifle.leftSpin",
+            "builtin:rifle.doubleTime",
+            "builtin:rifle.leftDoubleTime",
         ]);
     });
 

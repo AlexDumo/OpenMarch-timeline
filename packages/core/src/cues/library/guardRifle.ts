@@ -23,4 +23,6 @@ export const values: readonly CueValue[] = [
     toss("rifle.toss", "Toss", "Toss", RIFLE, 1, { settings: [TOSS_TURNS] }),
     position("rifle.rightShoulder", "Right shoulder", "Shoulder", RIFLE),
     toss("rifle.leftSpin", "Left spin", "L spin", RIFLE, 2),
+    toss("rifle.doubleTime", "Double time", "Double", RIFLE, 2),
+    toss("rifle.leftDoubleTime", "Left double time", "L double", RIFLE, 2),
 ];

@@ -12,21 +12,23 @@ The code is `apps/desktop/src/view3d/core/guard/rifle.ts`, its tests
 
 ## What there is
 
-| Cue value             | Kind     | Built     | Notes                                              |
-| --------------------- | -------- | --------- | -------------------------------------------------- |
-| `rifle.rightFlat`     | position | before    | the default                                        |
-| `rifle.leftFlat`      | position | before    |                                                    |
-| `rifle.vertical`      | position | before    |                                                    |
-| `rifle.rightShoulder` | position | box C     | first take                                         |
-| `rifle.toss`          | toss     | before    | by number, 1 to 10; the dip's right elbow is fixed |
-| `rifle.dropSpin`      | spin     | box C     | first take                                         |
-| `rifle.leftSpin`      | spin     | box C     | first take                                         |
-| double time           | spin     | not built | see "Not built"                                    |
-| flourish              | spin     | not built | see "Not built"                                    |
-| parallel toss         | toss     | not built | see "Not built"                                    |
+| Cue value              | Kind     | Built      | Notes                                              |
+| ---------------------- | -------- | ---------- | -------------------------------------------------- |
+| `rifle.rightFlat`      | position | before     | the default                                        |
+| `rifle.leftFlat`       | position | before     |                                                    |
+| `rifle.vertical`       | position | before     |                                                    |
+| `rifle.rightShoulder`  | position | box C      | first take                                         |
+| `rifle.toss`           | toss     | before     | by number, 1 to 10; the dip's right elbow is fixed |
+| `rifle.dropSpin`       | spin     | box C      | first take                                         |
+| `rifle.leftSpin`       | spin     | box C      | first take                                         |
+| `rifle.doubleTime`     | spin     | 2026-12-14 | first take; two turns a count                      |
+| `rifle.leftDoubleTime` | spin     | 2026-12-14 | first take; the left spin at twice its speed       |
+| flourish               | spin     | not built  | see "Not built"                                    |
+| parallel toss          | toss     | not built  | see "Not built"                                    |
 
 New cue values go last in the rifle's list (`rifle.rightShoulder`, label
-"Shoulder", then `rifle.leftSpin`, label "L spin"): shows store the ids, so
+"Shoulder", `rifle.leftSpin`, label "L spin", then `rifle.doubleTime`,
+"Double", and `rifle.leftDoubleTime`, "L double"): shows store the ids, so
 the list is in the order values were added, not grouped by kind.
 
 ## Right shoulder (first take, 2026-12-12)
@@ -136,6 +138,32 @@ the model's left hand is already turned as far as its arm allows, and
 turning it on with the rifle wrings the forearm (106 degrees against a
 limit of 100).
 
+## Double time and left double time (first take, 2026-12-14)
+
+The drop spin and the left spin at twice their speed: two turns a count,
+out of the same flats, about the same grips, the same way round.
+
+- **Two turns a count is my reading.** The drop spin already turns once a
+  count (owner, 2026-10-10), so "double" is taken as twice that. The
+  coordinator's note for this round described double time as one turn a
+  count, which is what the drop spin does now. If the owner means the
+  drop spin should be half a turn a count and double time one, both
+  change by one number (`spinKeys`' turns, and the loop).
+- The pushing hand is on its end only on the count, once every two turns.
+  At this speed the end comes round at 0.12 m a sample and a wrist may go
+  0.085, so the hand can't ride it down the last sixteenth as the drop
+  spin's does: it comes in from just above and behind its grip.
+- The free arm is by the side between counts. That is the owner's drop
+  spin rule (2026-12-12) applied to double time: my reading.
+- **The grips do not alternate bottom, top.** The written technique says
+  they do. A hand under the rifle one turn and on top of it the next
+  trades faces with no second hand holding, which the format can't say.
+  Only the right palm shows it: flat under the rifle on the count and on
+  the "and", on its edge a quarter turn after each. The left double time's
+  palm stays flat, as the left spin's does.
+- Out of another position it changes into its flat's grips over half a
+  count first, as the single-time spins do.
+
 ## A spin out of another position
 
 Both spins start in their own flat's grips (`GuardMove.enters`, half a
@@ -167,23 +195,37 @@ nobody would be holding it.
   says: the right hand comes up from underneath to the neck, the left down
   from on top to the tip, both on the grips a quarter count before the
   rifle lands.
-- **Parallel toss.** Dropped: it cannot be made to read right with the
-  toss rules as they stand. A level rifle turning about its bolt sweeps
-  0.43 m (butt) and 0.49 m (muzzle) around it, and each whole turn points
-  both ends at the performer. Caught in right flat, 0.22 m in front of the
-  body, and peaking at the table's 5 ft and 6 ft, the last of those passes
-  happens at chest height with the bolt under 0.3 m from the chest: the
-  rifle goes through the body, and the checks say so. It needs a catch
-  position of its own held out in front, or heights of its own. Both are
-  the owner's call.
-- **Double time.** Dropped. Its grips alternate bottom, top, and a hand
-  that is under the rifle one turn and on top of it the next trades faces
-  every half count, with no second hand on the rifle to hold it meanwhile.
-  The format has no way to say that without the hand passing through the
-  wood.
-- **Flourish.** Dropped. The reference pack has it only as a chapter title:
-  there is no written technique to build from, and a guessed one would be
-  wrong.
+- **The drop spin's hand trade** (second look, 2026-12-14). Nothing
+  changed. What reads wrong is the same two things: a hand trading faces
+  on the way into a spin from the other flat turns over beside the wood
+  (above), and the spinning hand sinks into the wood's edge as the rifle
+  rolls over it, because a key can place a hand over or under the rifle
+  but not beside it. The first has no room under the arms' limit; the
+  second needs the move format to place a hand beside the piece, which is
+  shared code the rifle should not change alone.
+- **Parallel toss.** Still not built. The coordinator's call (2026-12-14,
+  not an owner ruling): give it a catch position of its own, the rifle
+  flat and level in front of the body at chest height in the owner's catch
+  grips (left on top at the tip's edge, right under the neck), keep the
+  rifle's height table, and stay in that position after the catch. Worked
+  through, that position does not clear the body either. A level rifle
+  turning about its bolt reaches 0.43 m (butt) and 0.49 m (muzzle), and
+  each turn points both ends at the performer. With both hands on those
+  grips at chest height the bolt can be 0.45 to 0.51 m in front of the
+  body at the most (the left arm runs out first), so the muzzle comes to within an inch of the body's center plane, or past it, and the butt to within 3 inches. A 1
+  from chest height (4 ft 3 in to 4 ft 7 in) points its ends at the body
+  at 4 ft 10 in, and a 2 at 5 ft to 5 ft 3 in and at 5 ft 11 in: through the top of the
+  chest, the neck and the chin. The checks refuse it and it would read
+  as a rifle through the throat. What would work, for the owner to choose:
+  heights of its own that put every pass above the head (a 1 peaking at about 6 and a half feet, where the table has 5), or a toss that leaves and lands with the arms pushed out further
+  than the model's arms reach.
+- **Flourish.** Still not built. The coordinator asked for the most
+  common modern form from the reference pack. The pack has no form to
+  choose from: "flourishes" appears only as a chapter title for rifle,
+  flag and sabre, and once as "the catch slurred into a flourish with a
+  turn", with no description of what the rifle or the hands do. Building
+  one would be inventing choreography. It needs the owner, or a watched
+  reference, to say what a flourish is here.
 
 ## For the owner to look at
 
@@ -193,6 +235,10 @@ nobody would be holding it.
    right hand staying on the neck, the left arm down by the side.
 4. The left spin: whether "left spin" is this, and its flat left palm.
 5. A spin cued over another position spending half a count changing first.
+6. Double time: whether it is two turns a count (and the drop spin one),
+   and the right palm standing in for the alternating grips.
+7. Parallel toss: heights of its own, or leave it out.
+8. Flourish: what the move is.
 
 ## Shared files this box touched
 

@@ -9,8 +9,9 @@ says more, the code wins.
 
 Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
 `rifle.vertical` and `rifle.rightShoulder`, the rifle toss, thrown by its
-number (`rifle.toss`), the rifle's drop spin and left spin
-(`rifle.dropSpin`, `rifle.leftSpin`; [rifle.md](rifle.md) has the rifle's
+number (`rifle.toss`), the rifle's drop spin and left spin and their
+double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
+`rifle.leftDoubleTime`; [rifle.md](rifle.md) has the rifle's
 own notes); the flag's ten positions (carry, the default, to slam), its
 drop spin, its toss by number (`flag.toss`, 1 to 4) and its pop
 (`flag.pop`; [flag.md](flag.md)); and the sabre's right flat, left flat and
