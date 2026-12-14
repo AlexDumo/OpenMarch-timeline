@@ -17,7 +17,8 @@ function file(): DatabaseSync {
         CREATE TABLE timelines (id INTEGER PRIMARY KEY, name TEXT, start_beat INTEGER NOT NULL, end_beat INTEGER NOT NULL);
         CREATE TABLE timeline_transitions (
             id INTEGER PRIMARY KEY, timeline_id INTEGER NOT NULL REFERENCES timelines(id),
-            start_beat INTEGER NOT NULL, end_beat INTEGER NOT NULL);
+            start_beat INTEGER NOT NULL, end_beat INTEGER NOT NULL,
+            path_style TEXT NOT NULL DEFAULT 'direct', route_id INTEGER);
         CREATE TABLE timeline_slot_destinations (
             id INTEGER PRIMARY KEY, transition_id INTEGER NOT NULL REFERENCES timeline_transitions(id),
             slot_index INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL);
@@ -28,6 +29,9 @@ function file(): DatabaseSync {
         CREATE TABLE timeline_lanes (
             id INTEGER PRIMARY KEY, transition_id INTEGER NOT NULL REFERENCES timeline_transitions(id),
             slot_index INTEGER NOT NULL, route_id INTEGER NOT NULL);
+        CREATE TABLE timeline_routes (id INTEGER PRIMARY KEY, geometry TEXT NOT NULL);
+        CREATE TABLE timeline_route_sources (
+            id INTEGER PRIMARY KEY, route_id INTEGER NOT NULL, kind TEXT NOT NULL, source_route_id INTEGER);
         CREATE TABLE timeline_held_marks (
             id INTEGER PRIMARY KEY, marcher_id INTEGER NOT NULL, start_beat INTEGER NOT NULL, end_beat INTEGER NOT NULL);
         CREATE TABLE timeline_shape_recipes (
@@ -141,6 +145,59 @@ describe("dropMovesBeforeShowStart (fork #1764)", () => {
         ).toEqual([6]);
         expect(movesBeforeShowStartPending(db)).toBe(false);
         expect(versionMarkPending(db)).toBe(false);
+    });
+
+    it("deletes the routes only the early move walked, with their lanes and links, and keeps a route a later move still walks", () => {
+        db = file();
+        // Marcher 1 walks route 9 and marcher 2 follows route 10 over [0, 1); route 11 is walked
+        // by the [0, 1) move and by page 1's move, so it stays
+        addMove(
+            db,
+            2,
+            [0, 1],
+            [
+                [1, 300, 226],
+                [2, 322, 226],
+            ],
+        );
+        addMove(db, 3, [1, 17], [[1, 10, 10]]);
+        db.exec(`
+            INSERT INTO timeline_routes (id, geometry) VALUES (9, '{}'), (10, '{}'), (11, '{}');
+            UPDATE timeline_transitions SET path_style = 'follow_the_leader', route_id = 10 WHERE id = 2;
+            INSERT INTO timeline_lanes (transition_id, slot_index, route_id) VALUES (1, 0, 9), (1, 0, 11), (3, 0, 11);
+            INSERT INTO timeline_route_sources (route_id, kind, source_route_id)
+                VALUES (9, 'detached_from', 11), (11, 'mirror_of', 10), (11, 'pasted_from', NULL);
+        `);
+
+        dropMovesBeforeShowStart(db);
+
+        expect(rows(db, "timeline_routes").map((r) => r.id)).toEqual([11]);
+        expect(
+            rows(db, "timeline_lanes").map((r) => [
+                r.transition_id,
+                r.route_id,
+            ]),
+        ).toEqual([[3, 11]]);
+        expect(
+            rows(db, "timeline_route_sources").map((r) => [r.route_id, r.kind]),
+        ).toEqual([[11, "pasted_from"]]);
+        // Every route left is walked (E-R3)
+        expect(
+            db
+                .prepare(
+                    `SELECT r.id FROM timeline_routes r
+                      WHERE NOT EXISTS (SELECT 1 FROM timeline_lanes l
+                                          JOIN timeline_assignments a
+                                            ON a.transition_id = l.transition_id AND a.slot_index = l.slot_index
+                                         WHERE l.route_id = r.id)
+                        AND NOT EXISTS (SELECT 1 FROM timeline_transitions t
+                                         WHERE t.route_id = r.id AND t.path_style = 'follow_the_leader')`,
+                )
+                .all(),
+        ).toEqual([]);
+        expect(db.prepare("SELECT name FROM temp.sqlite_schema").all()).toEqual(
+            [],
+        );
     });
 
     it("empties the undo history, so no step puts a deleted row back, and keeps the file's version", () => {
