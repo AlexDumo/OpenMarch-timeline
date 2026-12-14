@@ -41,20 +41,32 @@
  * report (`ended`, handed to `onShapeWalkReport` listeners once the edit commits, as the turning
  * shapes' is) says whose and why. How it ends depends on why:
  *
- * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it, or it's
- *   dragged off its spot where the walk starts or off its end spot: its link and its path go, so
- *   it walks straight; the others stay linked. A Basic edit of its row does the same while the
- *   edit runs (`dropWalkLanesInTransaction`), so that end isn't in the report.
+ * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it, it's
+ *   dragged off its spot where the walk starts or off its end spot, or the designer's mark where
+ *   the walk ends is another form (P8): its link and its path go, so it walks straight; the others
+ *   stay linked. A Basic edit that deletes its row does the same while the edit runs
+ *   (`dropWalkLanesInTransaction`), so that end isn't in the report; a Basic edit that only moves
+ *   its end spot is judged here, as Expert's is.
  * - Otherwise the link row goes and the route stays as it is, so playback doesn't change: the
  *   shape's mark gone or ungrouped, a kind with no loop, a path drawn or written over the walk,
  *   the part before it unlinked, Unlink (`unlinkShapeWalksInTransaction`).
  *
  * An edit never changes anything at or before its own start (#1460): a member held after the walk
- * keeps the end spot, which a later page's edit can't reach back to. Where the designer placed or
- * turned a mark of the shape at the walk's end, the end spots are that mark's: the link leaves them
- * where they are and the walk's last leg ends on them, as playback bends it (the turning walk, P8,
- * takes it from there). The walk's own mark there (written as members left or joined) follows the
- * walk instead (`followEndMarksInTransaction`).
+ * keeps the end spot, which a later page's edit can't reach back to. The walk's own mark where it
+ * ends (written as members left or joined) follows the walk (`followEndMarksInTransaction`).
+ *
+ * **The bean** (P8, #1174). Where the designer placed or turned a mark of the shape where the walk
+ * ends (`ownsEndSpots`), the end spots are that mark's, and the walk rides the frame from the
+ * shape where it starts to that mark (`walkFrameBetween`): turned, moved, made bigger or smaller,
+ * or stretched (a round arc into an oval). The route keeps the static walk round the start shape
+ * and gets `frame` beside it; the resolver plays `push(p, walk(A, pull(B), p))`, so each member
+ * lands on its end spot exactly and the members keep their gaps on the way. The path's end is the
+ * end spot pulled into the start pose, so it plays as stored. Make shape match previous page on
+ * that mark puts the members back on the static walk's end spots (`plainWalkEndsAt`), and the
+ * frame goes with the mark. Another form there (another kind or layout, a flip) ends the walk
+ * (`anotherForm`): its members walk straight. A walk cut in two rides the frame in parts: each
+ * part its share (`framePart`), the part after the cut walking its stretch carried into the pose
+ * there (`carryPath`).
  */
 import {
     and,
@@ -71,16 +83,22 @@ import {
     createResolver,
     exactEnd,
     exactPathOnSpots,
+    frameMotion,
     retimeExactPath,
     splitExactPath,
     TICKS_PER_BEAT,
+    validateRouteFrame,
     type ExactPath,
     type Resolver,
+    type RouteFrame,
+    type RouteGeometry,
 } from "@openmarch/core";
 import * as schema from "@om-electron/database/migrations/schema";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { isUngrouped, placedOf } from "@/shapes/placed/placedBox";
 import { drawnTurnOf, withDrawnTurn } from "@/shapes/frame/drawnTurn";
+import { framePart } from "@/shapes/placed/turnPairs";
+import { carryPath, walkFrameBetween } from "@/shapes/placed/walkFrame";
 import type { KindLoop } from "@/shapes/geometry/loop";
 import {
     isWalkCount,
@@ -243,16 +261,23 @@ export type WalkEndReason =
      */
     | "offSpot"
     /** Unlinked by hand (Unlink from shape): its path stays as it plays */
-    | "unlinked";
+    | "unlinked"
+    /**
+     * The shape's own mark where the walk ends, placed by the designer, is another form (another
+     * kind or layout, flipped, no loop): the walk can't be carried onto it, so the member walks
+     * straight (P8)
+     */
+    | "anotherForm";
 
 /**
- * Why a member **leaves** its walk (D6): taken out of the shape, taken by another shape, or dragged
- * off at either end. Its link and its path go, so it walks straight; any other end keeps the route
- * as it plays (D4).
+ * Why a member **leaves** its walk (D6): taken out of the shape, taken by another shape, dragged
+ * off at either end, or the shape is another form where the walk ends (P8). Its link and its path
+ * go, so it walks straight; any other end keeps the route as it plays (D4).
  */
 export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "notMember",
     "offSpot",
+    "anotherForm",
 ]);
 
 /**
@@ -302,11 +327,17 @@ export type Derived =
           readonly spots: number;
           readonly n: number;
           /**
-           * Where the move's end spot for its slot is stored now (`deriveSites`), which the walk's
-           * path must end on; null when it isn't read, or the shape's own mark at the walk's end
+           * Where the move's end spot for its slot is stored now (`deriveSites`), which the walk
+           * must land on; null when it isn't read, or the shape's own mark at the walk's end
            * owns it (P8)
            */
           readonly endSpot?: [number, number] | null;
+          /**
+           * The frame the walk rides (P8, `deriveSites`): from the shape where the walk starts to
+           * the designer's own mark of it where the walk ends, this route's share of it for a part
+           * of a walk cut in two. Absent or null for none: the walk is static.
+           */
+          readonly frame?: RouteFrame | null;
       }
     | { readonly ended: WalkEndReason };
 
@@ -518,7 +549,7 @@ const isWalkLink = () =>
 
 /**
  * SQL: whether route `routeId` (a column) is a walk's, linked to its shape. Basic doesn't count its
- * lane as a drawn path (`basicRows.ts`): a Basic edit of its row ends the walk
+ * lane as a drawn path (`basicRows.ts`): a Basic edit that deletes its row ends the walk
  * (`dropWalkLanesInTransaction`), as a turning shape's rider lane is the shape's (#355).
  */
 export const isWalkRouteSql = (routeId: SQL): SQL =>
@@ -528,6 +559,7 @@ export const isWalkRouteSql = (routeId: SQL): SQL =>
  * **A Basic edit of a walker's row ends its walk** (#1208): the own lanes of `slots` that walk
  * round a shape go, with their routes and links, so the rows walk straight to wherever the edit
  * puts them. Walking round the shape again lays a new walk after it. Other lanes are left alone.
+ * Basic calls it for rows it deletes; an end spot it only moves is the upkeep's to judge (P8).
  */
 export async function dropWalkLanesInTransaction(
     tx: DbTransaction,
@@ -807,6 +839,99 @@ async function takenAhead(
 }
 
 /**
+ * Where the whole walk `site` is a part of ends: its own move's end, or for an earlier part of a
+ * walk cut in two its last part's, found on through the parts after it (each linked on the move
+ * starting where the one before ends). Where a part after isn't linked any more, the count the
+ * rest of the walk would end at, played at this part's pace.
+ */
+export function walkEndOfSite<
+    S extends Pick<WalkSite, "link" | "lane" | "marcherId">,
+>(site: S, everyone: readonly S[]): number | null {
+    let at = site;
+    for (let i = 0; i <= everyone.length; i++) {
+        const lane = at.lane;
+        if (!lane) return null;
+        const part = at.link.part;
+        if (!part || part.to === part.of) return lane.end;
+        const next = everyone.find(
+            (o) =>
+                o !== at &&
+                o.lane !== null &&
+                o.marcherId === at.marcherId &&
+                o.link.shapeKey === at.link.shapeKey &&
+                o.link.spots === at.link.spots &&
+                o.link.part?.of === part.of &&
+                o.link.part.from === part.to &&
+                sameBeat(o.lane.start, lane.end),
+        );
+        if (!next) {
+            const ticks = Math.round((lane.end - lane.start) * TICKS_PER_BEAT);
+            const rest = Math.round(
+                ((part.of - part.to) * ticks) / (part.to - part.from),
+            );
+            return lane.end + rest / TICKS_PER_BEAT;
+        }
+        at = next;
+    }
+    return null;
+}
+
+/**
+ * The frame the whole walk `site` is a part of rides (P8, `walkFrameBetween`): from the shape
+ * where it starts (`starting[0]`, the mark in force there) to the designer's own mark of it where
+ * the whole walk ends (`ownsEndSpots`, read against `starting`, the marks in force there now and
+ * before the edit). Null for none: no such mark, or no change of pose. `anotherForm` when that
+ * mark is another form, or a frame no route can hold.
+ */
+function walkFrameOf<S extends Pick<WalkSite, "link" | "lane" | "marcherId">>(
+    site: S,
+    everyone: readonly S[],
+    shape: readonly StoredShapeRecipe[],
+    starting: readonly (StoredShapeRecipe | undefined)[],
+): { readonly frame: RouteFrame | null } | { readonly ended: WalkEndReason } {
+    const from = starting[0];
+    const endBeat = walkEndOfSite(site, everyone);
+    const end = endBeat === null ? undefined : ownMarkAt(shape, endBeat);
+    if (!from || !end || isUngrouped(from) || !ownsEndSpots(end, starting))
+        return { frame: null };
+    const carried = walkFrameBetween(from, end);
+    if ("anotherForm" in carried) return { ended: "anotherForm" };
+    if (carried.frame && !validateRouteFrame(carried.frame).ok)
+        return { ended: "anotherForm" };
+    return { frame: carried.frame };
+}
+
+/**
+ * A walk's path `path` (the whole walk's stretch this route plays, in the pose where the whole
+ * walk starts) with the frame this route rides: the whole frame for a whole walk; for a part of a
+ * walk cut in two, its share of the frame (`framePart`) and its stretch carried into the pose
+ * where the part starts (`carryPath`), so the parts replay the whole.
+ */
+function carriedPart(
+    path: ExactPath,
+    site: Pick<WalkSite, "link">,
+    frame: RouteFrame | null,
+): { frame: RouteFrame | null; path: ExactPath } {
+    const part = site.link.part;
+    if (!frame || !part) return { frame, path };
+    const u0 = part.from / part.of;
+    const u1 = part.to / part.of;
+    return {
+        frame: framePart(frame, u0, u1),
+        path: carryPath(path, frame, u0),
+    };
+}
+
+/** Where a walk worked out as `d` lands on the field: its path's end, carried by its frame */
+export function landsAt(
+    d: Pick<Extract<Derived, { path: ExactPath }>, "path" | "frame">,
+): [number, number] {
+    const end = exactEnd(d.path);
+    const [x, y] = d.frame ? frameMotion(d.frame).push(1, end) : end;
+    return [x, y];
+}
+
+/**
  * Works out the walks of `sites` (`deriveWalk`), reading what they need once: their shapes' marks,
  * who another shape took, where the members stand where their walks start (one resolver for them
  * all), and each walk's stored end spot (`Derived.endSpot`).
@@ -849,32 +974,46 @@ export async function deriveSites(
             starts[i] ?? null,
         );
         if ("ended" in d || !site.lane) return d;
+        const shape = marks.get(site.link.shapeKey) ?? [];
+        const start = starts[i]!;
+        const starting = [
+            markInForce(shape, start),
+            before
+                ? markInForce(before.get(site.link.shapeKey) ?? [], start)
+                : undefined,
+        ];
         // A mark the designer placed at the walk's end owns the end spots there (P8); the walk's
         // own mark there doesn't
-        const shape = marks.get(site.link.shapeKey) ?? [];
         const end = ownMarkAt(shape, site.lane.end);
-        const start = starts[i]!;
-        const owned =
-            end !== undefined &&
-            ownsEndSpots(end, [
-                markInForce(shape, start),
-                before
-                    ? markInForce(before.get(site.link.shapeKey) ?? [], start)
-                    : undefined,
-            ]);
+        const owned = end !== undefined && ownsEndSpots(end, starting);
+        // The bean (P8): where the designer's own mark of the shape at the whole walk's end
+        // differs from the shape where it starts, the walk rides the frame from the one to the
+        // other; another form there can't be carried, so the member walks straight
+        const carried = walkFrameOf(site, everyone, shape, starting);
+        if ("ended" in carried) return carried;
+        const { frame, path: inPose } = carriedPart(
+            d.path,
+            site,
+            carried.frame,
+        );
+        const motion = frame ? frameMotion(frame) : null;
+        const lands = motion
+            ? motion.push(1, exactEnd(inPose))
+            : exactEnd(inPose);
         const stored =
             ends.get(slotKey(site.lane.transitionId, site.lane.slot)) ?? null;
-        // The path starts where the member stands (on its spot, within `ON_SPOT`), and ends on
+        // The path starts where the member stands (on its spot, within `ON_SPOT`), and lands on
         // its end spot where that's on the walk's end too; or, where the designer's mark owns the
-        // end spots, its last leg ends on them. Either way it plays as stored, never bent (EP-F)
+        // end spots, its last leg lands on them. Either way it plays as stored, never bent (EP-F):
+        // in a frame, its end is the end spot pulled into the pose the walk is worked out in
+        const landing =
+            stored && (owned || samePlace(stored, lands)) ? stored : null;
         const path = onTheirSpots(
-            d.path,
+            inPose,
             positionAt(site.marcherId!, site.lane.start),
-            stored && (owned || samePlace(stored, exactEnd(d.path)))
-                ? stored
-                : null,
+            landing && motion ? motion.pull(landing) : landing,
         );
-        return { ...d, path, endSpot: owned ? null : stored };
+        return { ...d, path, frame, endSpot: owned ? null : stored };
     });
     // A part whose part before ends ends with it, in order along each cut walk
     const order = sites
@@ -887,6 +1026,39 @@ export async function deriveSites(
             derived[i] = { ended: "partBeforeGone" };
     }
     return derived;
+}
+
+/**
+ * **Make shape match previous page** on shape `shapeKey`'s mark at count `beat` (P8): where each
+ * of `marcherIds` whose walk round the shape ends there (a whole walk, or a cut walk's last part)
+ * lands once that mark is gone, the walk static again: the spot it goes to round the shape where
+ * it starts. The rest aren't listed: they go back to where the mark before put them.
+ */
+export async function plainWalkEndsAt(
+    db: DbConnection | DbTransaction,
+    shapeKey: number,
+    beat: number,
+    marcherIds: readonly number[],
+): Promise<Map<number, [number, number]>> {
+    const out = new Map<number, [number, number]>();
+    if (marcherIds.length === 0 || !(await hasShapeWalks(db))) return out;
+    const ids = new Set(marcherIds);
+    const everyone = await readWalkSites(db);
+    const sites = everyone.filter(
+        (s) =>
+            s.link.shapeKey === shapeKey &&
+            s.lane !== null &&
+            s.marcherId !== null &&
+            ids.has(s.marcherId) &&
+            sameBeat(s.lane.end, beat) &&
+            (!s.link.part || s.link.part.to === s.link.part.of),
+    );
+    const derived = await deriveSites(db, sites, everyone);
+    sites.forEach((site, i) => {
+        const d = derived[i]!;
+        if (!("ended" in d)) out.set(site.marcherId!, [d.endAt[0], d.endAt[1]]);
+    });
+    return out;
 }
 
 /**
@@ -942,20 +1114,30 @@ export async function cutWalkLinkInTransaction(
     }
 }
 
-/** The stored exact paths of `routeIds`, as stored */
+/** A walk's route as stored: its exact path as written, and the frame it rides (P8) */
+interface StoredRoute {
+    readonly exact: string | null;
+    readonly frame: RouteFrame | null;
+}
+
+/** The stored exact paths and frames of `routeIds` */
 async function storedPaths(
     db: DbConnection | DbTransaction,
     routeIds: readonly number[],
-): Promise<Map<number, string | null>> {
+): Promise<Map<number, StoredRoute>> {
     const R = schema.timeline_routes;
-    const out = new Map<number, string | null>();
+    const out = new Map<number, StoredRoute>();
     if (routeIds.length === 0) return out;
     const rows = await db
-        .select({ id: R.id, exact: R.exact_path })
+        .select({ id: R.id, exact: R.exact_path, geometry: R.geometry })
         .from(R)
         .where(inArray(R.id, [...new Set(routeIds)]))
         .all();
-    for (const row of rows) out.set(row.id, row.exact);
+    for (const row of rows)
+        out.set(row.id, {
+            exact: row.exact,
+            frame: (JSON.parse(row.geometry) as RouteGeometry).frame ?? null,
+        });
     return out;
 }
 
@@ -965,6 +1147,32 @@ const samePath = (raw: string | null | undefined, path: ExactPath): boolean => {
     const written = JSON.stringify(path);
     return raw === written || JSON.stringify(JSON.parse(raw)) === written;
 };
+
+/** Whether the frame stored is `frame`, number for number (none for none) */
+const sameFrame = (
+    stored: RouteFrame | null | undefined,
+    frame: RouteFrame | null | undefined,
+): boolean => JSON.stringify(stored ?? null) === JSON.stringify(frame ?? null);
+
+/** Whether route `stored` holds the walk `d`: its path and its frame */
+const sameRoute = (
+    stored: StoredRoute | undefined,
+    d: Pick<Extract<Derived, { path: ExactPath }>, "path" | "frame">,
+): boolean =>
+    stored !== undefined &&
+    samePath(stored.exact, d.path) &&
+    sameFrame(stored.frame, d.frame);
+
+/** Where the walk stored on a route lands on the field, or null when it has no exact path */
+const storedLanding = (
+    stored: StoredRoute | undefined,
+): [number, number] | null =>
+    stored?.exact == null
+        ? null
+        : landsAt({
+              path: JSON.parse(stored.exact) as ExactPath,
+              frame: stored.frame,
+          });
 
 // ---------------------------------------------------------------------------
 // The invariant: walks are true
@@ -984,7 +1192,7 @@ export interface UntrueWalk {
 
 /** Whether a walk's end spot is where its path ends (or isn't the link's to keep) */
 const endKept = (d: Extract<Derived, { path: ExactPath }>): boolean =>
-    !d.endSpot || samePlace(d.endSpot, exactEnd(d.path));
+    !d.endSpot || samePlace(d.endSpot, landsAt(d));
 
 /**
  * Whether link `link` says the walk worked out as `d`: the same spots round, counted on a loop of
@@ -1022,7 +1230,11 @@ export async function walksAreTrue(
         sites.map((s) => s.routeId),
     );
     const out: UntrueWalk[] = [];
-    const played: { site: WalkSite; path: ExactPath }[] = [];
+    const played: {
+        site: WalkSite;
+        path: ExactPath;
+        frame: RouteFrame | null;
+    }[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
         if ("ended" in d)
@@ -1032,7 +1244,7 @@ export async function walksAreTrue(
                 problem: d.ended,
             });
         else if (
-            !samePath(stored.get(site.routeId), d.path) ||
+            !sameRoute(stored.get(site.routeId), d) ||
             !endKept(d) ||
             !linkKept(site.link, d)
         )
@@ -1041,17 +1253,24 @@ export async function walksAreTrue(
                 marcherId: site.marcherId,
                 problem: "stale",
             });
-        else played.push({ site, path: d.path });
+        else played.push({ site, path: d.path, frame: d.frame ?? null });
     });
     if (playback && played.length > 0)
         out.push(...(await offTheirSpots(db, played)));
     return out;
 }
 
-/** The walks of `played` whose paths don't start where their walkers stand, or end off their end spots */
+/**
+ * The walks of `played` whose paths don't start where their walkers stand, or don't land on their
+ * end spots (carried by their frames, P8)
+ */
 async function offTheirSpots(
     db: DbConnection | DbTransaction,
-    played: readonly { site: WalkSite; path: ExactPath }[],
+    played: readonly {
+        site: WalkSite;
+        path: ExactPath;
+        frame: RouteFrame | null;
+    }[],
 ): Promise<UntrueWalk[]> {
     const resolver = createResolver((await readTimelineTables(db)).snapshot);
     const D = schema.timeline_slot_destinations;
@@ -1073,13 +1292,13 @@ async function offTheirSpots(
     const off = (a: readonly number[], x: number, y: number) =>
         Math.hypot(a[0]! - x, a[1]! - y) > ON_ITS_SPOTS;
     const out: UntrueWalk[] = [];
-    for (const { site, path } of played) {
+    for (const { site, path, frame } of played) {
         const lane = site.lane!;
         const [x, y] = resolver.positionAt(site.marcherId!, lane.start);
         const end = endOf.get(`${lane.transitionId}:${lane.slot}`);
         const problem = off(path.from, x, y)
             ? "offStart"
-            : !end || off(exactEnd(path), end.x, end.y)
+            : !end || off(landsAt({ path, frame }), end.x, end.y)
               ? "offEnd"
               : null;
         if (problem)
@@ -1336,7 +1555,7 @@ async function endWalkInTransaction(
 function decideSites(
     ordered: readonly WalkSite[],
     derived: readonly Derived[],
-    stored: ReadonlyMap<number, string | null>,
+    stored: ReadonlyMap<number, StoredRoute>,
     everyone: readonly WalkSite[],
 ): { ends: Map<WalkSite, WalkEndReason>; moves: Set<WalkSite> } {
     const ends = new Map<WalkSite, WalkEndReason>();
@@ -1354,12 +1573,8 @@ function decideSites(
         else if (!endKept(d) && site.lane) {
             // Still where the walk left it: the end spot goes with the walk (the shape where it
             // starts was edited). Moved off it, the member leaves (D6)
-            const raw = stored.get(site.routeId);
-            if (
-                raw != null &&
-                samePlace(d.endSpot!, exactEnd(JSON.parse(raw) as ExactPath))
-            )
-                moves.add(site);
+            const was = storedLanding(stored.get(site.routeId));
+            if (was && samePlace(d.endSpot!, was)) moves.add(site);
             else ends.set(site, "offSpot");
         }
     }
@@ -1383,7 +1598,7 @@ async function writeKeptSiteInTransaction(
     tx: DbTransaction,
     site: WalkSite,
     d: Exclude<Derived, { readonly ended: WalkEndReason }>,
-    stored: ReadonlyMap<number, string | null>,
+    stored: ReadonlyMap<number, StoredRoute>,
     everyone: readonly WalkSite[],
     move: boolean,
     kept: Kept,
@@ -1394,7 +1609,7 @@ async function writeKeptSiteInTransaction(
             tx,
             transitionId: lane.transitionId,
             slotIndex: lane.slot,
-            point: exactEnd(d.path),
+            point: landsAt(d),
         });
         kept.endsMoved.push(site.routeId);
         kept.moved.push({ marcherId: site.marcherId!, beat: lane.end });
@@ -1409,8 +1624,12 @@ async function writeKeptSiteInTransaction(
             endSlot: d.endSlot,
             endAt: d.endAt,
         });
-    const pathKept = samePath(stored.get(site.routeId), d.path);
-    if (!pathKept) await writeExactPathInTransaction(tx, site.routeId, d.path);
+    // The path, and the frame it rides (P8): none takes any frame off
+    const pathKept = sameRoute(stored.get(site.routeId), d);
+    if (!pathKept)
+        await writeExactPathInTransaction(tx, site.routeId, d.path, {
+            frame: d.frame ?? null,
+        });
     // The link counts its spots on the loop as it is now (`scaledSpots`)
     if (!linkKept(site.link, d) || site.link.n === undefined) {
         const S = schema.timeline_route_sources;
@@ -1712,7 +1931,7 @@ async function joinAll(
                         .filter((j) => ids.includes(j.marcherId))
                         .map(({ marcherId, d }) => ({
                             marcherId,
-                            at: d.endAt,
+                            at: landsAt(d),
                         })),
                 });
                 if (routes.length < ids.length)

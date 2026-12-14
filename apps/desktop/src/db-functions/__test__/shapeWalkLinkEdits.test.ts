@@ -1,6 +1,11 @@
 import { expect, vi } from "vitest";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { exactEnd, type ExactPath } from "@openmarch/core";
+import {
+    exactEnd,
+    frameMotion,
+    type ExactPath,
+    type RouteGeometry,
+} from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import {
     circleSpots,
@@ -101,7 +106,8 @@ const undoGroups = async (db: DbConnection): Promise<number> =>
 
 /**
  * Every linked walk plays as stored: its path starts where its member stands where the move starts
- * and ends on its end spot, so playback never bends a walk off its shape
+ * and ends on its end spot (carried there by its frame, if it has one: P8's bean), so playback
+ * never bends a walk off its shape
  */
 async function expectPlaysAsStored(db: DbConnection) {
     const S = schema.timeline_route_sources;
@@ -112,6 +118,7 @@ async function expectPlaysAsStored(db: DbConnection) {
     const rows = await db
         .select({
             path: R.exact_path,
+            geometry: R.geometry,
             start: T.start_beat,
             end: T.end_beat,
             marcher: A.marcher_id,
@@ -144,7 +151,10 @@ async function expectPlaysAsStored(db: DbConnection) {
         expect(near(from, { x: path.from[0], y: path.from[1] }, 1e-4)).toBe(
             true,
         );
-        const end = exactEnd(path);
+        const { frame } = JSON.parse(row.geometry) as RouteGeometry;
+        const end = frame
+            ? frameMotion(frame).push(1, exactEnd(path))
+            : exactEnd(path);
         expect(near(to, { x: end[0], y: end[1] }, 1e-4)).toBe(true);
     }
 }
@@ -284,8 +294,8 @@ describeDbTests(
             members.forEach((m, i) =>
                 expect(after.positionAt(m, b.end_beat)).toEqual(before[i]),
             );
-            // Each walk goes round the edited circle and its last leg ends on the kept end spot,
-            // so it plays as stored (the playback check)
+            // Each walk goes round the edited circle in a frame that carries it onto the kept end
+            // spot (P8's bean), so it plays as stored (the playback check)
             await expectPlaysAsStored(db);
             expect(await walksAreTrue(db)).toEqual([]);
         });

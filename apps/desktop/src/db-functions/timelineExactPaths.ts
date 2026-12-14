@@ -25,6 +25,8 @@ import {
     validateRouteGeometry,
     type ExactPath,
     type Resolver,
+    type RouteFrame,
+    type RouteGeometry,
 } from "@openmarch/core";
 import { schema } from "@/global/database/db";
 import { readTimelineTables } from "@/timeline/timelineRows";
@@ -84,6 +86,11 @@ export interface ExactPathWrite {
      * caller has picked it; by default its first row in the move
      */
     assignmentId?: number;
+    /**
+     * R-21: the frame the path is walked in (a walk round a shape carried onto the designer's
+     * mark where it ends, P8); absent for none
+     */
+    frame?: RouteFrame;
 }
 
 /** What `setExactPathsInTransaction` did with each path, in the order given. */
@@ -161,7 +168,7 @@ export async function setExactPathsInTransaction({
     let resolver: Resolver | undefined;
     let marked = false;
     const out: ExactPathWritten[] = [];
-    for (const { timelineId, marcherId, path, assignmentId } of paths) {
+    for (const { timelineId, marcherId, path, assignmentId, frame } of paths) {
         let found: {
             row: typeof A.$inferSelect;
             transition: typeof T.$inferSelect;
@@ -224,7 +231,9 @@ export async function setExactPathsInTransaction({
             path,
             (transition.end_beat - transition.start_beat) * TICKS_PER_BEAT,
         );
-        const geometry = exactRouteGeometry(path);
+        const geometry: RouteGeometry = frame
+            ? { ...exactRouteGeometry(path), frame }
+            : exactRouteGeometry(path);
         assertValid(validateRouteGeometry(geometry), "route");
         const stored = {
             geometry: JSON.stringify(geometry),
@@ -248,7 +257,9 @@ export async function setExactPathsInTransaction({
                 if (lane && lane.offset_x === null) {
                     // The marcher's own path now: no shape's walk any more
                     await deleteRecipeLinksInTransaction(tx, [lane.route_id]);
-                    await writeExactPathInTransaction(tx, lane.route_id, path);
+                    await writeExactPathInTransaction(tx, lane.route_id, path, {
+                        frame: frame ?? null,
+                    });
                     return result(lane.route_id);
                 }
                 const route = (await tx

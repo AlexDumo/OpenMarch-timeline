@@ -137,6 +137,10 @@ export function framePart(
               at: [frame.at[0], frame.at[1]],
               to: [frame.to[0], frame.to[1]],
               turn: frame.turn,
+              ...(frame.scale
+                  ? { scale: [frame.scale[0], frame.scale[1]] }
+                  : {}),
+              ...(frame.axis === undefined ? {} : { axis: frame.axis }),
           }
         : part;
 }

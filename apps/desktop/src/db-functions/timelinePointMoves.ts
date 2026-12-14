@@ -411,7 +411,7 @@ const planPoint = async (
 };
 
 /**
- * Writes `plan`: the walks round a shape of the rows it changes end first (they walk straight,
+ * Writes `plan`: the walks round a shape of the rows it deletes end first (they walk straight,
  * `dropWalkLanesInTransaction`), then slot destinations, then the deleted rows (with their
  * one-slot transitions and emptied timelines, as `clearOwnPageMoves`), then the new moves, each
  * in the page's own move over its range. Deleting before adding keeps every layer free of
@@ -426,14 +426,15 @@ const writePlan = async (
         homes: [],
         slots: [],
     };
+    // A walker whose end spot only moves keeps its walk for the walk upkeep to judge, as in
+    // Expert: off its end spot it leaves and walks straight; onto the designer's mark of its shape
+    // there it rides the frame to it (P8, the bean)
     await dropWalkLanesInTransaction(
         tx,
-        [...plan.setDestinations.map(({ row }) => row), ...plan.removed].map(
-            (row) => ({
-                transitionId: row.transitionId,
-                slotIndex: row.slotIndex,
-            }),
-        ),
+        plan.removed.map((row) => ({
+            transitionId: row.transitionId,
+            slotIndex: row.slotIndex,
+        })),
     );
     for (const { row, point } of plan.setDestinations) {
         await updateTimelineSlotDestinationInTransaction({

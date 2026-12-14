@@ -5,7 +5,11 @@
  * palette's "Walk round shape" runs it until the slide gesture (P7) does.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { createResolver, type ExactPath } from "@openmarch/core";
+import {
+    createResolver,
+    type ExactPath,
+    type RouteFrame,
+} from "@openmarch/core";
 import * as schema from "@om-electron/database/migrations/schema";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { isUngrouped } from "@/shapes/placed/placedBox";
@@ -158,22 +162,31 @@ export async function writeShapeWalksInTransaction({
     const toWrite: {
         site: (typeof sites)[number];
         path: ExactPath;
+        frame: RouteFrame | null;
         n: number;
     }[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
         if ("ended" in d)
             straight.push({ marcherId: site.marcherId!, reason: d.ended });
-        else toWrite.push({ site, path: d.path, n: d.n });
+        else
+            toWrite.push({
+                site,
+                path: d.path,
+                frame: d.frame ?? null,
+                n: d.n,
+            });
     });
     const written = await setExactPathsInTransaction({
         tx,
-        // On the row picked here, so the path and its link are on the same lane
-        paths: toWrite.map(({ site, path }) => ({
+        // On the row picked here, so the path and its link are on the same lane; in the frame
+        // the walk rides onto the designer's mark where it ends, when it has one (P8)
+        paths: toWrite.map(({ site, path, frame }) => ({
             timelineId: site.timelineId,
             marcherId: site.marcherId!,
             assignmentId: site.assignmentId,
             path,
+            ...(frame ? { frame } : {}),
         })),
         skipRefused: true,
     });
