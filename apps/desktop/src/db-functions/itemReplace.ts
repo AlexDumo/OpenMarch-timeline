@@ -3,12 +3,12 @@
  * model and footprint), in one undo step (ADR 0010 D-9, amendment 2026-12-11).
  *
  * Its `items.model` changes and each of its Outline changes is resized, so the model's height is
- * the old Outline's (model props scale uniformly only, ADR 0010 amendment 2026-11-15). Its surface
- * is set as placing the model sets it (`modelPropSurface`): a flat model is a Floor prop, one that
- * stands up an obstacle, which drops a roll-out; a Platform prop stays one. Everything else stays: the item's id, so its
+ * the old Outline's (model props scale uniformly only, ADR 0010 amendment 2026-11-15). A prop with
+ * no height (a drawn or Floor prop) takes the model's own size. Everything else stays: its surface
+ * (Floor, Platform or obstacle) and roll-out, which the person can change after; the item's id, so its
  * hidden and name settings and its place in the list; its drill, with its name, moves, holds,
  * cues, tags and shape membership; its color and lock; and each Outline change's count and
- * transition. One undo brings the old model, surface and Outline back.
+ * transition. One undo brings the old model and Outline back.
  */
 import { eq, inArray } from "drizzle-orm";
 import { schema } from "@/global/database/db";
@@ -16,7 +16,6 @@ import { hasModelHeight, proportionalSize } from "@/showAssets/libraryModels";
 import type { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
 import { updateItemsInTransaction, type DatabaseItem } from "./items";
-import { modelPropSurface } from "@/items/newImportedProp";
 
 /** A model's real size, or an Outline's, in meters */
 export interface Size3 {
@@ -92,15 +91,10 @@ export async function changePropsModelInTransaction({
             out.push(item);
             continue;
         }
-        // Floor or obstacle as placing the model sets it; a Platform, chosen on purpose, stays.
-        // An obstacle drops its roll-out here (`updateItemsInTransaction`)
-        const surfaceType =
-            item.surface_type === "platform"
-                ? "platform"
-                : modelPropSurface(sizeM.height);
+        // The surface stays as it was, roll-out included; the person can change it after
         await updateItemsInTransaction({
             tx,
-            modifiedItems: [{ itemId, model, surfaceType }],
+            modifiedItems: [{ itemId, model }],
         });
         const outline = await tx
             .select()
@@ -119,7 +113,7 @@ export async function changePropsModelInTransaction({
                 })
                 .where(eq(schema.item_geometry.id, row.id))
                 .run();
-        out.push({ ...item, model, surface_type: surfaceType });
+        out.push({ ...item, model });
     }
     return out;
 }

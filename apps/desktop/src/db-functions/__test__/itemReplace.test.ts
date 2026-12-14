@@ -361,7 +361,7 @@ describeDbTests("changePropsModel", (it) => {
         expect(await getItems({ db })).toEqual(before);
     });
 
-    it("changes a model prop to another model, and a floor prop at the model's own size, standing up as an obstacle", async ({
+    it("changes a model prop to another model at the model's own size, and keeps it a Floor prop", async ({
         db,
         marchersAndPages,
     }) => {
@@ -392,11 +392,11 @@ describeDbTests("changePropsModel", (it) => {
             changes: [{ itemId: floor!.id, model: CRATE, sizeM: CRATE_SIZE }],
         });
 
-        // A model that stands up is an obstacle, as one placed from Props is
+        // The surface stays as it was, even for a model that stands up
         expect(changed).toMatchObject({
             id: floor!.id,
             model: CRATE,
-            surface_type: "obstacle",
+            surface_type: "floor",
         });
         // A model draws in its own outline: the drawn polygon goes
         expect(await getItemGeometry({ db })).toEqual([
@@ -411,7 +411,7 @@ describeDbTests("changePropsModel", (it) => {
     });
 
     testWithHistory(
-        "sets the surface as placing the model would: a rolled-out floor prop that stands up is an obstacle, and one undo brings the floor and roll-out back",
+        "keeps each prop's surface and roll-out, and one undo brings the old models back",
         async ({ db, marchersAndPages }) => {
             expect(marchersAndPages).toBeDefined();
             const beats = await beatsInOrder(db);
@@ -450,10 +450,10 @@ describeDbTests("changePropsModel", (it) => {
 
             const after = await snapshot();
             expect(after.items.map((i) => [i.id, i.surface_type])).toEqual([
-                [tarp!.id, "obstacle"],
-                [mat!.id, "floor"],
+                [tarp!.id, "floor"],
+                [mat!.id, "obstacle"],
             ]);
-            // Only a Floor prop rolls out
+            // The Floor prop still rolls out
             expect(
                 after.geometry.map((g) => [
                     g.item_id,
@@ -461,7 +461,7 @@ describeDbTests("changePropsModel", (it) => {
                     g.leading_edge,
                 ]),
             ).toEqual([
-                [tarp!.id, 0, null],
+                [tarp!.id, 1, "front"],
                 [mat!.id, 0, null],
             ]);
 

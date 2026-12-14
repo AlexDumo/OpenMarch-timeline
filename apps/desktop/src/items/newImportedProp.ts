@@ -4,10 +4,6 @@ import type { NewItemArgs } from "@/db-functions/items";
 /** Lower than this, an imported model is walked over: a Floor prop rather than an obstacle */
 export const FLOOR_PROP_MAX_HEIGHT_M = 0.05;
 
-/** A prop wearing a model of this height (m): a Floor prop if flat, else an obstacle */
-export const modelPropSurface = (height: number): "floor" | "obstacle" =>
-    height < FLOOR_PROP_MAX_HEIGHT_M ? "floor" : "obstacle";
-
 /**
  * A new prop from an imported model (fork #999): it names the show asset (`items.model`), and its
  * Outline is the model's footprint, a rectangle centered on `home` and turned `rotation` degrees,
@@ -33,7 +29,7 @@ export function newImportedProp({
     return {
         kind: "prop",
         name,
-        surfaceType: modelPropSurface(height),
+        surfaceType: height < FLOOR_PROP_MAX_HEIGHT_M ? "floor" : "obstacle",
         model: modelValue,
         home,
         beatId,
