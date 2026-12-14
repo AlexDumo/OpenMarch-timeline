@@ -1,6 +1,6 @@
 ---
 title: Follow the leader
-description: Make a line of marchers follow its leader along a trail (follow the leader, FTL, a file), ripple a line into its next form, and set which end of a line leads.
+description: Make a line of marchers follow its leader along a trail (follow the leader, FTL, a file), ripple a line into its next form, slide a circle or box round on itself, and set which end of a line leads.
 type: how-to
 covers:
   - apps/desktop/src/pathways/PathsTab.tsx
@@ -8,6 +8,9 @@ covers:
   - apps/desktop/src/pathways/OrderButtons.tsx
   - apps/desktop/src/pathways/followTool.ts
   - apps/desktop/src/pathways/followDrag.ts
+  - apps/desktop/src/pathways/followSlide.ts
+  - apps/desktop/src/shapes/geometry/loopSlide.ts
+  - apps/desktop/src/db-functions/timelineShapeWalk.ts
   - apps/desktop/src/pathways/useMarcherOrder.tsx
   - apps/desktop/src/pathways/marcherOrderStore.ts
   - apps/desktop/src/pathways/MarcherOrderOverlay.tsx
@@ -28,6 +31,7 @@ covers:
   - i18n:pathways.editor
   - i18n:pathways.order
   - i18n:pathways.trail
+  - i18n:pathways.slide
   - i18n:fieldDisplay.lineOrder
 sidebar:
   order: 1
@@ -136,6 +140,40 @@ With the line selected, its trail shows on the field. The label at the leader's 
 
 To draw the trail again, select the whole line, and nobody else, and select <Ui k="actions.path.follow" plain /> (<Kbd action="followTrail" />).
 
+## Slide a shape round
+
+A placed shape whose outline closes, such as a circle, a box outline, or a line, arc or curve drawn closed, can turn round on itself: everyone walks the same number of spots round its outline, following its curve or corners, and the shape stays where it is.
+
+**Before you start:** the shape is placed on an earlier page, and its marchers stay in it on the page you're on. A slide fills the same time a trail does.
+
+<Steps>
+
+1. Select the shape (click any of its marchers), or one of its marchers.
+
+2. In the toolbar's <Ui k="toolbar.pathsTab" plain /> tab, select <Ui k="actions.path.follow" />, or press <Kbd action="followTrail" />. The shape's outline lights up, and its marchers pulse.
+
+3. Drag any marcher along the outline. Everyone slides with it, spot by spot. The marcher you hold is ringed, and so is the spot it set off from, and a note at the pointer says how many spots. Drag on past a full loop and they go round again, up to 8 laps.
+
+4. Let go where you want them.
+
+</Steps>
+
+Over the page, each marcher walks round the shape to the spot that many on. It's one step you can undo.
+
+To slide by a number instead, type it in the bar, in spots, and press <Kbd keys="Enter" />: below 0 goes the other way round, the shape's spot count is one lap, and a number past 8 laps slides 8 laps. You can also drag the number. To leave without changing anything, press <Kbd keys="Escape" />. The <Ui k="actions.path.pen" plain /> (<Kbd action="pathPen" />) leaves the slide and starts a path for the selected marchers.
+
+Select <Ui k="actions.path.follow" plain /> again to change the slide: it opens with everyone where the slide put them. A slide of 0 puts everyone back on their own spots and takes the walk away.
+
+With the shape's marchers selected after a slide, the bar under them has <Ui k="actions.path.removeTrail" />: everyone walks straight to the same end spots. <Ui k="actions.path.reverse" plain /> is greyed out, since nobody leads a walk round a shape: slide the other way instead.
+
+The bar also says which shape the walk follows, such as “Follows Circle (page 14)”. When you change the shape on the page the slide starts from, the walk follows the new shape. How a walk keeps up with the shape and who's in it, and how to stop it following, is in [Walk round a shape](/guides/shapes/place-marchers/#walk-round-a-shape).
+
+Some things don't slide:
+
+- On the page where the shape is placed, its marchers only reach it at the end of the page, so there's nothing to slide yet. With one of them selected, <Ui k="actions.path.follow" plain /> says to go to the next page.
+- With only some of the shape's marchers selected, <Ui k="actions.path.follow" plain /> drags a trail out of them as a line.
+- It's off while a move is isolated.
+
 ## Set which end of a line leads
 
 A line's order says who is first and who is last. <Ui k="actions.path.follow" plain /> uses it to know the line, and a new line, curve or arc of those marchers keeps it ([Who goes where](/guides/shapes/#who-goes-where)). OpenMarch remembers the order a trail or a placed line or arc gives its marchers, and otherwise guesses it from where they stand. An order holds until a later shape takes the marchers, such as a box or a circle.
@@ -178,7 +216,7 @@ To check an order for a moment, hold <Kbd keys="Alt" /> with the line selected, 
 
 ## On a tablet
 
-<Ui k="actions.path.follow" plain /> and <Ui k="actions.path.setOrder" plain /> are buttons in the <Ui k="toolbar.pathsTab" plain /> tab: tap them, then drag a trail with your finger or Apple Pencil as with the mouse. In <Ui k="actions.path.setOrder" plain />, tap the marchers one at a time from the leader; the order is kept when you've tapped everyone or select <Ui k="pathways.order.doneButton" plain />. See [On a tablet](/guides/workspace/on-a-tablet/).
+<Ui k="actions.path.follow" plain /> and <Ui k="actions.path.setOrder" plain /> are buttons in the <Ui k="toolbar.pathsTab" plain /> tab: tap them, then drag a trail with your finger or Apple Pencil as with the mouse. To slide a shape round, tap one of its marchers, tap <Ui k="actions.path.follow" plain />, and drag a marcher round with your finger. In <Ui k="actions.path.setOrder" plain />, tap the marchers one at a time from the leader; the order is kept when you've tapped everyone or select <Ui k="pathways.order.doneButton" plain />. See [On a tablet](/guides/workspace/on-a-tablet/).
 
 ## Related
 
