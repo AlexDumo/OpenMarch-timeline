@@ -114,8 +114,10 @@ export const UNGROUPED_KIND = UNGROUPED_RECIPE_KIND;
 export const isUngrouped = (recipe: Pick<PlacedRecipe, "kind">): boolean =>
     recipe.kind === UNGROUPED_KIND;
 
-const same = (a: XY, b: XY) =>
+/** Whether a marcher at `a` stands on spot `b` (within `ON_SPOT`) */
+export const onSpot = (a: XY, b: XY): boolean =>
     Math.abs(a.x - b.x) <= ON_SPOT && Math.abs(a.y - b.y) <= ON_SPOT;
+const same = onSpot;
 
 /**
  * The shape a recipe describes, or null for a kind (or version) none of `kinds` draws, or a
@@ -388,7 +390,7 @@ export function piecesOntoOwnListing(
  *   it's filled; `here`: how many are filled; `relisted`: each member on its spot in `listed`, in
  *   `spots` order, or null when nobody was re-listed
  */
-function whoStands(
+export function whoStands(
     spots: readonly ShapeRecipeMember[],
     positionOf: (marcherId: number) => XY | undefined,
     carried: boolean,

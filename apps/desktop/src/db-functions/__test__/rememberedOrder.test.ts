@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DbConnection, describeDbTests } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import { standsUntil } from "@/shapes/placed/dragJudge";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import {
@@ -371,6 +373,8 @@ describeDbTests("Remembered order in the show", (it) => {
                 const [x, y] = resolver().positionAt(id, PAGE2.end);
                 return { x, y };
             },
+            standsUntil: (id) =>
+                standsUntil(resolverSpans(resolver(), id), PAGE2.end),
         });
         await moveMarchersInTarget({
             db,

@@ -34,6 +34,7 @@ import { toastTimelineError } from "./timelineErrorMessages";
 import { toastPassThrough } from "./timelinePassThrough";
 import { offerOnlyThisPage, ownMovers } from "./timelineOnlyThisPage";
 import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
+import { standsUntil } from "@/shapes/placed/dragJudge";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { editingPositionAt } from "./timelineIsolationPlan";
 import {
@@ -435,27 +436,36 @@ function beatOfTarget(target: TimelineEditTarget): number | undefined {
         .storedTimelines?.find((t) => t.id === target.timelineId)?.end;
 }
 
-/** Placed box membership for an edit, reading where marchers stand from the resolver */
+/**
+ * Placed shape membership for an edit (`boxMembershipEdit`), reading where marchers stand, and how
+ * long each stands still from the edit's count, from the resolver
+ */
 function membershipFor(
     target: TimelineEditTarget,
     moves: readonly TimelineMarcherMove[],
 ) {
     const beat = beatOfTarget(target);
     if (beat === undefined) return null;
+    // Read inside the edit, when the resolver has every earlier write but not this one
+    const resolver = () => useTimelineResolverStore.getState().resolver;
     return boxMembershipEdit({
         moves,
         beat,
-        // Read inside the edit, when the resolver has every earlier write but not this one
         positionOf: (id, at = beat) => {
-            const resolver = useTimelineResolverStore.getState().resolver;
-            if (!resolver) return undefined;
+            const r = resolver();
+            if (!r) return undefined;
             // A marcher the resolver doesn't know isn't on a spot: never fail the edit over it
             try {
-                const [x, y] = editingPositionAt(resolver, id, at);
+                const [x, y] = editingPositionAt(r, id, at);
                 return { x, y };
             } catch {
                 return undefined;
             }
+        },
+        // The show's own spans, isolated or not: how long the marcher really stands there
+        standsUntil: (id) => {
+            const r = resolver();
+            return r ? standsUntil(resolverSpans(r, id), beat) : beat;
         },
     });
 }

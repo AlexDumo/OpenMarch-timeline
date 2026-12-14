@@ -1,6 +1,7 @@
 import {
     readShapeRecipe,
     readShapeRecipesAround,
+    refitShapeMarkInTransaction,
     saveShapeRecipeInTransaction,
     type ShapeRecipeMember,
 } from "@/db-functions/shapeRecipes";
@@ -8,16 +9,23 @@ import type { DbTransaction } from "@/db-functions/types";
 import type { EditWrite } from "@/db-functions/timelineMoves";
 import type { XY } from "../types";
 import {
-    boxesAt,
-    membershipAfter,
     movedBox,
+    placedOf,
     withoutMembers,
     type MembershipChange,
     type PlacedBox,
+    type PlacedRecipe,
     type StoredParams,
 } from "./placedBox";
 import { recipeCount, sameCount } from "./recipeCount";
 import { withDrawnTurn } from "../frame/drawnTurn";
+import {
+    MARK_MOVES_WITH,
+    judgeDrag,
+    type DragJudgement,
+    type Landing,
+    type MarkRide,
+} from "./dragJudge";
 
 /**
  * `box`'s recipe with `params`, as a member drag saves it: at its own count (`own`) as it is, or
@@ -44,15 +52,6 @@ const keptAfter = (
             : box.recipe,
         change.left,
     );
-
-/**
- * `box` listed as at its own count: read at a count it's carried onto, it lists members where they
- * stand there (`boxesAt`, §9.3), its own listing beside (`ownMembers`)
- */
-const atOwnCount = (box: PlacedBox): PlacedBox =>
-    box.recipe.ownMembers
-        ? { ...box, recipe: { ...box.recipe, members: box.recipe.ownMembers } }
-        : box;
 
 /** Marchers that left a box in an edit, and the box as it was saved without them */
 export interface BoxLeave {
@@ -107,43 +106,47 @@ async function saveChange(
 }
 
 /**
- * Keeps placed boxes true to the field through a coordinate edit
- * (docs/timeline/research/shapes/07-placed-boxes.md): `afterWrite` runs inside the edit, after its
- * positions are written, and saves what the edit did to the boxes it touched, in the same undo
- * step.
+ * Keeps placed shapes true to the field through a coordinate edit
+ * (docs/timeline/research/shapes/07-placed-boxes.md, ADR 0006 §9.3): `afterWrite` runs inside the
+ * edit, after its positions are written, and saves what the edit did to the shapes its marchers
+ * are in, in the same undo step, by one rule (`judgeDrag`):
  *
- * - Every member of a box moved the same way: the box moves.
- * - Some members moved off their spots: they leave, and their spots stay as holes, with no toast
- *   (ADR 0006 §4); the shape's bar fills them (Close up). `leaves` lists them after the
- *   edit. On a page the shape is only carried onto, a member moved onto another member's spot
- *   fills it and stays (§9.3): an edit that only moves members onto each other's spots there
- *   writes nothing.
+ * - **One verdict per shape, at the playhead:** every member standing in it moved the same way,
+ *   and the shape moved; some were dragged off every spot, and they were pulled out, their spots
+ *   kept as holes with no toast (ADR 0006 §4); or some traded spots.
+ * - **Every mark the drag reached is re-fitted at its own count:** a pulled marcher leaves it; it
+ *   moves with its marchers when more than half of those standing in it traveled with their
+ *   shape (`MARK_MOVES_WITH`); otherwise marchers that traded spots are listed where they stand.
+ *   Nobody leaves a shape because the shape was moved.
+ * - **A shape that still doesn't read as its verdict at the playhead is saved there**, a new mark
+ *   of the same shape (its `shapeKey`) with no turn copied; the earlier one stays as it was.
  *
- * A box placed at an earlier count and held to this moment is saved as a copy at this edit's
- * count, a mark of the same shape (its `shapeKey`); the earlier one stays as it was.
+ * The whole edit is judged once, at `afterWrite`'s first call, when every position is written (a
+ * drag inside holds writes Held marchers to the moves arriving at their holds, and those Held
+ * from their starting spots to count 0, each in a call of its own), from the recipes as they were
+ * before it. Each dragged marcher lands where its write says (`EditWrite.landings`, else the
+ * write's count) and stands there until the end of its standing span at the playhead before the
+ * edit (`standsUntil`, from the resolver).
  *
- * The whole edit is judged once, at `afterWrite`'s first call, when every position is written
- * (a drag inside holds writes the Held ones to the moves arriving at them, apart from the rest,
- * and those Held from their starting spots to count 0, each in a call of its own), from the
- * recipes as they were before it. At the drag's count everyone the edit wrote stands where they
- * were dragged, even when nothing was written at it (all of them Held from their starting spots).
- * A count other than the drag's (count 0) is judged against the shapes as they stand there, at
- * their own count. A shape carried to the drag's count from that other count, none of whose moved
- * members was written at the drag's count, is changed only there, at its own count (as a Held
- * shape's edit is, #485).
- *
- * @param beat the moment the edit writes at
+ * @param beat the moment the edit writes at: the playhead
  * @param positionOf where a marcher stands before the edit, at `beat` unless another count is
  *   given (the resolver, which doesn't have the edit yet while it is inside its transaction)
+ * @param standsUntil the last count a marcher stands still through from `beat` on, before the
+ *   edit (`standsUntil` over the resolver's spans); without it, `beat`
+ * @param ride rule 2(b) (`MARK_MOVES_WITH`), for tests of the other option
  */
 export function boxMembershipEdit({
     moves,
     beat,
     positionOf,
+    standsUntil = () => beat,
+    ride = MARK_MOVES_WITH,
 }: {
     moves: readonly { marcherId: number; x: number; y: number }[];
     beat: number;
     positionOf: (marcherId: number, at?: number) => XY | undefined;
+    standsUntil?: (marcherId: number) => number;
+    ride?: MarkRide;
 }): {
     afterWrite: (
         tx: DbTransaction,
@@ -162,95 +165,103 @@ export function boxMembershipEdit({
         leaves,
         async afterWrite(tx, at, written, edit = [{ beat: at, ids: written }]) {
             if (judged) return false;
-            const writtenAt = (count: number) =>
-                new Set(
-                    edit.flatMap((w) =>
-                        sameCount(w.beat, count) ? w.ids : [],
-                    ),
+            // Where each written marcher's new spot starts
+            const landed = new Map<number, { at: number; to: XY }>();
+            for (const write of edit) {
+                const early = new Map(
+                    write.landings?.map((l) => [l.marcherId, l.at] as const),
                 );
-            const movedOf = (ids: ReadonlySet<number>) =>
-                new Map([...movedAll].filter(([id]) => ids.has(id)));
-            const moved = movedOf(new Set(edit.flatMap((w) => w.ids)));
-            if (moved.size === 0) return false;
+                for (const id of write.ids) {
+                    const to = movedAll.get(id);
+                    if (to && !landed.has(id))
+                        landed.set(id, { at: early.get(id) ?? write.beat, to });
+                }
+            }
+            if (landed.size === 0) return false;
             judged = true;
             const recipes = await readShapeRecipesAround({
                 db: tx,
-                marcherIds: [...moved.keys()],
+                marcherIds: [...landed.keys()],
             });
             if (recipes.length === 0) return false;
-            const others = [
-                ...new Set(
-                    edit.map((w) => w.beat).filter((b) => !sameCount(b, beat)),
-                ),
-            ];
-            const atDrag = writtenAt(beat);
-            const drag = await judgeAt(tx, {
-                // As the moves store the drag's count, when anything was written at it
-                at: edit.find((w) => sameCount(w.beat, beat))?.beat ?? beat,
-                boxes: boxesAt({ recipes, beat, positionOf }),
-                moved,
-                leaves,
-                elsewhere: (box) =>
-                    others.some((c) => sameCount(recipeCount(box.recipe), c)) &&
-                    !box.recipe.members.some(
-                        (m) =>
-                            moved.has(m.marcherId) && atDrag.has(m.marcherId),
-                    ),
-            });
-            let wrote = drag;
-            for (const count of others) {
-                const there = await judgeAt(tx, {
-                    at: count,
-                    boxes: boxesAt({
-                        recipes,
-                        beat: count,
-                        positionOf: (id) => positionOf(id, count),
-                    }),
-                    moved: movedOf(writtenAt(count)),
-                    leaves,
+            // How long each stands on its new spot: read only for marchers some shape lists
+            const listed = new Set(
+                recipes.flatMap((r) => r.members.map((m) => m.marcherId)),
+            );
+            const landings = new Map<number, Landing>();
+            for (const [id, l] of landed)
+                landings.set(id, {
+                    ...l,
+                    until: listed.has(id) ? standsUntil(id) : beat,
                 });
-                wrote ||= there;
-            }
-            return wrote;
+            const judgement = judgeDrag({
+                recipes,
+                beat,
+                landings,
+                before: (id, count) => positionOf(id, count),
+                ride,
+            });
+            // As the moves store the drag's count, when anything was written at it
+            const drag =
+                edit.find((w) => sameCount(w.beat, beat))?.beat ?? beat;
+            leaves.push(...(await writeJudgement(tx, judgement, drag)));
+            return judgement.refits.length > 0 || judgement.saves.length > 0;
         },
     };
 }
 
 /**
- * Judges `boxes` (the shapes at a count, as they stood before the edit) on `moved`, saving each
- * change at `at` and adding who left to `leaves`; a carried shape `elsewhere` says is changed at
- * another count is left alone. Whether anything was saved.
+ * Writes a drag's judgement in `tx`: every re-fitted mark in place, then each save at the drag's
+ * count `drag`. Who left a shape, and the shape as saved without them.
  */
-async function judgeAt(
+async function writeJudgement(
     tx: DbTransaction,
-    {
-        at,
-        boxes,
-        moved,
-        leaves,
-        elsewhere,
-    }: {
-        at: number;
-        boxes: readonly PlacedBox[];
-        moved: ReadonlyMap<number, XY>;
-        leaves: BoxLeave[];
-        elsewhere?: (box: PlacedBox) => boolean;
-    },
-): Promise<boolean> {
-    if (moved.size === 0) return false;
-    let wrote = false;
-    for (const shown of boxes) {
-        const own = sameCount(recipeCount(shown.recipe), at);
-        if (!own && elsewhere?.(shown)) continue;
-        // At its own count, it changes its own listing, not who stands where later
-        const box = own ? atOwnCount(shown) : shown;
-        // Members swapped by hand on a page the shape is carried onto stay in it (§9.3)
-        const carried = !own && box.carried === true;
-        const change = membershipAfter(box, moved, carried);
-        if (change.type === "none") continue;
-        const left = await saveChange(tx, at, box, own, change);
-        if (left) leaves.push(left);
-        wrote = true;
+    judgement: DragJudgement,
+    drag: number,
+): Promise<BoxLeave[]> {
+    const leaves: BoxLeave[] = [];
+    for (const refit of judgement.refits) {
+        await refitShapeMarkInTransaction(tx, {
+            id: refit.recipe.id,
+            ...(!sameParams(refit.recipe.params, refit.after.params) && {
+                params: refit.after.params,
+            }),
+            ...(refit.delta && { shift: refit.delta }),
+            left: refit.left,
+            relisted: refit.relisted,
+        });
+        const box = refit.left.length > 0 ? boxOf(refit.after) : null;
+        if (box)
+            leaves.push({
+                recipeId: refit.recipe.id,
+                beat: recipeCount(refit.recipe),
+                left: refit.left,
+                box,
+                members: refit.after.members,
+            });
     }
-    return wrote;
+    for (const save of judgement.saves) {
+        const left = await saveChange(
+            tx,
+            drag,
+            save.box,
+            save.own,
+            save.change,
+        );
+        if (left) leaves.push(left);
+    }
+    return leaves;
+}
+
+/** Two recipes' params the same, as stored */
+const sameParams = (a: unknown, b: unknown) =>
+    JSON.stringify(a) === JSON.stringify(b);
+
+/** `recipe` read back as a placed shape at its own count, or null when no one is left in it */
+function boxOf(recipe: PlacedRecipe): PlacedBox | null {
+    if (recipe.members.length === 0) return null;
+    const shape = placedOf(recipe);
+    return shape
+        ? { recipe, ...shape, endBeat: recipeCount(recipe), open: [] }
+        : null;
 }

@@ -98,6 +98,7 @@ describe("recipe writers", () => {
             "db-functions/shapeRecipes.ts:dropOrderMarksInTransaction",
             "db-functions/shapeRecipes.ts:dropUngroupedLeavers",
             "db-functions/shapeRecipes.ts:leaveShapesAtCountInTransaction",
+            "db-functions/shapeRecipes.ts:refitShapeMarkInTransaction",
             "db-functions/shapeRecipes.ts:rippleShapeRecipesInTransaction",
             "db-functions/shapeRecipes.ts:saveShapeRecipeInTransaction",
             "db-functions/shapeRecipes.ts:settleRecipesMetInTransaction",

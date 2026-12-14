@@ -3,11 +3,13 @@ import { QueryClient } from "@tanstack/react-query";
 import { type DbConnection, describeDbTests } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import { standsUntil } from "../placed/dragJudge";
 import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
 import { useBasicLocksStore } from "@/timeline/basicLocks";
 import type { PageBox } from "@/stores/TimelineSelectionStore";
@@ -108,6 +110,8 @@ for (const [mode, plan] of [
                     moves,
                     beat: 25,
                     positionOf: (id) => at(id, 25),
+                    standsUntil: (id) =>
+                        standsUntil(resolverSpans(resolver(), id), 25),
                 });
                 await moveMarchersInTarget({
                     db,
@@ -399,6 +403,8 @@ for (const [mode, plan] of [
                     moves,
                     beat: 25,
                     positionOf: (id) => at(id, 25),
+                    standsUntil: (id) =>
+                        standsUntil(resolverSpans(resolver(), id), 25),
                 });
                 await moveMarchersInTarget({
                     db,
@@ -691,6 +697,8 @@ for (const [mode, plan] of [
                         moves,
                         beat: 33,
                         positionOf: (id) => at(id, 33),
+                        standsUntil: (id) =>
+                            standsUntil(resolverSpans(resolver(), id), 33),
                     });
                     await moveMarchersInTarget({
                         db,
@@ -787,6 +795,8 @@ for (const [mode, plan] of [
                             moves,
                             beat: 9,
                             positionOf: (id, b = 9) => at(id, b),
+                            standsUntil: (id) =>
+                                standsUntil(resolverSpans(resolver(), id), 9),
                         });
                         await moveMarchersInTarget({
                             db,
