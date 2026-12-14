@@ -1,6 +1,6 @@
 import { expect, vi } from "vitest";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { exactEnd, type ExactPath } from "@openmarch/core";
+import { exactEnd, TICKS_PER_BEAT, type ExactPath } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import {
     circleSpots,
@@ -9,6 +9,8 @@ import {
     type CircleParams,
 } from "@/shapes/circle/circleGeometry";
 import { performUndo, transactionWithHistory } from "../history";
+import { exactPathFromSamples } from "@/pathways/recordedPath";
+import { writeTake, type TakeWritten } from "@/pathways/recordTakeWrite";
 import {
     deleteShapeRecipeInTransaction,
     readShapeMarks,
@@ -887,6 +889,90 @@ describeDbTests(
             expect(await links(db)).toHaveLength(2 * (N - 2));
             expect(await walksAreTrue(db)).toEqual([]);
             await expectPlaysAsStored(db);
+        });
+
+        it("a walk cut in two: an Expert move at the end of its first part is the member's own move inside the walk, so it leaves both parts (`ownMove`) and the second never starts off where it stands (fuzz seed 1759087430)", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const cut = b.start_beat + 3;
+            await splitTimelineAtBeat({ db, timelineId: b.id, beat: cut });
+            expect(await links(db)).toHaveLength(2 * N);
+            const m = members[0]!;
+            const stop = { x: CENTER.x + 3, y: CENTER.y + 7 };
+            const did = await reported(() =>
+                moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", start: cut - 1, end: cut },
+                    moves: [{ marcherId: m, ...stop }],
+                }),
+            );
+            expect(
+                did.ended.filter((e) => e.marcherId === m).map((e) => e.reason),
+            ).toEqual(["ownMove", "ownMove"]);
+            expect(did.ended.filter((e) => e.marcherId !== m)).toEqual([]);
+            expect(await links(db)).toHaveLength(2 * (N - 1));
+            expect(await walksAreTrue(db)).toEqual([]);
+            expect(near((await resolverOf(db)).positionAt(m, cut), stop)).toBe(
+                true,
+            );
+            await expectStraightOver(db, m, cut, b.end_beat);
+            await expectPlaysAsStored(db);
+        });
+
+        it("a Record take over the middle of a walk is the walker's own move there: its link ends (`ownMove`), the take plays, and the others go on round", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { shapeKey, members } = await placeCircle(db);
+            await walk(db, shapeKey, 3);
+            const { b } = await moves(db);
+            const m = members[0]!;
+            const start = b.start_beat + 2;
+            const end = b.start_beat + 6;
+            const [x, y] = (await resolverOf(db)).positionAt(m, start);
+            const to = { x: x + 12, y: y - 30 };
+            const ticks = (end - start) * TICKS_PER_BEAT;
+            const samples = [];
+            for (let tick = 0; tick <= ticks; tick += 16) {
+                const t = tick / ticks;
+                samples.push({
+                    tick,
+                    x: x + (to.x - x) * t + 10 * Math.sin(t * Math.PI),
+                    y: y + (to.y - y) * t,
+                });
+            }
+            const path = exactPathFromSamples(samples, ticks, 0.1125)!;
+            let written: TakeWritten | null = null;
+            const did = await reported(async () => {
+                written = await writeTake({
+                    database: db,
+                    start,
+                    end,
+                    paths: [{ marcherId: m, path }],
+                    moves: [{ marcherId: m, ...to }],
+                });
+            });
+            expect(written!.saved).toEqual([m]);
+            expect(did.ended).toEqual([
+                { shapeKey, marcherId: m, reason: "ownMove" },
+            ]);
+            expect(await links(db)).toHaveLength(N - 1);
+            expect(await walksAreTrue(db)).toEqual([]);
+            const r = await resolverOf(db);
+            expect(near(r.positionAt(m, end), to)).toBe(true);
+            expect(near(r.positionAt(m, b.end_beat), spots[3]!)).toBe(true);
+            const radius = radiusOf(circle, N);
+            for (const other of members.slice(1)) {
+                const [ox, oy] = r.positionAt(other, start + 1);
+                expect(Math.hypot(ox - CENTER.x, oy - CENTER.y)).toBeCloseTo(
+                    radius,
+                    6,
+                );
+            }
         });
 
         it("the walk's start mark deleted: a member the shape's earlier mark lists, on its spot there, joins", async ({
