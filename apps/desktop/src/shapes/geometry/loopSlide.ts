@@ -240,15 +240,18 @@ export function slidSpots(
     });
 }
 
+/** A slide as the bar and the pointer's note write it: below 0 with a minus sign, "−3" */
+export const signedSpots = (spots: number): string =>
+    spots < 0 ? `\u2212${-spots}` : `${spots}`;
+
 /**
- * A typed slide, or null when it isn't one: a whole number of spots either way, `maxSlide` at
- * most (0 puts everyone back on their own spots)
+ * A typed slide, or null when it isn't one: a whole number of spots either way, held to `maxSlide`
+ * as the drag is (0 puts everyone back on their own spots)
  */
 export function typedSlide(text: string, n: number): number | null {
     const trimmed = text.trim().replace(/^−/, "-");
     if (!/^[-+]?\d+$/.test(trimmed)) return null;
-    const spots = Number(trimmed);
-    if (!Number.isSafeInteger(spots) || Math.abs(spots) > maxSlide(n))
-        return null;
+    const most = maxSlide(n);
+    const spots = Math.max(-most, Math.min(most, Number(trimmed)));
     return spots === 0 ? 0 : spots;
 }

@@ -187,8 +187,10 @@ export function usePathPenActions(): void {
             toast.error(refusal, { id: "path-pen" });
             return;
         }
-        // Already drawing this kind of path: P changes nothing
-        if (now?.phase === "drawing" && !now.target.trail) return;
+        // Already drawing this kind of path: P changes nothing. A slide open (P7) is left for the
+        // pen: P draws the selection's path, as with no tool open
+        if (now?.phase === "drawing" && !now.target.trail && !now.slide) return;
+        if (now?.slide && !isPlaying) closePath();
         if (isPlaying) {
             toast.error(
                 tolgee.t(

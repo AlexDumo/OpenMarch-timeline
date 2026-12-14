@@ -74,6 +74,8 @@ export interface FollowSlide {
     readonly grab: SlideDrag | null;
     /** The member under the pointer before a grab, whose chevrons show the way to drag */
     readonly hover?: number | null;
+    /** The member the drag holds (the one pressed, or the nearest one to a press on the loop) */
+    readonly grabbed?: number | null;
     /** The selection it was opened for (`usePathPen`): selected away, it closes */
     readonly openedFor: string;
 }
@@ -311,13 +313,37 @@ export function setSlideHover(marcherId: number | null): void {
     );
 }
 
-/** A press grabbed the slide at `t` spots round the loop (`slideHit`) */
-export function grabSlide(t: number, at: XY): void {
+/**
+ * A press grabbed the slide at `t` spots round the loop (`slideHit`): on member `marcherId`, or on
+ * the loop (null), where the member standing nearest round it is the one held
+ */
+export function grabSlide(
+    t: number,
+    at: XY,
+    marcherId: number | null = null,
+): void {
     updateSlide((s, slide) => ({
         ...s,
         pointer: at,
-        slide: { ...slide, grab: slideGrab(t, slide.spots), hover: null },
+        slide: {
+            ...slide,
+            grab: slideGrab(t, slide.spots),
+            hover: null,
+            grabbed: marcherId ?? nearestMember(slide, t),
+        },
     }));
+}
+
+/** The member standing nearest `t` spots round the loop in the slide shown */
+export function nearestMember(slide: FollowSlide, t: number): number | null {
+    const { n } = slide.track;
+    let best: { d: number; id: number } | null = null;
+    for (const m of slide.base.members) {
+        const gap = Math.abs(walkEndSlot(n, m.slot, slide.spots) - t) % n;
+        const d = Math.min(gap, n - gap);
+        if (!best || d < best.d) best = { d, id: m.marcherId };
+    }
+    return best?.id ?? null;
 }
 
 /** The grabbed slide followed to the pointer at `at`: the shape slides, snapped to spots */

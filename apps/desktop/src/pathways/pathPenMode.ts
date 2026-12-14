@@ -59,7 +59,7 @@ import {
     slidePositions,
     type FollowSlide,
 } from "./followSlide";
-import { loopWaysAt } from "@/shapes/geometry/loopSlide";
+import { loopWaysAt, signedSpots } from "@/shapes/geometry/loopSlide";
 import { walkEndSlot } from "@/shapes/geometry/loopWalk";
 import {
     PATH_MENU,
@@ -541,7 +541,7 @@ class PathPenMode implements FieldMode {
             ? slideHit(s.slide, pointer.field, env.hitRadius)
             : null;
         if (!hit || usePathPenStore.getState().saving) return true;
-        grabSlide(hit.t, pointer.field);
+        grabSlide(hit.t, pointer.field, hit.marcherId);
         this.slideHeld = { start: pointer, moved: false };
         return true;
     }
@@ -1615,11 +1615,13 @@ function followDrawing(session: PathSession): FieldModeDrawing {
 }
 
 /**
- * The slide's drawing (bean council D7, P7): the loop lit as the line being worked on; the shape's
- * real marchers where the slide puts them, their start spots as ghosts once they've moved; before
- * a grab, a pulsing ring on every member (each can be grabbed) and step 4d's chevrons on the one
- * under the pointer (else the first), pointing both ways along the loop; while dragging, how far
- * by the pointer.
+ * The slide's drawing (bean council D7, P7), in the Follow tool's look (`followDrawing`): the loop
+ * lit as the line being worked on; the shape's real marchers where the slide puts them. Before a
+ * grab, a pulsing ring on every member (each can be grabbed) and step 4d's chevrons on the one under
+ * the pointer (else the first), pointing both ways along the loop. While dragging, as Follow's line-up
+ * is: a ring on every start spot round its ghost, so where everyone set off reads though another
+ * marcher stands there now, the held member's own ring on its start and on it as it goes, and how
+ * far by the pointer.
  */
 function slideDrawing(
     session: PathSession,
@@ -1633,8 +1635,16 @@ function slideDrawing(
         slide.base.members.find((m) => m.marcherId === slide.hover) ??
         slide.base.members[0]!;
     const cueAt = now[slide.base.members.indexOf(cue)]!;
+    const label = tolgee.t(
+        "pathways.rings.slide",
+        "Drag round the shape: everyone slides with it",
+    );
+    const held = grabbed ? (slide.grabbed ?? null) : null;
+    const heldAt = held === null ? null : (now[ids.indexOf(held)] ?? null);
     return {
-        outline: slide.track.points.slice(0, -1),
+        // Drawn open, its last point back on its first: a path line, solid and heavy
+        outline: slide.track.points,
+        openOutline: true,
         pathLine: "edited",
         stage: "drawing",
         spots: [],
@@ -1647,16 +1657,35 @@ function slideDrawing(
             ? { rings: slide.base.members.map((m) => m.at), ringIds: ids }
             : {}),
         ...(grabbed
-            ? {}
+            ? {
+                  memberRings: [
+                      ...slide.base.members.map((m) => ({
+                          at: m.at,
+                          marcherId: m.marcherId,
+                          kind:
+                              m.marcherId === held
+                                  ? ("own" as const)
+                                  : ("group" as const),
+                          label,
+                      })),
+                      ...(held !== null && heldAt
+                          ? [
+                                {
+                                    at: heldAt,
+                                    marcherId: held,
+                                    kind: "own" as const,
+                                    label,
+                                },
+                            ]
+                          : []),
+                  ],
+              }
             : {
                   memberRings: ids.map((id, i) => ({
                       at: now[i]!,
                       marcherId: id,
                       kind: "own" as const,
-                      label: tolgee.t(
-                          "pathways.rings.slide",
-                          "Drag round the shape: everyone slides with it",
-                      ),
+                      label,
                       pulse: true,
                   })),
                   pullArrows: loopWaysAt(
@@ -1675,19 +1704,19 @@ function slideDrawing(
     };
 }
 
-/** How far a slide goes, as the pointer's note says it: "3 spots", "15 spots · 1 lap" */
+/** How far a slide goes, as the pointer's note says it: "3 spots", "−15 spots · 1 lap" */
 export function slideCountText(spots: number, n: number): string {
     const laps = Math.floor(Math.abs(spots) / n);
     return laps > 0
         ? tolgee.t(
               "pathways.slide.countLaps",
-              "{count, plural, one {# spot} other {# spots}} · {laps, plural, one {# lap} other {# laps}}",
-              { count: spots, laps },
+              "{count, plural, one {{spots} spot} other {{spots} spots}} · {laps, plural, one {# lap} other {# laps}}",
+              { count: spots, spots: signedSpots(spots), laps },
           )
         : tolgee.t(
               "pathways.slide.count",
-              "{count, plural, one {# spot} other {# spots}}",
-              { count: spots },
+              "{count, plural, one {{spots} spot} other {{spots} spots}}",
+              { count: spots, spots: signedSpots(spots) },
           );
 }
 

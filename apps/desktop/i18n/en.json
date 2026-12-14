@@ -6423,8 +6423,8 @@
             "noneSelected": "Select a marcher on the group path to edit their line"
         },
         "slide": {
-            "count": "{count, plural, one {# spot} other {# spots}}",
-            "countLaps": "{count, plural, one {# spot} other {# spots}} · {laps, plural, one {# lap} other {# laps}}"
+            "count": "{count, plural, one {{spots} spot} other {{spots} spots}}",
+            "countLaps": "{count, plural, one {{spots} spot} other {{spots} spots}} · {laps, plural, one {# lap} other {# laps}}"
         }
     },
     "help": {

@@ -14,6 +14,7 @@ import {
     nearestRound,
     slideDragTo,
     slideGrab,
+    signedSpots,
     slidSpots,
     typedSlide,
 } from "../loopSlide";
@@ -210,9 +211,19 @@ describe("a typed slide", () => {
         expect(typedSlide("+15", N)).toBe(15);
         expect(typedSlide("0", N)).toBe(0);
         expect(typedSlide("96", N)).toBe(96);
-        expect(typedSlide("97", N)).toBeNull();
+        // Past 8 laps it's held there, as the drag is
+        expect(typedSlide("97", N)).toBe(96);
+        expect(typedSlide("−500", N)).toBe(-96);
+        expect(typedSlide("99999999999999999999", N)).toBe(96);
         expect(typedSlide("1.5", N)).toBeNull();
         expect(typedSlide("", N)).toBeNull();
         expect(typedSlide("three", N)).toBeNull();
+    });
+
+    it("is written with a minus sign below 0, and reads back as typed", () => {
+        expect(signedSpots(-3)).toBe("\u22123");
+        expect(signedSpots(0)).toBe("0");
+        expect(signedSpots(17)).toBe("17");
+        expect(typedSlide(signedSpots(-3), N)).toBe(-3);
     });
 });

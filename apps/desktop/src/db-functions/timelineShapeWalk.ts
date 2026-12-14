@@ -2,7 +2,7 @@
  * **Walk round a shape**, the writer (bean council D3, #1208): each member of a placed loop shape
  * goes the same number of spots round it over a move, as an end spot, an exact path and a link
  * (the rows are described in `shapeWalkUpkeep.ts`, which keeps them true after every edit). The
- * palette's "Walk round shape" runs it until the slide gesture (P7) does.
+ * Follow tool's slide (P7, `slideShapeRound`) writes through it.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createResolver, type ExactPath, type Resolver } from "@openmarch/core";
@@ -196,8 +196,9 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
 }
 
 /**
- * **Walk round shape** (the palette's test hook until the slide gesture, P7): shape `shapeKey`'s
- * members each go `spots` spots round its loop over the edit window `target`, as one undo step.
+ * **Walk round shape**, what the Follow tool's slide writes (P7, `slideShapeRound`): shape
+ * `shapeKey`'s members each go `spots` spots round its loop over the edit window `target`, as one
+ * undo step.
  * The shape is taken as it stands where the window starts (its mark in force there); each member
  * starts from its spot there and lands on the spot `spots` on, written as a canvas edit to the
  * window's end (`moveMarchersInTarget`, every member set, the ones landing where they stood too),

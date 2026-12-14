@@ -95,7 +95,7 @@ import {
     walkReverseReason,
     type FollowSlide,
 } from "./followSlide";
-import { maxSlide, typedSlide } from "@/shapes/geometry/loopSlide";
+import { maxSlide, signedSpots, typedSlide } from "@/shapes/geometry/loopSlide";
 import { ScrubNumber } from "@/shapes/editor/ScrubNumber";
 import {
     detachAllIdsOf,
@@ -903,13 +903,18 @@ function PathEditorBar({
                             <XIcon size={14} />
                         </IconButton>
                     </span>
-                    <Divider />
-                    <EditorButton
-                        onClick={() => runAction("applyShape")}
-                        testId="path-finish"
-                    >
-                        {tolgee.t("pathways.editor.finish", "Finish")}
-                    </EditorButton>
+                    {/* A slide is written as it's let go: nothing to finish (review, P7) */}
+                    {!session.slide && (
+                        <>
+                            <Divider />
+                            <EditorButton
+                                onClick={() => runAction("applyShape")}
+                                testId="path-finish"
+                            >
+                                {tolgee.t("pathways.editor.finish", "Finish")}
+                            </EditorButton>
+                        </>
+                    )}
                 </>
             ) : (
                 <>
@@ -1480,7 +1485,7 @@ function SlideControls({ slide }: { slide: FollowSlide }) {
             data-testid="slide-spots"
         >
             <ScrubNumber
-                display={`${slide.spots}`}
+                display={signedSpots(slide.spots)}
                 axis="x"
                 label={tolgee.t(
                     "pathways.editor.slideSpotsTip",
