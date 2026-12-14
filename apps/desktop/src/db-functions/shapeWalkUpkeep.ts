@@ -332,6 +332,13 @@ export type WalkEndReason =
      * inside the walk's move (an Expert move set there), so it has its own stop there
      */
     | "ownMove"
+    /**
+     * The designer's mark where the walk ends owns the member's end spot there, and the walk from
+     * where the member starts can't end on it (the shape turned or moved there far from where the
+     * walk lands, or the member starts on another spot than that mark has it end from): it walks
+     * straight to it
+     */
+    | "endOffWalk"
     /** Unlinked by hand (Unlink from shape): its path stays as it plays */
     | "unlinked"
     /**
@@ -352,6 +359,7 @@ export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "taken",
     "offSpot",
     "ownMove",
+    "endOffWalk",
     "anotherForm",
 ]);
 
@@ -1298,21 +1306,28 @@ function deriveSite(
     );
     const frame = "ended" in carried ? null : carried.frame;
     // The whole walk starts where its member stands and lands on its last part's end spot
-    // (`landingOf`), carried by its frame, before any part is cut from it
+    // (`landingOf`), carried by its frame, before any part is cut from it. One that can't be put on
+    // an end spot the designer set (`onTheirSpots` keeps it as it was) can't reach it: every part
+    // of it ends (`endOffWalk`), and its member walks straight
     let bent: ExactPath | null = null;
+    let offWalk = false;
     const bend = (round: ExactPath): ExactPath => {
         if ("ended" in carried || !last || last.broken) return round;
         const lane = last.last.lane!;
+        const owned = ownedAt(lane.end) !== undefined;
+        const landing = landingIn(
+            frame,
+            reads.ends.get(slotKey(lane.transitionId, lane.slot)) ?? null,
+            owned,
+            round,
+        );
         bent = onTheirSpots(
             round,
             reads.positionAt(site.marcherId!, start!),
-            landingIn(
-                frame,
-                reads.ends.get(slotKey(lane.transitionId, lane.slot)) ?? null,
-                ownedAt(lane.end) !== undefined,
-                round,
-            ),
+            landing,
         );
+        offWalk =
+            owned && landing !== null && offItsSpot(exactEnd(bent), landing);
         return bent;
     };
     const d = deriveWalk(
@@ -1337,7 +1352,15 @@ function deriveSite(
                   to: part.to / part.of,
               }
             : undefined;
-    return placeWalk(reads, site, d, frame, ownedAt(site.lane.end), whole);
+    return placeWalk(
+        reads,
+        site,
+        d,
+        frame,
+        ownedAt(site.lane.end),
+        whole,
+        offWalk,
+    );
 }
 
 /**
@@ -1366,7 +1389,8 @@ function landingIn(
  * member's spots: its share of the frame, starting where its member stands and landing on its end
  * spot, or leaving the walk (`offSpot`) where the designer's mark at its end, `end`, owns the end
  * spots and its member was dragged off its spot there. `whole`: the whole walk a part of a walk cut
- * in two is cut from.
+ * in two is cut from. `offWalk`: the whole walk can't be put on an end spot the designer set
+ * (`deriveSite`), so it ends (`endOffWalk`).
  */
 function placeWalk(
     reads: WalkReads,
@@ -1375,6 +1399,7 @@ function placeWalk(
     frame: RouteFrame | null,
     end: StoredShapeRecipe | undefined,
     whole: WholeWalk | undefined,
+    offWalk: boolean,
 ): Derived {
     const lane = site.lane!;
     const owned = end !== undefined;
@@ -1386,6 +1411,7 @@ function placeWalk(
     const frozen = end?.members.find((m) => m.marcherId === site.marcherId);
     if (owned && stored && !(frozen && samePlace(stored, [frozen.x, frozen.y])))
         return { ended: "offSpot" };
+    if (offWalk) return { ended: "endOffWalk" };
     // The path starts where the member stands (on its spot, within `ON_SPOT`), and lands on its end
     // spot (`landingOf`). Either way it plays as stored, never bent (EP-F): in a frame, its end is
     // the end spot pulled into the pose the walk is worked out in. A part of a walk cut in two is
@@ -1703,6 +1729,14 @@ const linkKept = (
 /** How far a walk's path may be off its walker's spots and still play as stored */
 const ON_ITS_SPOTS = 1e-6;
 
+/** Whether `a` is further from `spot` than a path may be and still play as stored */
+function offItsSpot(
+    a: readonly number[],
+    spot: readonly [number, number],
+): boolean {
+    return Math.hypot(a[0]! - spot[0], a[1]! - spot[1]) > ON_ITS_SPOTS;
+}
+
 /** Where in a walk's move the playback check compares the path with what plays */
 const PLAYBACK_SAMPLES = [0.25, 0.5, 0.75] as const;
 
@@ -1805,7 +1839,7 @@ async function offTheirSpots(
         .all();
     const endOf = new Map(ends.map((e) => [`${e.transitionId}:${e.slot}`, e]));
     const off = (a: readonly number[], x: number, y: number) =>
-        Math.hypot(a[0]! - x, a[1]! - y) > ON_ITS_SPOTS;
+        offItsSpot(a, [x, y]);
     const out: UntrueWalk[] = [];
     for (const { site, path, frame } of played) {
         const lane = site.lane!;

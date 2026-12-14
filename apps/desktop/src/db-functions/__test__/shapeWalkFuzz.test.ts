@@ -1502,6 +1502,40 @@ const FOUND: readonly {
     readonly steps: readonly Step[];
 }[] = [
     {
+        seed: -355262840,
+        what: "a walk cut in two, then the circle turned where it ends with each member on the spot it started from: the walk can't take them there, so every part of it ends (endOffWalk)",
+        show: "page",
+        steps: [
+            { kind: "redo" },
+            {
+                kind: "walk",
+                spots: -1,
+                next: false,
+                basic: false,
+                span: "move",
+                at: 3,
+            },
+            {
+                kind: "canvasDrag",
+                member: 7,
+                where: "mark",
+                dx: 0,
+                dy: 0,
+                basic: false,
+            },
+            {
+                kind: "canvasDrag",
+                member: 5,
+                where: "home",
+                dx: 0,
+                dy: -2,
+                basic: true,
+            },
+            { kind: "cut", at: 1, next: false },
+            { kind: "turn", angle: -Math.PI / 4 },
+        ],
+    },
+    {
         seed: 466745114,
         what: "a member's plain move from the window's start, over two pages, left over the walk",
         show: "page",
