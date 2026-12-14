@@ -147,6 +147,8 @@ describe("lane readers", () => {
             "writes any route's geometry, a frame included, keeping its lanes' Adjust",
         "db-functions/timelineRoutes.ts":
             "readRoutes leaves riders out; refusals drop riders first; a cut at a count splits the frame",
+        "db-functions/timelineShapeWalk.ts":
+            "reads only lanes whose route has a walk link (role walk), to find a walk's routes and walkers, never a rider's",
         "db-functions/timelineSplitAtBeat.ts":
             "cuts every own lane, a rider's through cutFrame (splitFrame)",
         "db-functions/timelineSplitMoves.ts":
@@ -159,6 +161,8 @@ describe("lane readers", () => {
             "a move set to follow the leader drops its riders; deleting a move deletes its lanes",
         "pathways/pathTarget.ts":
             "PathReads reads drawn lanes only, so the path tools see no rider",
+        "shapes/placed/turnSight.ts":
+            "reads which lanes ride a turn, to draw the shape between its marks and its riders' walks; writes nothing",
         "timeline/fixtures/loadTimelineFixture.ts":
             "loads fixture lanes as stored",
         "timeline/timelineHost.ts":
