@@ -117,13 +117,11 @@ function launch(source) {
     });
 }
 
-/** The shows a clip can ask for (`clip.show`): the demo, "line" (the timeline clip's show), "tempo" or "ftl". */
+/** The shows a clip can ask for (`clip.show`): the demo, "line" (the timeline clip's show) or "tempo". */
 const shows = {
     demo: DEMO,
     line: path.join(DESKTOP, "scripts/whats-new-media/line-test.dots"),
     tempo: path.join(DESKTOP, "scripts/whats-new-media/tempo-changes.dots"),
-    // A drill with several follow-the-leader moves; the guide's What's new page uses it too
-    ftl: path.join(DESKTOP, "scripts/docs-media/shows/follow-the-leader.dots"),
 };
 function showFor(name = "demo") {
     if (shows[name]) return shows[name];

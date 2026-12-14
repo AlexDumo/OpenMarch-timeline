@@ -230,6 +230,7 @@ describe("What's new slides", () => {
             "shapes",
             "follow",
             "copy",
+            "mirror",
             "view3d",
             "props",
             "tempo",
@@ -241,7 +242,15 @@ describe("What's new slides", () => {
                     preview: false,
                 }),
             ),
-        ).toEqual(["timeline", "shapes", "follow", "copy", "view3d", "props"]);
+        ).toEqual([
+            "timeline",
+            "shapes",
+            "follow",
+            "copy",
+            "mirror",
+            "view3d",
+            "props",
+        ]);
     });
 
     it("shows a slide once its feature is switched on", () => {
@@ -257,6 +266,7 @@ describe("What's new slides", () => {
             "shapes",
             "follow",
             "copy",
+            "mirror",
             "view3d",
             "props",
             "tempo",
@@ -276,6 +286,7 @@ describe("What's new slides", () => {
             "shapes",
             "follow",
             "copy",
+            "mirror",
             "view3d",
             "props",
             "tempo",

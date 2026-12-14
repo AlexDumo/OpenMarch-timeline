@@ -27,17 +27,24 @@ Each run also gets a folder, `scripts/whats-new-media/runs/<time>/` (git-ignored
 
 The clips (`clips.mjs`):
 
-| Clip       | Show                                                     | What it films                                                                                                                                                                                                                                             |
-| ---------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `timeline` | `line-test.dots`                                         | The 20-marcher drill playing in Expert mode, field and timeline: Move 1 for the whole line with Moves 2–4 nested under it; the field is zoomed in and panned so the marchers sit just above the moves, framed close enough to read the names on the slide |
-| `shapes`   | demo                                                     | A section placed in a box, then on a line, then on an arc, with the snapping guides                                                                                                                                                                       |
-| `view3d`   | demo                                                     | The 3D View in the Pro dome from a higher box angle than the press box seat, the band mid-march                                                                                                                                                           |
-| `props`    | demo                                                     | An amber riser sliding and turning along the back of the field in the 3D View, clear of every marcher (checked on every frame), from a camera high enough that the guard's flags don't rise over it; the frame follows the riser, found by its color      |
-| `tempo`    | `tempo-changes.dots`                                     | Edit music (tempo mode) in the timeline pane, measures 6–11: it plays at ♩118, slows gradually to ♩81 (a ramp), then jumps back to ♩118 on measure 10                                                                                                     |
-| `follow`   | `follow-the-leader.dots` (in `scripts/docs-media/shows`) | Page 1 playing, framed on the field from sideline to sideline: two long lines follow their leaders around an oval                                                                                                                                         |
-| `copy`     | demo                                                     | The A section copied, then pasted mirrored onto the six M marchers by the 50, who take its mirror image on side 2 and are placed                                                                                                                          |
+| Clip       | Show                 | What it films                                                                                                                                                                                                                                             |
+| ---------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeline` | `line-test.dots`     | The 20-marcher drill playing in Expert mode, field and timeline: Move 1 for the whole line with Moves 2–4 nested under it; the field is zoomed in and panned so the marchers sit just above the moves, framed close enough to read the names on the slide |
+| `shapes`   | demo                 | A section placed in a box, then on a line, then on an arc, with the snapping guides                                                                                                                                                                       |
+| `view3d`   | demo                 | The 3D View in the Pro dome from a higher box angle than the press box seat, the band mid-march                                                                                                                                                           |
+| `props`    | demo                 | An amber riser sliding and turning along the back of the field in the 3D View, clear of every marcher (checked on every frame), from a camera high enough that the guard's flags don't rise over it; the frame follows the riser, found by its color      |
+| `tempo`    | `tempo-changes.dots` | Edit music (tempo mode) in the timeline pane, measures 6–11: it plays at ♩118, slows gradually to ♩81 (a ramp), then jumps back to ♩118 on measure 10                                                                                                     |
 
 The demo is `web/public/demos/part1-demo.dots`, converted to timelines when the app opens it.
+
+Three slides use screen recordings made by hand instead, not `record.mjs`: `follow.mp4`
+(follow the leader: a trail drawn out of a line's end, then played), `copy.mp4` (a curve copied
+and pasted onto a loose group) and `mirror.mp4` (the curve pasted mirrored, its mirror point
+moved). Each was cropped to the field and toolbar, sped up where long, and encoded the same way:
+1280 × 800, 60 fps, H.264 with no audio, its last 0.6 s blended into its first frames so it
+loops, and its first frame as the WebP poster. The guide's What's new page shows the same files
+(`whats-new-follow`, `whats-new-copy` and `whats-new-mirror` in `apps/website/public/docs/media/start`).
+To change one, record it again by hand.
 
 ## Recording on a desktop machine (macOS, Windows or Linux)
 
@@ -140,8 +147,6 @@ To review hidden slides, run or build the app with `VITE_PUBLIC_WHATS_NEW_PREVIE
 - `line-test.dots`: the timeline clip's show, made in Expert mode: Move 1 (counts 9–24) for
   the whole line, with Moves 2–4 nested under it. Its undo history and music are stripped to
   keep it small.
-- `../docs-media/shows/follow-the-leader.dots`: the follow clip's show, shared with the guide's
-  `whats-new-follow` clip: Page 1 (counts 1–16) has two long follow-the-leader lines.
 - `tempo-changes.dots`: the tempo clip's show: ♩118, a gradual change from ♩118 to ♩81 over
   counts 28–34 (ending on a 2/4 bar), then ♩118 again from count 35. Its music is the first
   30 s of Sousa's _The Washington Post_ march (with a metronome), in mono; its undo history is

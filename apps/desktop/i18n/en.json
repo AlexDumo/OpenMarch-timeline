@@ -5005,15 +5005,21 @@
             "slides": {
                 "copy": {
                     "label": "Copy & paste",
-                    "media": "Copy and paste on the field: a section of six marchers on one side of the 50 is copied, six other marchers are selected, and Paste mirrored shows the section's mirror image on the other side of the 50, across a mirror point on the 50. Placing it moves the six marchers there.",
-                    "text": "Copy where a group of marchers stands and paste it onto others, or paste its mirror image onto the other side of the field.",
+                    "media": "Copy and paste on the field: a curve of marchers is copied, a loose group of marchers is selected and the curve is pasted onto them, and placing it moves them into the curve.",
+                    "text": "Copy where a group of marchers stands and paste it onto other marchers, who take the same formation.",
                     "title": "Copy and paste formations"
                 },
                 "follow": {
                     "label": "Paths",
-                    "media": "A show playing on the field: two long lines of marchers follow their leaders around an oval, each marcher turning where the one ahead of it turned, while the rest of the band moves around them.",
+                    "media": "Follow the leader on the field: a long line of marchers is selected, a trail is dragged out of the leader's end and finished, and the show plays: each marcher follows the one ahead along the trail.",
                     "text": "Drag a trail out of the end of a line, and the whole line follows its leader along it, turning at the same corners.",
                     "title": "Follow the leader"
+                },
+                "mirror": {
+                    "label": "Mirror",
+                    "media": "Paste mirrored on the field: a curve of marchers is copied and pasted mirrored onto another group. The mirror point is dragged to choose the line it mirrors across, the mirror is switched between side to side, front to back and both, and the group is placed.",
+                    "text": "Paste a formation's mirror image onto other marchers, across the 50 or any line you choose.",
+                    "title": "Paste mirrored"
                 },
                 "props": {
                     "label": "Props",

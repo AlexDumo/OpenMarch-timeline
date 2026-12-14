@@ -420,6 +420,7 @@ describe("WelcomeFlow", () => {
             "Shapes",
             "Follow the leader",
             "Copy and paste formations",
+            "Paste mirrored",
             "The 3D View",
             "Props",
             "Edit music",

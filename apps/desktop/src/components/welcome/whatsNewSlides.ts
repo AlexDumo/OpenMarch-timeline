@@ -1,5 +1,6 @@
 // The What's new slides' clips are recorded from the app by
-// scripts/whats-new-media/record.mjs; re-record them when the UI they show changes.
+// scripts/whats-new-media/record.mjs; re-record them when the UI they show changes. The
+// follow, copy and mirror clips are screen recordings made by hand (see its README).
 import timelineVideo from "@/assets/welcome/whats-new/timeline.mp4";
 import timelinePoster from "@/assets/welcome/whats-new/timeline.webp";
 import shapesVideo from "@/assets/welcome/whats-new/shapes.mp4";
@@ -14,6 +15,8 @@ import followVideo from "@/assets/welcome/whats-new/follow.mp4";
 import followPoster from "@/assets/welcome/whats-new/follow.webp";
 import copyVideo from "@/assets/welcome/whats-new/copy.mp4";
 import copyPoster from "@/assets/welcome/whats-new/copy.webp";
+import mirrorVideo from "@/assets/welcome/whats-new/mirror.mp4";
+import mirrorPoster from "@/assets/welcome/whats-new/mirror.webp";
 import { siteUrl } from "@/global/siteUrl";
 
 /** Features with a slide written before they reached main. */
@@ -71,6 +74,7 @@ export const ALL_WHATS_NEW_SLIDES: readonly WhatsNewSlide[] = [
     slide("shapes", { video: shapesVideo, poster: shapesPoster }),
     slide("follow", { video: followVideo, poster: followPoster }),
     slide("copy", { video: copyVideo, poster: copyPoster }),
+    slide("mirror", { video: mirrorVideo, poster: mirrorPoster }),
     slide("view3d", { video: view3dVideo, poster: view3dPoster }),
     slide("props", { video: propsVideo, poster: propsPoster }),
     slide("tempo", { video: tempoVideo, poster: tempoPoster }, "tempoMode"),

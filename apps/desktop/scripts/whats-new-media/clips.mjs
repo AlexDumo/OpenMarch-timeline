@@ -3,8 +3,8 @@
 // film and the window it's in) and then films itself frame by frame (`perform`, with `film`
 // from record.mjs: `freeze`, `skip`, `frame`, `hold`, `drag`). Time only moves when `film`
 // moves it, so a clip may wait in real time (for the database, the audio to start) freely.
-// `show` picks the show: the demo (web/public/demos/part1-demo.dots, converted to timelines),
-// "line" (line-test.dots, the timeline clip's show), "tempo" or "ftl" (see record.mjs). The window is 1600 × 1000 unless --window says otherwise. `pending`
+// `show` picks the show: the demo (web/public/demos/part1-demo.dots, converted to timelines) or
+// "line" (line-test.dots, the timeline clip's show). The window is 1600 × 1000 unless --window says otherwise. `pending`
 // names the PR a clip waits on:
 // it's recorded only when named.
 
@@ -810,103 +810,6 @@ export const CLIPS = [
             await page.getByTestId("timeline-play").click();
             await page.waitForTimeout(800);
             await film.hold(8 + 0.6);
-        },
-    },
-    {
-        name: "follow",
-        show: "ftl",
-        // follow-the-leader.dots, Page 1 (counts 1 to 16): two long lines follow their leaders
-        // around an oval, with the rest of the band moving around them. Plays the page, framed
-        // on the field from sideline to sideline (the pit in front of it left out).
-        async prepare({ page }) {
-            await tidy(page);
-            // The playhead out of the way of Page 1's box (box 0; the opening set has none)
-            await seekInPage(page, 2, 0.5);
-            // The "Editing …" line sits in the field's corner, in the frame
-            await page.addStyleTag({
-                content:
-                    '[data-testid="timeline-window-line"] { visibility: hidden !important; }',
-            });
-            // The field is 1800 × 960 in show units, back sideline at y 0
-            const toScreen = await fieldToScreen(page);
-            const top = toScreen({ x: 900, y: -14 });
-            const bottom = toScreen({ x: 900, y: 964 });
-            const height = bottom.y - top.y;
-            const width = height * 1.6;
-            return {
-                box: {
-                    x: even(top.x - width / 2),
-                    y: even(top.y),
-                    width: even(width),
-                    height: even(height),
-                },
-            };
-        },
-        async perform({ page, film }) {
-            await film.freeze();
-            // Page 1 from its first count, just into Page 2: about 6 s at 165 beats a minute
-            await playFrom(page, 0, 1, 0.04);
-            await film.hold(6 + 0.6);
-        },
-    },
-    {
-        name: "copy",
-        // The demo at the end of Page 2: the A section (six, on side 1) copied, then pasted
-        // mirrored onto the six M marchers by the 50, who take A's mirror image on side 2.
-        // Not frozen: the shape tool times its presses.
-        async prepare({ page, frameAround }) {
-            await tidy(page);
-            await seekInPage(page, 2, 0.98);
-            const section = async (prefix) => {
-                const ms = (await marchers(page)).filter(
-                    (m) => m.label.replace(/\d+$/, "") === prefix,
-                );
-                if (ms.length < 4) throw new Error(`no ${prefix} section`);
-                return union(...ms);
-            };
-            const a = await section("A");
-            const m = await section("M");
-            // A's mirror image across the 50, halfway along the field's width
-            const [row] = (
-                await page.evaluate(() =>
-                    window.electron.sqlProxy(
-                        "select json_data from field_properties",
-                        [],
-                        "all",
-                    ),
-                )
-            ).rows;
-            const fieldWidth = JSON.parse(row.json_data ?? row[0]).width;
-            const middle = (await fieldToScreen(page))({
-                x: fieldWidth / 2,
-                y: 0,
-            }).x;
-            const mirror = {
-                x: 2 * middle - (a.x + a.width),
-                y: a.y,
-                width: a.width,
-                height: a.height,
-            };
-            await selectSection(page, "A");
-            await page.mouse.move(800, 990);
-            await tidy(page);
-            return { box: frameAround(grow(union(a, m, mirror), 70), 720) };
-        },
-        async perform({ page, film }) {
-            await film.hold(0.7);
-            await page.keyboard.press("Control+KeyC");
-            await page.waitForTimeout(400);
-            await film.hold(0.7);
-            await selectSection(page, "M");
-            await page.mouse.move(800, 990);
-            await film.hold(0.6);
-            await page.keyboard.press("Control+Alt+KeyV");
-            await page.getByTestId("shape-tool-readout").waitFor();
-            await page.waitForTimeout(700);
-            await film.hold(1.3);
-            await page.keyboard.press("Enter");
-            await page.waitForTimeout(800);
-            await film.hold(1.6);
         },
     },
 ];

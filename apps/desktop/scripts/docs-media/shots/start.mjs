@@ -27,40 +27,6 @@ async function tidy(page) {
         .catch(() => {});
 }
 
-/** A show with several follow-the-leader moves (also the What's new walkthrough's). */
-const FTL_SHOW = "scripts/docs-media/shows/follow-the-leader.dots";
-
-/** The nth page box on the timeline, in order. */
-const pageBox = (page, n) => page.locator("[data-timeline-range-page]").nth(n);
-
-/** The playhead `fraction` of the way into the nth page box (a click in the lane under it). */
-async function seekInPage(page, n, fraction) {
-    const b = await pageBox(page, n).boundingBox();
-    if (!b) throw new Error(`no page box ${n} on the timeline`);
-    await page.mouse.click(b.x + b.width * fraction, b.y + b.height + 50);
-    await page.waitForTimeout(600);
-}
-
-/** Maps show coordinates to the screen, from the marchers standing farthest apart. */
-async function fieldToScreen(page) {
-    const ms = await page.evaluate(() =>
-        window.fieldTest
-            .marchers()
-            .filter((m) => m.onScreen)
-            .map((m) => ({ fx: m.x, fy: m.y, x: m.screen.x, y: m.screen.y })),
-    );
-    const a = ms.reduce((p, m) => (m.fx < p.fx ? m : p));
-    const b = ms.reduce((p, m) => (m.fx > p.fx ? m : p));
-    const c = ms.reduce((p, m) => (m.fy < p.fy ? m : p));
-    const d = ms.reduce((p, m) => (m.fy > p.fy ? m : p));
-    const sx = (b.x - a.x) / (b.fx - a.fx);
-    const sy = (d.y - c.y) / (d.fy - c.fy);
-    return ({ x, y }) => ({
-        x: a.x + (x - a.fx) * sx,
-        y: c.y + (y - c.fy) * sy,
-    });
-}
-
 /** The timeline a few pages into the show, nothing selected on the field. */
 async function timelineAtPage3({ page, around, wait }) {
     await wait(3000);
@@ -848,61 +814,6 @@ const shots = [
             await page.mouse.move(5, 500);
             await wait(500);
             return { box: await around(dialog, 24) };
-        },
-    },
-    {
-        id: "whats-new-follow",
-        kind: "clip",
-        show: FTL_SHOW,
-        mode: "expert",
-        // Page 1 of the follow-the-leader show (counts 1 to 16) playing: two long lines follow
-        // their leaders around an oval while the rest of the band moves around them. Framed on
-        // the field from sideline to sideline, the pit in front of it left out.
-        async setup({ page, wait }) {
-            await wait(2000);
-            await tidy(page);
-            // The playhead out of the way of Page 1's box (box 0; the opening set has none)
-            await seekInPage(page, 2, 0.5);
-            // The "Editing …" line sits in the field's corner, in the frame
-            await page.addStyleTag({
-                content:
-                    '[data-testid="timeline-window-line"] { visibility: hidden !important; }',
-            });
-            // The field is 1800 × 960 in show units, back sideline at y 0
-            const toScreen = await fieldToScreen(page);
-            const top = toScreen({ x: 900, y: -14 });
-            const bottom = toScreen({ x: 900, y: 964 });
-            const height = bottom.y - top.y;
-            const width = height * 1.6;
-            return {
-                box: {
-                    x: Math.round(top.x - width / 2),
-                    y: Math.round(top.y),
-                    width: Math.round(width),
-                    height: Math.round(height),
-                },
-            };
-        },
-        async perform({ page, film }) {
-            // Page 1 from its first count (clicking its box puts the start flag there) to just
-            // into Page 2, then Play: about 6 s at 165 beats a minute
-            await pageBox(page, 0).click();
-            await page.waitForTimeout(400);
-            await seekInPage(page, 1, 0.04);
-            const transport = await page
-                .getByTestId("timeline-transport")
-                .boundingBox();
-            await page.mouse.move(
-                transport.x + transport.width - 2,
-                transport.y + 2,
-            );
-            await page
-                .getByTestId("timeline-transport")
-                .getByRole("button", { name: /^Play/ })
-                .first()
-                .click();
-            await page.waitForTimeout(800);
-            await film.hold(6.4);
         },
     },
 ];
