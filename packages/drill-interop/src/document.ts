@@ -27,7 +27,7 @@ import {
     type PictureSlot,
     type SettingsRecord,
 } from "./settings";
-import { propFacts, settingsAtStart } from "./settingsModel";
+import { propFacts, settingsAtStart, wornImageOf } from "./settingsModel";
 import { readAudioSync } from "./sync";
 import { readFieldObjects, type DrillFieldText } from "./text";
 
@@ -311,6 +311,12 @@ async function parseDrill(
     }
     fillFollowGroups(sets, performerTracks, grid);
     const productionNotes = extractProductionNotes(sets);
+    // The picture each performer wears at the start, as a prop's is named
+    const start = settingsAtStart(settings);
+    for (const p of [...performers, ...supplemental]) {
+        const image = wornImageOf(start.get(p.id), pictureSlots ?? []);
+        if (image !== undefined) p.wornImage = image;
+    }
     const kept = [...performers, ...supplemental, ...props];
     if (palette) colorMarkers(kept, pages, palette);
     // A cast member that is a prop is not one the continuity is for

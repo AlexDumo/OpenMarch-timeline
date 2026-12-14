@@ -44,6 +44,7 @@ import {
     planDrillImport,
     withPropModels,
     sizeInferredNotices,
+    standInNotices,
     type DrillImportNotice,
     type DrillImportPlan,
     type PlannedPage,
@@ -133,11 +134,16 @@ export async function planDrillAppendInTransaction(
     const match = await matchByDrillNumber(t, drill, pageName);
     const { matched, refusals } = match;
     // A prop the show already has keeps its own size and look: only the props it adds count
+    const adds = show.props.filter((p) => !matched.has(p.id));
     const notices = [
         ...match.notices.filter(
-            (n) => n.kind !== "sizeInferred" && !n.kind.startsWith("picture"),
+            (n) =>
+                n.kind !== "sizeInferred" &&
+                n.kind !== "propsStandIn" &&
+                !n.kind.startsWith("picture"),
         ),
-        ...sizeInferredNotices(show.props.filter((p) => !matched.has(p.id))),
+        ...sizeInferredNotices(adds),
+        ...standInNotices(adds),
         ...pictureNotices(
             show,
             firstPropNumber,
