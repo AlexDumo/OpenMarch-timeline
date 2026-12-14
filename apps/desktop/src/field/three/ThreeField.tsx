@@ -72,6 +72,7 @@ import {
 import { lockedShapeAt, lockedShapeOf } from "@/shapes/placed/lockedShapePress";
 import { flashShapeLock } from "@/shapes/editor/ShapeLockedNote";
 import {
+    drawnInBetween,
     drawnPlacedBoxes,
     PlacedBoxesOverlay,
     openSpotAt,
@@ -814,6 +815,7 @@ function ThreeFieldView() {
                 selectionPivot: () => editor.selectionPivot(),
                 modeDrawing: () => editor.modeDrawing(),
                 placedBoxes: drawnPlacedBoxes,
+                inBetween: drawnInBetween,
                 items,
                 propTool: () => editor.propToolShape(),
                 fieldImage: () => latest.current.fieldImage,

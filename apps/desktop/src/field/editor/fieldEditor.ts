@@ -427,7 +427,15 @@ export type FieldCursor =
 export type FieldModeDrawing = {
     outline: readonly FieldPoint[] | null;
     spots: readonly FieldPoint[];
-    walks: readonly { from: FieldPoint; to: FieldPoint }[];
+    /**
+     * A line from each marcher to its spot; one that turns with its shape (a rider, #355) runs
+     * through `via` on its way
+     */
+    walks: readonly {
+        from: FieldPoint;
+        to: FieldPoint;
+        via?: readonly FieldPoint[];
+    }[];
     handles: readonly FieldPoint[];
     /** Handles that add a point (a line's segment midpoints, #524), drawn smaller and round */
     addHandles?: readonly FieldPoint[];

@@ -27,7 +27,13 @@ export function SelectWholeShape() {
     const partOf = placedBoxesAt(beat).find((b) =>
         b.recipe.members.some((m) => ids.has(m.marcherId)),
     );
-    if (!partOf) return null;
+    // All of it selected already: part way through a move that turns it or walks round it, the
+    // field outlines it where it stands, with no editor (bean council P9), and there's nothing to add
+    const whole =
+        partOf &&
+        partOf.recipe.members.length === ids.size &&
+        partOf.recipe.members.every((m) => ids.has(m.marcherId));
+    if (!partOf || whole) return null;
     return (
         <div className="flex flex-col gap-8" data-testid="shape-tool-section">
             <h5 className="text-h5">

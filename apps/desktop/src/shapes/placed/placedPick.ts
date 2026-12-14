@@ -20,6 +20,12 @@ import { liveTargets } from "./liveBox";
 import type { PlacedBox } from "./placedBox";
 import { placedOrderChoice } from "./placedOrder";
 import { useBoxSelectionStore } from "./boxSelectionStore";
+import {
+    editedCount,
+    turnWalks,
+    withTurnWalks,
+    type TurnWalk,
+} from "./turnSight";
 
 /**
  * Who goes where by hand and Preview on a selected placed shape (09-who-goes-where.md):
@@ -236,13 +242,18 @@ export function placedPickDrawing<D extends FieldModeDrawing>(
         ringIds: ids,
         // The spots, for picking them; the members stand on them
         ...(picking ? { spots: spotsOf(box) } : {}),
-        // At rest, each member's walk from where they start to where they stand in the shape
+        // At rest, each member's walk from where they start to where they stand in the shape;
+        // round the turn for those who ride one into it (#355)
         ...(atRest
             ? {
-                  walks: box.recipe.members.map((m, i) => ({
-                      from: rings[i]!,
-                      to: { x: m.x, y: m.y },
-                  })),
+                  walks: withTurnWalks(
+                      box.recipe.members.map((m, i) => ({
+                          from: rings[i]!,
+                          to: { x: m.x, y: m.y },
+                          marcherId: m.marcherId,
+                      })),
+                      { into: turnWalksInto(box), out: [] },
+                  ),
               }
             : {}),
     };
@@ -269,7 +280,10 @@ let last: {
     value: FieldModeDrawing;
 } | null = null;
 
-/** With the move previewed part way, the marchers walking from their start to their spot */
+/**
+ * With the move previewed part way, the marchers walking from their start to their spot: round
+ * the turn, for those who ride one into it (#355)
+ */
 function finish<D extends FieldModeDrawing>(
     drawing: D,
     box: PlacedBox,
@@ -279,12 +293,28 @@ function finish<D extends FieldModeDrawing>(
     return previewDrawing(drawing, t, () => {
         const ids = box.recipe.members.map((m) => m.marcherId);
         const starts = startsOf(box, ids);
+        const turning = new Map(
+            turnWalksInto(box).map((w) => [w.marcherId, w]),
+        );
         return box.recipe.members.map((m, i) => ({
             id: m.marcherId,
             from: starts[i]!,
             to: { x: m.x, y: m.y },
+            ...(turning.has(m.marcherId) && {
+                at: turning.get(m.marcherId)!.at,
+            }),
         }));
     });
+}
+
+/** The walks of `box`'s members that ride a turn into its mark as it's stored (#355) */
+function turnWalksInto(box: PlacedBox): TurnWalk[] {
+    return turnWalks({
+        box,
+        params: box.params,
+        spots: box.recipe.members,
+        count: editedCount(box),
+    }).into;
 }
 
 /**

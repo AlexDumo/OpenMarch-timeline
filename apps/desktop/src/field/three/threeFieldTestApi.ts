@@ -7,6 +7,7 @@ import { fieldEditTestState } from "@/field/editMode/fieldEditTestApi";
 import { useShapeGuidesStore } from "@/shapes/field/shapeGuides";
 import { resolveMarcherLook } from "@/entity-components/appearance";
 import type { FieldModeDrawing, FieldPoint } from "@/field/editor/fieldEditor";
+import type { InBetweenDrawing } from "@/shapes/placed/PlacedBoxesOverlay";
 import type {
     FieldTestApi,
     FieldTestGesture,
@@ -68,6 +69,8 @@ export type ThreeFieldState = {
     modeDrawing(): FieldModeDrawing | null;
     /** The placed boxes outlined on the field (#204). */
     placedBoxes(): readonly FieldTestPlacedBox[];
+    /** The selected shape part way through a turn, as outlined (#355), or null. */
+    inBetween(): InBetweenDrawing | null;
     /** The items drawn (C2.1). */
     items: FieldItems;
     /** The editor's prop tool, or null when it's off (C2.1). */
@@ -181,6 +184,20 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
                 label,
                 rect: { ...rect },
             })),
+        inBetween: () => {
+            const between = field.inBetween();
+            return (
+                between && {
+                    role: between.role,
+                    shapeKey: between.shapeKey,
+                    from: between.from,
+                    to: between.to,
+                    progress: between.p,
+                    corners: between.corners.map(({ x, y }) => ({ x, y })),
+                    open: between.open,
+                }
+            );
+        },
         items: () => itemsOnScreen(field),
         propTool: () => propToolOf(field),
     };
@@ -243,9 +260,10 @@ function shapeOverlayOf(field: ThreeFieldState): FieldTestShapeOverlay | null {
     return {
         outline: drawing.outline && drawing.outline.map(copy),
         spots: drawing.spots.map(copy),
-        walks: drawing.walks.map(({ from, to }) => ({
+        walks: drawing.walks.map(({ from, to, via }) => ({
             from: copy(from),
             to: copy(to),
+            ...(via ? { via: via.map(copy) } : {}),
         })),
         handles: drawing.handles.map(screen),
         addHandles: (drawing.addHandles ?? []).map(screen),
