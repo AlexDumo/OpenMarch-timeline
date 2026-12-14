@@ -329,6 +329,10 @@ export const POSITION_KEYS = [
     "flag.dropSpin",
     "flag.pop",
     "flag.toss",
+    "flag.doubleTime",
+    "flag.cone",
+    "flag.carve",
+    "flag.toss45",
     "rifle.rightFlat",
     "rifle.leftFlat",
     "rifle.vertical",
@@ -336,11 +340,14 @@ export const POSITION_KEYS = [
     "rifle.toss",
     "rifle.rightShoulder",
     "rifle.leftSpin",
+    "rifle.doubleTime",
+    "rifle.leftDoubleTime",
     "sabre.rightFlat",
     "sabre.leftFlat",
     "sabre.vertical",
     "sabre.dropSpin",
     "sabre.leftSpin",
+    "sabre.flourish",
     "sabre.toss",
     "sabre.bladeToss",
 ] as const;
@@ -352,6 +359,7 @@ export type PositionKey = (typeof POSITION_KEYS)[number];
  */
 export const POSITION_TOSS_MAX: Partial<Record<PositionKey, number>> = {
     "flag.toss": 4,
+    "flag.toss45": 4,
     "rifle.toss": 10,
     "sabre.toss": 10,
     "sabre.bladeToss": 3,

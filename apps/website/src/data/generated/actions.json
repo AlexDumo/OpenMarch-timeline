@@ -691,7 +691,7 @@
         "bindings": []
     },
     "cueNaturalLength": {
-        "label": "Set toss to its natural length",
+        "label": "Set cue to its natural length",
         "category": "batchEdit",
         "bindings": []
     },
@@ -3976,6 +3976,26 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "positionFlagDoubleTime": {
+        "label": "Position: Flag double time",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionFlagCone": {
+        "label": "Position: Flag cone",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionFlagCarve": {
+        "label": "Position: Flag carve",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionFlagToss45": {
+        "label": "Position: Flag 45 toss",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "positionRifleRightFlat": {
         "label": "Position: Rifle right flat",
         "category": "batchEdit",
@@ -4011,6 +4031,16 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "positionRifleDoubleTime": {
+        "label": "Position: Rifle double time",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionRifleLeftDoubleTime": {
+        "label": "Position: Rifle left double time",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "positionSabreRightFlat": {
         "label": "Position: Sabre right flat",
         "category": "batchEdit",
@@ -4033,6 +4063,11 @@
     },
     "positionSabreLeftSpin": {
         "label": "Position: Sabre left spin",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionSabreFlourish": {
+        "label": "Position: Sabre flourish",
         "category": "batchEdit",
         "bindings": []
     },

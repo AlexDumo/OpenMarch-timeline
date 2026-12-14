@@ -20,6 +20,10 @@ import { useCueSelectionStore } from "@/cues/cueSelectionStore";
 import { publishCueCommands } from "@/cues/latestCueCommands";
 import type { CueCommands } from "@/cues/useCueCommands";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import {
+    notifyActionHandlersChanged,
+    registerActionHandler,
+} from "@/shortcuts/registry";
 import { EquipmentLaneView } from "../EquipmentLane";
 import { barName } from "../cueLaneParts";
 
@@ -405,6 +409,56 @@ describe("the Position lane (fork #1297)", () => {
         // with room, the name, and no tooltip
         expect(bar(container, 3).textContent).toBe("Right shoulder");
         expect(bar(container, 3).title).toBe("");
+    });
+
+    it("a flourish's end can't be dragged under the three counts it needs, and its menu greys shorter lengths", async () => {
+        const sabre = {
+            ...cue(9, 0, "x"),
+            type: "equipment",
+            value: "builtin:equipment.sabre",
+        };
+        const flourish = {
+            ...cue(2, 12, "x", { length: 5 }),
+            value: "builtin:sabre.flourish",
+        };
+        const { container, getByTestId } = renderLane([sabre, flourish]);
+        expect(bar(container, 2).textContent).toBe("Flourish");
+        await act(async () => {
+            fireEvent.pointerDown(endOf(container, 2), {
+                ...pointer,
+                clientX: 500,
+            });
+        });
+        await act(async () => {
+            fireEvent.pointerMove(window, { ...pointer, clientX: 300 });
+            fireEvent.pointerUp(window, { ...pointer, clientX: 300 });
+        });
+        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 3 }]);
+        const unregister = registerActionHandler("cueMakeMomentary", {
+            run: () => {},
+            isEnabled: () => true,
+        });
+        try {
+            await act(async () => {
+                fireEvent.contextMenu(bar(container, 2), {
+                    clientX: 300,
+                    clientY: 30,
+                });
+            });
+            expect(
+                getByTestId("cue-menu-momentary-2").getAttribute(
+                    "aria-disabled",
+                ),
+            ).toBe("true");
+            expect(
+                getByTestId("cue-menu-momentary-4").getAttribute(
+                    "aria-disabled",
+                ),
+            ).toBeNull();
+        } finally {
+            unregister();
+            notifyActionHandlersChanged();
+        }
     });
 
     it("names a toss stored under its old id with its number", () => {

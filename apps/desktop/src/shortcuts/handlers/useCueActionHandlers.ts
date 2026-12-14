@@ -50,6 +50,7 @@ import {
 import { setEquipmentIcons } from "@/field/fieldShow";
 import {
     isMomentaryOnly,
+    minLengthOf,
     positionValueId,
     tossNumberOf,
     tossTurnsField,
@@ -233,6 +234,7 @@ const END_REASONS = {
     pastNext: "cues.reason.endPastNext",
     endsThere: "cues.reason.endsAtPlayhead",
     lastingOnly: "cues.reason.facingLasting",
+    tooShort: "cues.reason.tooShort",
 } as const;
 
 /** Whether a value names a show asset (`library:<id>@<hash>`), as a show flag's does */
@@ -629,6 +631,17 @@ export function useCueActionHandlers() {
             disabledReason: cueWhy ?? lastingOnly,
         },
     );
+    // What the lane's menu reads for a length under the picked cue's least (a flourish's 3)
+    const leastLength = positionCue ? minLengthOf(positionCue.value) : 1;
+    useEffect(() => {
+        setActionParamsNow(
+            "cueMakeMomentary",
+            leastLength > 1
+                ? { length: { range: { min: leastLength } } }
+                : null,
+        );
+        return () => setActionParamsNow("cueMakeMomentary", null);
+    }, [leastLength]);
     useActionHandler("cueMoveToPlayhead", () => commands.moveToPlayhead(), {
         enabled:
             editable &&
@@ -734,7 +747,9 @@ export function useCueActionHandlers() {
                 ? undefined
                 : endRefused === "lastingOnly" && visibleCue
                   ? tolgee.t("cues.reason.visibleLasting")
-                  : tolgee.t(END_REASONS[endRefused])),
+                  : tolgee.t(END_REASONS[endRefused], {
+                        count: leastLength,
+                    })),
     });
     useActionHandler("cueDelete", () => commands.deleteCue(), {
         enabled: editable,

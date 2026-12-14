@@ -415,3 +415,100 @@ test("the command bar puts the toss typed in full first, not the pop toss", asyn
             }),
         ]);
 });
+
+// A value with a least length (`CueValue.minLength`): a sabre flourish needs 3 counts
+test.describe("with the flag given a sabre", () => {
+    const SABRE = [
+        ...SHOW,
+        `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label)
+         VALUES (800, 'equipment', 1, 'builtin:equipment.sabre', '{}', NULL, NULL, 'G1')`,
+        "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (800, 4)",
+    ];
+    const placeFlourish = async (page: Page) => {
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await clickMarcher(page, "G1");
+        await palette(page, "Position: Sabre flourish");
+        await expect(page.getByRole("option").first()).toHaveText(
+            /^Position: Sabre flourish/,
+        );
+        await page.keyboard.press("Enter");
+    };
+    const flourishLength = async (show: Show) =>
+        (await positionCues(show)).find(
+            (c) => c.value === "builtin:sabre.flourish",
+        )?.length;
+
+    test.describe("and nothing after", () => {
+        test.use({ seedSql: SABRE });
+
+        test("a flourish is placed at its three counts, and its end can't be dragged under them", async ({
+            show,
+        }) => {
+            const { page } = show;
+            await placeFlourish(page);
+            await expect.poll(() => flourishLength(show)).toBe(3);
+            const cue = page.getByTestId("position-lane-cue").first();
+            await expect(cue).toHaveText("Flourish");
+            await waitForIdle(page);
+            const box = (await cue.boundingBox())!;
+            const perCount = box.width / 3;
+            await cue.hover();
+            const grip = (await cue
+                .getByTestId("position-lane-cue-end")
+                .boundingBox())!;
+            const from = {
+                x: grip.x + grip.width / 2,
+                y: grip.y + grip.height / 2,
+            };
+            // out two counts, then back past its start: it stops at three
+            await page.mouse.move(from.x, from.y);
+            await page.mouse.down();
+            await page.mouse.move(from.x + perCount * 2, from.y, { steps: 8 });
+            await page.mouse.up();
+            await expect.poll(() => flourishLength(show)).toBe(5);
+            await waitForIdle(page);
+            await cue.hover();
+            const wide = (await cue
+                .getByTestId("position-lane-cue-end")
+                .boundingBox())!;
+            await page.mouse.move(wide.x + wide.width / 2, from.y);
+            await page.mouse.down();
+            await page.mouse.move(box.x - perCount, from.y, { steps: 12 });
+            await page.mouse.up();
+            await expect.poll(() => flourishLength(show)).toBe(3);
+            // its menu greys the lengths under three, and says why
+            await waitForIdle(page);
+            await cue.click({ button: "right" });
+            await expect(
+                page.getByTestId("cue-menu-momentary-2"),
+            ).toHaveAttribute("aria-disabled", "true");
+            await expect(
+                page.getByTestId("cue-menu-momentary-4"),
+            ).not.toHaveAttribute("aria-disabled", "true");
+        });
+    });
+
+    test.describe("and a position two counts on", () => {
+        test.use({
+            seedSql: [
+                ...SABRE,
+                `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label)
+                 VALUES (801, 'position', 11, 'builtin:sabre.vertical', '{}', NULL, NULL, 'G1')`,
+                "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (801, 4)",
+            ],
+        });
+
+        test("a flourish with no room for its three counts isn't placed, and says so", async ({
+            show,
+        }) => {
+            const { page } = show;
+            await placeFlourish(page);
+            await expect(
+                page.getByText(/no room for the 3 counts it needs/),
+            ).toBeVisible();
+            await waitForIdle(page);
+            expect(await flourishLength(show)).toBeUndefined();
+        });
+    });
+});

@@ -85,6 +85,7 @@ import { cueEdgeDrag, cueNeighbours, turnCounts } from "@/cues/cueEdges";
 import {
     cueNaturalLength,
     isMomentaryOnly,
+    minLengthOf,
     positionKeyOf,
     positionRoom,
     tossNumberOf,
@@ -650,6 +651,8 @@ export function EquipmentLaneView({
                 previous: near.previous === null ? null : specAt(near.previous),
                 delta: landAt(ev, axis.toView(edgeAt), offset),
                 momentaryOnly,
+                // a value that needs some counts to play whole (a flourish's 3) keeps them
+                minLength: kind === "position" ? minLengthOf(cue.value) : 1,
             });
             return {
                 ...edged,
@@ -1427,7 +1430,14 @@ function CueMenuView({
                             testId={`cue-menu-momentary-${length}`}
                             reason={
                                 isActionEnabled("cueMakeMomentary")
-                                    ? null
+                                    ? position &&
+                                      length < minLengthOf(position.value)
+                                        ? t("cues.reason.tooShort", {
+                                              count: minLengthOf(
+                                                  position.value,
+                                              ),
+                                          })
+                                        : null
                                     : (actionDisabledReason(
                                           "cueMakeMomentary",
                                       ) ?? null)

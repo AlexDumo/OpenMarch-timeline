@@ -1,0 +1,333 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { cueLibraryValue } from "@openmarch/core";
+import type { DatabaseCue } from "@/db-functions/cues";
+import { compileShowCues } from "../showCues";
+import { cueEdgeDrag, endAtCount } from "../cueEdges";
+import {
+    cueNaturalLength,
+    followNaturalLength,
+    minLengthOf,
+    naturalLengthAt,
+    newPositionLength,
+    planPositionValue,
+    positionAfter,
+    positionAlready,
+    splitByFit,
+} from "../position";
+
+/**
+ * A rifle (1), two flags (2, 3) and a sabre (4, a guard member given one on count 0) over 32
+ * counts at 120 bpm; counts 0–31 are beat ids 100–131.
+ */
+const MARCHERS = [
+    { id: 1, section: "Rifle" },
+    { id: 2, section: "Color Guard" },
+    { id: 3, section: "Color Guard" },
+    { id: 4, section: "Color Guard" },
+];
+const BEATS = [
+    { id: 1, position: 0, duration: 0 },
+    ...Array.from({ length: 32 }, (_, c) => ({
+        id: 100 + c,
+        position: c + 1,
+        duration: 0.5,
+    })),
+];
+const beatOf = (count: number) => 100 + count;
+const countOf = (beatId: number) => beatId - 100;
+const value = (key: string) => `builtin:${key}`;
+
+let nextId = 1;
+const stored = (
+    count: number,
+    key: string,
+    marcherIds: number[],
+    extra: Partial<DatabaseCue> = {},
+): DatabaseCue => ({
+    id: nextId++,
+    type: "position",
+    beatId: beatOf(count),
+    value: value(key),
+    settings: {},
+    length: null,
+    transition: null,
+    marcherIds,
+    label: null,
+    notes: null,
+    createdAt: "",
+    updatedAt: "",
+    ...extra,
+});
+const SABRE = stored(0, "equipment.sabre", [4], { type: "equipment" });
+const placeOf = (cues: DatabaseCue[]) => {
+    const all = [SABRE, ...cues];
+    return {
+        ...compileShowCues(MARCHERS, BEATS, all),
+        cues: all,
+        beats: BEATS,
+    };
+};
+const natural = (
+    cues: DatabaseCue[],
+    key: string,
+    marcherId: number,
+    count = 12,
+) =>
+    naturalLengthAt(placeOf(cues), {
+        beatId: beatOf(count),
+        marcherId,
+        valueId: value(key),
+        turns: null,
+    });
+const noLabel = () => null;
+
+describe("the length a spin or figure plays whole at (second wave of moves)", () => {
+    it("gives a cone five counts out of another position, and four out of its own front angle", () => {
+        expect(natural([], "flag.cone", 2)).toBe(5);
+        expect(
+            natural([stored(4, "flag.frontAngle", [2])], "flag.cone", 2),
+        ).toBe(4);
+        expect(
+            natural([stored(4, "flag.rightShoulder", [2])], "flag.cone", 2),
+        ).toBe(5);
+    });
+
+    it("gives a carve five counts: it starts from the choke, which is no position", () => {
+        expect(natural([], "flag.carve", 2)).toBe(5);
+        expect(
+            natural([stored(4, "flag.frontAngle", [2])], "flag.carve", 2),
+        ).toBe(5);
+    });
+
+    it("keeps the library's length where that already plays a whole figure", () => {
+        expect(natural([], "flag.doubleTime", 2)).toBe(2);
+        expect(natural([], "flag.dropSpin", 2)).toBe(2);
+        expect(natural([], "rifle.doubleTime", 1)).toBe(2);
+        expect(natural([], "rifle.leftDoubleTime", 1)).toBe(2);
+        expect(
+            natural([stored(4, "rifle.vertical", [1])], "rifle.doubleTime", 1),
+        ).toBe(2);
+        expect(natural([], "rifle.dropSpin", 1)).toBe(2);
+        expect(natural([], "sabre.dropSpin", 4)).toBe(2);
+        expect(natural([], "sabre.flourish", 4)).toBe(3);
+        expect(
+            natural([stored(4, "sabre.vertical", [4])], "sabre.flourish", 4),
+        ).toBe(3);
+    });
+
+    it("has none for a position, and a 45 toss has a toss's", () => {
+        expect(natural([], "flag.carry", 2)).toBeNull();
+        expect(
+            naturalLengthAt(placeOf([]), {
+                beatId: beatOf(12),
+                marcherId: 2,
+                valueId: value("flag.toss45"),
+                turns: 2,
+            }),
+        ).toBeGreaterThanOrEqual(1);
+    });
+
+    it("a cone moved onto its own front angle takes four counts, and five again when moved off", () => {
+        const front = stored(16, "flag.frontAngle", [2]);
+        const cone = stored(4, "flag.cone", [2], { length: 5 });
+        expect(
+            followNaturalLength(placeOf([cone, front]), cone, {
+                beatId: beatOf(20),
+            }),
+        ).toEqual({ beatId: beatOf(20), length: 4 });
+        const over = { ...cone, beatId: beatOf(20), length: 4 };
+        expect(
+            followNaturalLength(placeOf([over, front]), over, {
+                beatId: beatOf(4),
+            }),
+        ).toEqual({ beatId: beatOf(4), length: 5 });
+        // one the designer stretched keeps its length
+        const long = { ...cone, length: 9 };
+        expect(
+            followNaturalLength(placeOf([long, front]), long, {
+                beatId: beatOf(20),
+            }),
+        ).toEqual({ beatId: beatOf(20) });
+    });
+});
+
+describe("a value's least length (CueValue.minLength)", () => {
+    const FLOURISH = value("sabre.flourish");
+
+    it("reads it from the library", () => {
+        expect(cueLibraryValue(FLOURISH)?.minLength).toBe(3);
+        expect(minLengthOf(FLOURISH)).toBe(3);
+        expect(minLengthOf(value("sabre.dropSpin"))).toBe(1);
+        expect(minLengthOf(value("sabre.rightFlat"))).toBe(1);
+    });
+
+    it("starts a new cue no shorter", () => {
+        expect(newPositionLength(FLOURISH, null)).toBe(3);
+        expect(newPositionLength(FLOURISH, 2)).toBe(3);
+        expect(newPositionLength(FLOURISH, 5)).toBe(5);
+    });
+
+    it("an end edge stops at it, and a start edge too", () => {
+        const cue = { start: 12, length: 4 };
+        expect(
+            cueEdgeDrag({
+                edge: "end",
+                cue,
+                until: 32,
+                delta: -3,
+                momentaryOnly: true,
+                minLength: 3,
+            }),
+        ).toEqual({ start: 12, length: 3, end: 15 });
+        expect(
+            cueEdgeDrag({
+                edge: "start",
+                cue,
+                until: 32,
+                delta: 3,
+                momentaryOnly: true,
+                minLength: 3,
+            }),
+        ).toEqual({ start: 13, length: 3, end: 16 });
+        // without one, a count is the least
+        expect(
+            cueEdgeDrag({ edge: "end", cue, until: 32, delta: -9 }).length,
+        ).toBe(1);
+    });
+
+    it("a drag that only has room for less changes nothing", () => {
+        // the next momentary cue is two counts on: the end can't go past it
+        expect(
+            cueEdgeDrag({
+                edge: "end",
+                cue: { start: 12, length: 3 },
+                until: 32,
+                nextMomentary: 14,
+                delta: 1,
+                momentaryOnly: true,
+                minLength: 3,
+            }),
+        ).toEqual({ start: 12, length: 3, end: 15 });
+    });
+
+    it("End cue at playhead refuses a count that would leave it shorter", () => {
+        const cue = stored(12, "sabre.flourish", [4], { length: 4 });
+        const end = (count: number) =>
+            endAtCount({
+                cues: [cue],
+                cue,
+                countOf,
+                count,
+                showEnd: 32,
+                momentaryOnly: true,
+                minLength: 3,
+            });
+        expect(end(14)).toEqual({ refused: "tooShort" });
+        expect(end(15)).toEqual({ length: 3 });
+        expect(end(18)).toEqual({ length: 6 });
+    });
+
+    it("Add selected skips a performer with less room than it needs", () => {
+        const flourish = stored(12, "sabre.flourish", [4], { length: 3 });
+        // marcher 3 gets a sabre too, and has a spin two counts after the flourish starts
+        const more = stored(0, "equipment.sabre", [3], { type: "equipment" });
+        const soon = stored(14, "sabre.dropSpin", [3], { length: 2 });
+        const place = placeOf([flourish, more, soon]);
+        const split = (cues: readonly DatabaseCue[]) =>
+            splitByFit({
+                compiled: place.compiled,
+                cue: flourish,
+                marcherIds: [3],
+                countOf,
+                cues,
+                showEnd: 32,
+            });
+        expect(split(place.cues)).toEqual({ fits: [], skipped: [3] });
+        expect(split(place.cues.filter((c) => c.id !== soon.id))).toEqual({
+            fits: [3],
+            skipped: [],
+        });
+    });
+
+    it("a cue changed to the value is made long enough", () => {
+        const spin = stored(12, "sabre.dropSpin", [4], { length: 2 });
+        const plan = planPositionValue({
+            cues: [spin],
+            cueId: spin.id,
+            valueId: FLOURISH,
+            natural: () => null,
+            relabelFor: noLabel,
+        });
+        expect(plan.modifiedCues).toEqual([
+            { id: spin.id, value: FLOURISH, settings: {}, length: 3 },
+        ]);
+    });
+
+    it("its natural length is never under it, even with less room", () => {
+        const flourish = stored(12, "sabre.flourish", [4], { length: 3 });
+        const next = stored(14, "sabre.vertical", [4]);
+        const place = placeOf([flourish, next]);
+        expect(
+            cueNaturalLength(place, flourish, { beatId: flourish.beatId }),
+        ).toEqual({ length: 3, full: 3 });
+    });
+});
+
+describe("where a performer is after the new moves", () => {
+    it("a 45 toss is caught in flat right, and they stay there", () => {
+        const cues = [
+            stored(4, "flag.rightShoulder", [2]),
+            stored(12, "flag.toss45", [2], {
+                length: 2,
+                settings: { turns: 2 },
+            }),
+        ];
+        const { compiled } = placeOf(cues);
+        expect(positionAfter(compiled, 2, 13)).toBe(
+            value("flag.rightShoulder"),
+        );
+        expect(positionAfter(compiled, 2, 14)).toBe(value("flag.flatRight"));
+        expect(positionAfter(compiled, 2, 24)).toBe(value("flag.flatRight"));
+        expect(
+            positionAlready({
+                compiled,
+                valueId: value("flag.flatRight"),
+                marcherIds: [2],
+                count: 24,
+            }),
+        ).toBe(true);
+    });
+
+    it.each([
+        ["flag.cone", 2, "flag.rightShoulder", 5],
+        ["flag.carve", 2, "flag.rightShoulder", 5],
+        ["flag.doubleTime", 2, "flag.rightShoulder", 2],
+        ["rifle.doubleTime", 1, "rifle.vertical", 2],
+        ["rifle.leftDoubleTime", 1, "rifle.vertical", 2],
+        ["sabre.flourish", 4, "sabre.vertical", 3],
+    ])(
+        "%s ends in the position underneath, as a spin does",
+        (key, marcherId, under, length) => {
+            const cues = [
+                stored(4, under, [marcherId]),
+                stored(12, key, [marcherId], { length }),
+            ];
+            const { compiled } = placeOf(cues);
+            expect(positionAfter(compiled, marcherId, 13)).toBe(value(under));
+            expect(positionAfter(compiled, marcherId, 12 + length + 2)).toBe(
+                value(under),
+            );
+            // a spin can always be done again; the position under it is "already" theirs
+            const already = (valueId: string) =>
+                positionAlready({
+                    compiled,
+                    valueId,
+                    marcherIds: [marcherId],
+                    count: 24,
+                });
+            expect(already(value(key))).toBe(false);
+            expect(already(value(under))).toBe(true);
+        },
+    );
+});

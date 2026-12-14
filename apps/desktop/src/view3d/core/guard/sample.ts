@@ -615,6 +615,29 @@ function sampleEnteredSpin(
     );
 }
 
+/**
+ * The counts a spin needs to turn one whole loop out of `from` and back
+ * into `to`: its loop, and for a spin that enters (`GuardMove.enters`) the
+ * change into its first key's grips and the change out of them, each
+ * where that end is another position (`sampleEnteredSpin`). A cone out of
+ * front angle is its 4 counts; out of carry it is 5. Not whole: the editor
+ * rounds it up to the counts a cue takes. 0 for a toss.
+ */
+export function wholeLoopCounts(
+    move: GuardMove,
+    { from, to }: Pick<MoveContext, "from" | "to">,
+): number {
+    if (move.kind !== "spin") return 0;
+    const loop = move.loop ?? 0;
+    if (move.enters === undefined) return loop;
+    const home = holdOfPose(poseOfKey(move.keys[0]), to);
+    return (
+        loop +
+        (sameHold(from, home) ? 0 : move.enters) +
+        (sameHold(to, home) ? 0 : move.enters)
+    );
+}
+
 function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
     if (move.enters !== undefined)
         return sampleEnteredSpin(move, move.enters, ctx, t);

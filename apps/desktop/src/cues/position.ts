@@ -34,7 +34,7 @@ import {
     holdOf,
     isHoldState,
 } from "@/view3d/core/guard";
-import { naturalSeconds } from "@/view3d/core/guard/sample";
+import { naturalSeconds, wholeLoopCounts } from "@/view3d/core/guard/sample";
 import {
     hornEventAt,
     planHornChannel,
@@ -127,16 +127,45 @@ export function splitByFit({
     cue,
     marcherIds,
     countOf,
+    cues,
+    showEnd,
 }: {
     compiled: CompiledCues;
-    cue: Pick<DatabaseCue, "type" | "value" | "beatId">;
+    cue: Pick<DatabaseCue, "type" | "value" | "beatId"> &
+        Partial<Pick<DatabaseCue, "id" | "length">>;
     marcherIds: readonly number[];
     countOf: (beatId: number) => number | undefined;
+    /**
+     * The show's cues and the count after its last: with them, a performer who has less room
+     * there than the value's least length (`minLengthOf`) is skipped too. Their next cue would
+     * cut it short of what it plays whole at.
+     */
+    cues?: readonly DatabaseCue[];
+    showEnd?: number;
 }): { fits: number[]; skipped: number[] } {
     const count = countOf(cue.beatId);
     if (cue.type !== "position" || count === undefined)
         return { fits: [...marcherIds], skipped: [] };
-    const fits = whoFits({ compiled, valueId: cue.value, marcherIds, count });
+    const least = cue.length == null ? 1 : minLengthOf(cue.value);
+    const fits = whoFits({
+        compiled,
+        valueId: cue.value,
+        marcherIds,
+        count,
+    }).filter(
+        (id) =>
+            least <= 1 ||
+            cues === undefined ||
+            showEnd === undefined ||
+            positionRoom({
+                cues,
+                marcherIds: [id],
+                beatId: cue.beatId,
+                exceptId: cue.id,
+                countOf,
+                showEnd,
+            }) >= least,
+    );
     return { fits, skipped: marcherIds.filter((id) => !fits.includes(id)) };
 }
 
@@ -245,6 +274,39 @@ export const isMomentaryOnly = (valueId: string): boolean => {
 };
 
 /**
+ * The fewest counts a momentary cue of `valueId` plays whole at (`CueValue.minLength`: a sabre
+ * flourish needs 3): the lane keeps a cue of it at least that long. 1 for every other value.
+ */
+export const minLengthOf = (valueId: string): number =>
+    Math.max(1, cueLibraryValue(valueId)?.minLength ?? 1);
+
+/**
+ * The natural length in counts of the spin or figure `valueId` over the position `from`: the
+ * library's starting length, or more where one whole loop needs more there. A spin that starts
+ * from grips of its own changes into them and back out over half a count each (`wholeLoopCounts`,
+ * the 3D View's own), so a cone out of carry needs 5 counts and out of its own front angle 4,
+ * and a carve, which starts from the choke, always 5. It ends in the position underneath, so
+ * both ends are `from`. Never under the value's least length. Null for a value that is not a
+ * spin with a move.
+ */
+export function naturalSpinLength({
+    valueId,
+    from = null,
+}: {
+    valueId: string;
+    from?: string | null;
+}): number | null {
+    const move = guardMoveOf(valueId);
+    if (move?.kind !== "spin") return null;
+    const under = holdOf(move.family, guardPositionOf(from) ?? "up");
+    return Math.max(
+        cueLibraryValue(valueId)?.defaultLength ?? 1,
+        minLengthOf(valueId),
+        Math.ceil(wholeLoopCounts(move, { from: under, to: under }) - 1e-9),
+    );
+}
+
+/**
  * The natural length in counts of the toss `valueId` thrown as a `turns`, from its release to its
  * catch: the 3D View's own time in the air (`naturalSeconds`), in whole counts as its `tossCounts`
  * takes them (never under one, an exact tie going to the fewer), so the lane offers the length the
@@ -324,8 +386,15 @@ export function naturalLengthAt(
         withoutCueId?: number;
     },
 ): number | null {
-    const durations = new Map(place.beats.map((b) => [b.id, b.duration]));
     const at = place.countOfBeat.get(beatId);
+    const from =
+        at === undefined
+            ? null
+            : positionAfter(place.compiled, marcherId, at, withoutCueId);
+    // a spin or figure: one whole loop from where they are, whatever the tempo
+    const spin = naturalSpinLength({ valueId, from });
+    if (spin !== null) return spin;
+    const durations = new Map(place.beats.map((b) => [b.id, b.duration]));
     // a beat past the stored counts: the show's last tempo
     const first = at ?? place.beatIds.length;
     return naturalTossLength({
@@ -335,10 +404,7 @@ export function naturalLengthAt(
             durations.get(
                 place.beatIds[Math.min(first + k, place.beatIds.length - 1)]!,
             ) ?? 0,
-        from:
-            at === undefined
-                ? null
-                : positionAfter(place.compiled, marcherId, at, withoutCueId),
+        from,
     });
 }
 
@@ -420,7 +486,12 @@ export function cueNaturalLength(
         countOf: (id) => place.countOfBeat.get(id),
         showEnd: place.beatIds.length,
     });
-    return { length: fitLength(full, room), full };
+    // its least length wins over the room: cut shorter it wouldn't play at all, and a cue that
+    // runs into the next one shows in the lane
+    return {
+        length: Math.max(fitLength(full, room), minLengthOf(valueId)),
+        full,
+    };
 }
 
 /**
@@ -460,7 +531,7 @@ export function newPositionLength(
 ): number | null {
     const value = cueLibraryValue(valueId);
     if (value?.natural !== "momentary") return null;
-    return natural ?? value.defaultLength ?? 1;
+    return Math.max(natural ?? value.defaultLength ?? 1, minLengthOf(valueId));
 }
 
 const sameSettings = (
@@ -678,7 +749,8 @@ export function planPositionValue({
     const length = isMomentaryOnly(valueId)
         ? cue.length === null || wasNatural
             ? newPositionLength(valueId, natural(valueId, turns))
-            : cue.length
+            : // a length the designer set stays, but never under what the new value needs
+              Math.max(cue.length, minLengthOf(valueId))
         : isMomentaryOnly(cue.value)
           ? null
           : cue.length;

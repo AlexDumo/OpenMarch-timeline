@@ -410,7 +410,7 @@
             "positionCueKeywords": "cue position toss number turns rotations height length natural change counts",
             "togglePositionLane": "Show or hide the Position lane",
             "tossNumber": "Set toss number…",
-            "naturalLength": "Set toss to its natural length",
+            "naturalLength": "Set cue to its natural length",
             "changeOver": "Set how long the position change takes…"
         },
         "path": {
@@ -5063,10 +5063,11 @@
             "pausedPosition": "Pause to change position",
             "notPosition": "Pick a cue in the Position lane first",
             "notToss": "Only a numbered toss has a number",
-            "noNatural": "Only a toss has a natural length",
+            "noNatural": "Only a toss, spin or figure has a natural length",
             "tossCuts": "A toss or spin starts on its count, with no change to time",
             "momentaryOnly": "A toss or spin always has a length",
-            "noneFit": "This cue doesn't fit what the selected performers hold there"
+            "noneFit": "This cue doesn't fit the selected performers there: they hold something else, or have no room for it",
+            "tooShort": "It needs at least {count, plural, one {# count} other {# counts}} to play whole"
         },
         "facing": {
             "front": "Front",
@@ -5121,7 +5122,11 @@
                 "slam": "Slam",
                 "dropSpin": "Drop spin",
                 "pop": "Pop toss",
-                "toss": "Toss"
+                "toss": "Toss",
+                "doubleTime": "Double time",
+                "cone": "Cone",
+                "carve": "Carve",
+                "toss45": "45 toss"
             },
             "rifle": {
                 "rightFlat": "Right flat",
@@ -5130,7 +5135,9 @@
                 "dropSpin": "Drop spin",
                 "toss": "Toss",
                 "rightShoulder": "Right shoulder",
-                "leftSpin": "Left spin"
+                "leftSpin": "Left spin",
+                "doubleTime": "Double time",
+                "leftDoubleTime": "Left double time"
             },
             "sabre": {
                 "rightFlat": "Right flat",
@@ -5139,7 +5146,8 @@
                 "dropSpin": "Drop spin",
                 "leftSpin": "Left spin",
                 "toss": "Hilt toss",
-                "bladeToss": "Blade toss"
+                "bladeToss": "Blade toss",
+                "flourish": "Flourish"
             }
         },
         "positionFull": {
@@ -5166,7 +5174,11 @@
                 "slam": "Flag slam",
                 "dropSpin": "Flag drop spin",
                 "pop": "Flag pop toss",
-                "toss": "Flag toss"
+                "toss": "Flag toss",
+                "doubleTime": "Flag double time",
+                "cone": "Flag cone",
+                "carve": "Flag carve",
+                "toss45": "Flag 45 toss"
             },
             "rifle": {
                 "rightFlat": "Rifle right flat",
@@ -5175,7 +5187,9 @@
                 "dropSpin": "Rifle drop spin",
                 "toss": "Rifle toss",
                 "rightShoulder": "Rifle right shoulder",
-                "leftSpin": "Rifle left spin"
+                "leftSpin": "Rifle left spin",
+                "doubleTime": "Rifle double time",
+                "leftDoubleTime": "Rifle left double time"
             },
             "sabre": {
                 "rightFlat": "Sabre right flat",
@@ -5184,13 +5198,15 @@
                 "dropSpin": "Sabre drop spin",
                 "leftSpin": "Sabre left spin",
                 "toss": "Sabre hilt toss",
-                "bladeToss": "Sabre blade toss"
+                "bladeToss": "Sabre blade toss",
+                "flourish": "Sabre flourish"
             }
         },
         "notice": {
-            "addSkipped": "{count, plural, one {{names} wasn't added: this cue doesn't fit what they hold there} other {{names} weren't added: this cue doesn't fit what they hold there}}",
+            "addSkipped": "{count, plural, one {{names} wasn't added: this cue doesn't fit them there} other {{names} weren't added: this cue doesn't fit them there}}",
             "shortened": "It takes {natural, plural, one {# count} other {# counts}} here; shortened to {count, plural, one {# count} other {# counts}} to end before the next change",
-            "tossRange": "This toss takes a number from {min} to {max}"
+            "tossRange": "This toss takes a number from {min} to {max}",
+            "noRoom": "{names}: no room for the {count, plural, one {# count} other {# counts}} it needs before their next change"
         },
         "positionShort": {
             "horn": {
@@ -5216,7 +5232,11 @@
                 "slam": "Slam",
                 "dropSpin": "Drop",
                 "pop": "Pop",
-                "toss": "Toss"
+                "toss": "Toss",
+                "doubleTime": "Double",
+                "cone": "Cone",
+                "carve": "Carve",
+                "toss45": "45"
             },
             "rifle": {
                 "rightFlat": "R flat",
@@ -5225,7 +5245,9 @@
                 "dropSpin": "Drop",
                 "toss": "Toss",
                 "rightShoulder": "Shoulder",
-                "leftSpin": "L spin"
+                "leftSpin": "L spin",
+                "doubleTime": "Double",
+                "leftDoubleTime": "L double"
             },
             "sabre": {
                 "rightFlat": "R flat",
@@ -5234,7 +5256,8 @@
                 "dropSpin": "Drop",
                 "leftSpin": "Left",
                 "toss": "Hilt",
-                "bladeToss": "Blade"
+                "bladeToss": "Blade",
+                "flourish": "Flourish"
             }
         }
     },

@@ -49,6 +49,7 @@ import {
     fitLength,
     followNaturalLength,
     isMomentaryOnly,
+    minLengthOf,
     naturalLengthAt,
     newPositionLength,
     planPositionSets,
@@ -434,6 +435,9 @@ export function useCueCommands(): CueCommands {
                       cue,
                       marcherIds: idsFor(cue),
                       countOf: (beatId) => show.countOfBeat.get(beatId),
+                      // and with room for what its value needs to play whole
+                      cues: show.cues,
+                      showEnd: show.beatIds.length,
                   })
                 : { fits: cue ? [...idsFor(cue)] : [], skipped: [] };
         const edited = (edit: "add" | "remove") =>
@@ -460,6 +464,7 @@ export function useCueCommands(): CueCommands {
                 // A toss or spin keeps a length (#1297)
                 momentaryOnly:
                     cue.type === "position" && isMomentaryOnly(cue.value),
+                minLength: cue.type === "position" ? minLengthOf(cue.value) : 1,
             });
         };
         /** Where a toss's natural length is read from: the compiled show and its beats */
@@ -643,6 +648,13 @@ export function useCueCommands(): CueCommands {
             },
             setLength: (length) => {
                 if (!cue || !show) return;
+                // never shorter than its value plays whole at
+                if (
+                    length !== null &&
+                    cue.type === "position" &&
+                    length < minLengthOf(cue.value)
+                )
+                    return;
                 const plan = cueChangeEdit(show, cue.id, { length }, words);
                 if (plan) edit(plan);
             },
@@ -759,7 +771,35 @@ export function useCueCommands(): CueCommands {
                 // Each performer's own length: a toss's natural one from the position they
                 // throw from, in the room they have before their next cue, change of piece or
                 // the show's end. Where the lengths differ, each is a cue of its own
-                const lengths = ids.map((id) => {
+                const least = minLengthOf(valueId);
+                const roomOf = (id: number) =>
+                    positionRoom({
+                        cues: show.cues,
+                        marcherIds: [id],
+                        beatId: beat.id,
+                        countOf: (beatId) => show.countOfBeat.get(beatId),
+                        showEnd: show.beatIds.length,
+                    });
+                // A value that needs some counts to play whole (a flourish's 3) doesn't fit a
+                // performer with less room than that: they're left out, as one holding other
+                // equipment is
+                const noRoom = isMomentaryOnly(valueId)
+                    ? ids.filter((id) => roomOf(id) < least)
+                    : [];
+                if (noRoom.length > 0)
+                    toast.info(
+                        t("cues.notice.noRoom", {
+                            count: least,
+                            names: describePerformers({
+                                ids: noRoom,
+                                marchers: show.marchers,
+                                words,
+                            }),
+                        }),
+                    );
+                const placed = ids.filter((id) => !noRoom.includes(id));
+                if (placed.length === 0) return;
+                const lengths = placed.map((id) => {
                     const full = newPositionLength(
                         valueId,
                         naturalLengthAt(place, {
@@ -770,19 +810,7 @@ export function useCueCommands(): CueCommands {
                         }),
                     );
                     const length =
-                        full === null
-                            ? null
-                            : fitLength(
-                                  full,
-                                  positionRoom({
-                                      cues: show.cues,
-                                      marcherIds: [id],
-                                      beatId: beat.id,
-                                      countOf: (beatId) =>
-                                          show.countOfBeat.get(beatId),
-                                      showEnd: show.beatIds.length,
-                                  }),
-                              );
+                        full === null ? null : fitLength(full, roomOf(id));
                     return { id, full, length };
                 });
                 const groups = [...new Set(lengths.map((l) => l.length))].map(
