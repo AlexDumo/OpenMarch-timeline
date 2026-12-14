@@ -31,8 +31,8 @@ export interface ReportCopyOptions {
     readonly includeAudio: boolean;
     /**
      * Keep imported models' files (`show_asset_blobs`), silk artwork images, the field image and
-     * baked performer figures. Off unless the person ticks "Include imported models and
-     * artwork"; missing means off.
+     * baked performer figures. Off unless the person ticks "Include models and
+     * images"; missing means off.
      */
     readonly includeAssets?: boolean;
 }
