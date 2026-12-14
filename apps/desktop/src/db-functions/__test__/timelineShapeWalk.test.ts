@@ -719,9 +719,10 @@ describeDbTests("Walk round a shape: the data", (it) => {
             }
             return written;
         });
-        // The row the walk picked is taken over at its start: that member walks straight, and
-        // its path isn't written on the other row, unlinked
-        expect(done.straight).toEqual([{ marcherId: m, reason: "refused" }]);
+        // The row the walk picked is played over by the member's own row on a higher layer
+        // (`ownMove`, a move of its own inside the walk): that member walks straight, and its
+        // path isn't written on the other row, unlinked
+        expect(done.straight).toEqual([{ marcherId: m, reason: "ownMove" }]);
         expect(done.walking).toHaveLength(N - 1);
         const L = schema.timeline_lanes;
         const lanes = await db.select().from(L).all();
