@@ -203,22 +203,47 @@ nobody would be holding it.
   but not beside it. The first has no room under the arms' limit; the
   second needs the move format to place a hand beside the piece, which is
   shared code the rifle should not change alone.
-- **Parallel toss.** Still not built. The coordinator's call (2026-12-14,
-  not an owner ruling): give it a catch position of its own, the rifle
-  flat and level in front of the body at chest height in the owner's catch
-  grips (left on top at the tip's edge, right under the neck), keep the
-  rifle's height table, and stay in that position after the catch. Worked
-  through, that position does not clear the body either. A level rifle
-  turning about its bolt reaches 0.43 m (butt) and 0.49 m (muzzle), and
-  each turn points both ends at the performer. With both hands on those
-  grips at chest height the bolt can be 0.45 to 0.51 m in front of the
-  body at the most (the left arm runs out first), so the muzzle comes to within an inch of the body's center plane, or past it, and the butt to within 3 inches. A 1
-  from chest height (4 ft 3 in to 4 ft 7 in) points its ends at the body
-  at 4 ft 10 in, and a 2 at 5 ft to 5 ft 3 in and at 5 ft 11 in: through the top of the
-  chest, the neck and the chin. The checks refuse it and it would read
-  as a rifle through the throat. What would work, for the owner to choose:
-  heights of its own that put every pass above the head (a 1 peaking at about 6 and a half feet, where the table has 5), or a toss that leaves and lands with the arms pushed out further
-  than the model's arms reach.
+- **Parallel toss.** Tried twice, still not built. Both calls below are
+  the coordinator's (2026-12-14), not owner rulings.
+  - _First call: a catch position of its own, the rifle's height table._
+    The rifle flat and level in front of the chest in the owner's catch
+    grips (left on top at the tip's edge, right under the neck). A level
+    rifle turning about its bolt reaches 0.43 m (butt) and 0.49 m (muzzle)
+    and points both ends at the performer every turn. With both hands on
+    those grips the bolt is 0.45 to 0.51 m in front of the body at most,
+    so the ends come to the body's center plane; at the table's 5 ft and
+    6 ft they do so at 4 ft 10 in to 5 ft 3 in: through the top of the
+    chest, the neck and the chin.
+  - _Second call: heights of its own._ Built on a branch and measured:
+    chest flat as the catch position, 7 ft for a 1 and 9 ft for a 2 (the
+    lowest, in half feet, that carry every pass a hand's width over the
+    head, a cue dragged short included; two is as far as the written
+    technique takes a parallel toss). **With half a count of prep or more
+    it clears the body** out of every rifle position, and reads as a
+    helicopter over the head caught flat at the chest. It fails in two
+    places, and no limit was changed to get past them:
+    1. _A toss right behind another move._ With a quarter count of prep
+       or none the rifle leaves from the position itself, or part way out
+       of it: from a flat, 0.22 m in front of the body at the waist. It
+       then turns through the chest and the head on its way up (a 1 out
+       of right flat with no prep is in the chest at 4 ft 10 in, a 2 at
+       4 ft 5 in). Every toss has to play with those short preps. Heights
+       that clear it are 9.5 ft and 12.5 ft, which is about a rifle 4's and 5's height for a single and a double.
+    2. _The arms, with the whole prep._ Out of right shoulder the right
+       hand turns 44 degrees in a sample in the first half count of the prep
+       (limit 40), and out of right flat the left hand is turned 116
+       degrees about its length (limit 100). These are tuning, not
+       geometry, and were not chased once the first failure stood.
+    - Even at 9.5 ft and 12.5 ft one case still fails: thrown from
+      vertical with no prep, the rifle makes a quarter turn more than its
+      number as it tips level, and the turn check refuses it.
+  - What would let it in, for the owner or the coordinator to choose: a
+    rule that a parallel toss always has its half count of prep (the
+    planner would hold it back or drop it when there isn't one), or the
+    9.5 ft and 12.5 ft table with the vertical case looked at in the
+    sampler. The work is on the local branch `3d/guard-rifle-parallel-wip`
+    (one commit on top of this one; it does not pass and is not for
+    merging as it is).
 - **Flourish.** Still not built. The coordinator asked for the most
   common modern form from the reference pack. The pack has no form to
   choose from: "flourishes" appears only as a chapter title for rifle,
@@ -237,7 +262,8 @@ nobody would be holding it.
 5. A spin cued over another position spending half a count changing first.
 6. Double time: whether it is two turns a count (and the drop spin one),
    and the right palm standing in for the alternating grips.
-7. Parallel toss: heights of its own, or leave it out.
+7. Parallel toss: whether it may require half a count of prep, or should
+   go as high as 9.5 ft and 12.5 ft, or stay out.
 8. Flourish: what the move is.
 
 ## Shared files this box touched
