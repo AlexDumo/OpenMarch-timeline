@@ -1,4 +1,4 @@
-import { expect } from "vitest";
+import { describe, expect, it as plainIt } from "vitest";
 import { eq, getTableName } from "drizzle-orm";
 import { createResolver, type Resolver, type XY } from "@openmarch/core";
 import { refusalText } from "@/test/refusalText";
@@ -32,8 +32,19 @@ import {
 } from "../shapeRecipes";
 import { unlinkShapeWalks } from "../timelineShapeWalk";
 import { rippleFormAt, rippleTrail } from "../timelineTrailRipple";
-import { planRipple, ripplePreview } from "../timelineTrailRipplePlan";
+import {
+    planRipple,
+    rippleFormProblem,
+    ripplePreview,
+    type RippleForm,
+} from "../timelineTrailRipplePlan";
 import { ontoLinkOf, ontoTrailsAreTrue } from "../shapeOntoUpkeep";
+import { hasShapeWalks, readWalkUpkeepBefore } from "../shapeWalkUpkeep";
+import { writePlacementIn } from "@/shapes/tool/shapePlacement";
+import {
+    startTimelineResolver,
+    stopTimelineResolver,
+} from "@/timeline/timelineStore";
 
 keepFixturesInPageMode("its tests convert the show themselves");
 
@@ -390,7 +401,7 @@ describeDbTests("Ripple in onto a shape (P10)", (it) => {
             routeId: result.routeId,
             link: {
                 shapeKey,
-                role: "walk",
+                role: "onto",
                 onto: { closed: true, n: 4, kind: "circle", drawn: 0 },
             },
         });
@@ -753,5 +764,318 @@ describeDbTests("Ripple in onto a shape (P10)", (it) => {
                 (await transitionOf(db, result.transitionId)).path_params!,
             ),
         ).toEqual({ waypoints: [] });
+    });
+});
+
+/** Whether each of `members` ends on `at`'s spot by slot, walking straight from where it starts */
+async function expectStraightTo(
+    db: DbConnection,
+    members: readonly number[],
+    at: readonly XY[],
+) {
+    const r = await resolverOf(db);
+    members.forEach((m, slot) => {
+        const from = r.positionAt(m, 9);
+        const to = r.positionAt(m, 17);
+        expect(near(to, at[slot]!, 1e-9)).toBe(true);
+        expect(
+            near(
+                r.positionAt(m, 13),
+                [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+                1e-6,
+            ),
+        ).toBe(true);
+    });
+}
+
+describeDbTests("Ripple in onto a shape: the review's fixes (P10b)", (it) => {
+    it("R1: two members swapped on the shape where the line ends: out of trail order, the trail goes and they walk straight; undone together", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        const center = { x: x0 + 20 * step, y: y0 - 12 * step };
+        const circle = circleOf(center, 4 * step);
+        const shapeKey = await place(db, circle);
+        const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+        const members = await membersBySlot(db, shapeKey);
+        const before = await dataOf(db);
+        const swapped = [members[1]!, members[0]!, members[2]!, members[3]!];
+        await place(db, circle, swapped, shapeKey);
+        // Kept, it bunched two of them up 0.0002 steps apart at the trail's end
+        expect((await transitionOf(db, result.transitionId)).path_style).toBe(
+            "direct",
+        );
+        expect(await ontoLinks(db)).toEqual([]);
+        await expectStraightTo(db, swapped, circle.at);
+        await performUndo(db);
+        expect(await dataOf(db)).toEqual(before);
+        await performRedo(db);
+        expect((await transitionOf(db, result.transitionId)).path_style).toBe(
+            "direct",
+        );
+    });
+
+    it("R1: Who goes where, By hand, writes the same re-deal: the trail goes", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        const circle = circleOf(
+            { x: x0 + 20 * step, y: y0 - 12 * step },
+            4 * step,
+        );
+        const shapeKey = await place(db, circle);
+        const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+        const members = await membersBySlot(db, shapeKey);
+        const stored = (await readAllShapeRecipes(db)).find(
+            (r) => r.shapeKey === shapeKey && Math.abs(r.beat - 17) < 1e-9,
+        )!;
+        // As the shape's editor saves a pick by hand (`commitBox`): the members on their new
+        // slots, the recipe By hand, through the placement write
+        const swapped = [members[0]!, members[2]!, members[1]!, members[3]!];
+        // The placement write reads the timeline as the editor has it loaded
+        await startTimelineResolver(db);
+        await writePlacementIn(
+            {
+                recipe: { ...circle.recipe, orderMode: "hand" },
+                members: swapped.map((marcherId, slot) => ({
+                    marcherId,
+                    slot,
+                    x: circle.at[slot]![0],
+                    y: circle.at[slot]![1],
+                })),
+                replaces: { id: stored.id, beat: stored.beat, shapeKey },
+            },
+            {
+                database: db,
+                plan: {
+                    ok: true,
+                    target: { kind: "range", ...WINDOW },
+                    beat: 17,
+                },
+                quiet: true,
+            },
+        );
+        stopTimelineResolver();
+        expect(await membersBySlot(db, shapeKey)).toEqual(swapped);
+        expect((await transitionOf(db, result.transitionId)).path_style).toBe(
+            "direct",
+        );
+        expect(await ontoLinks(db)).toEqual([]);
+    });
+
+    it("R1: two members trading end spots by a plain move is read as it plays: the trail goes", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        const circle = circleOf(
+            { x: x0 + 20 * step, y: y0 - 12 * step },
+            4 * step,
+        );
+        const shapeKey = await place(db, circle);
+        const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+        const [a, b] = await membersBySlot(db, shapeKey);
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "range", ...WINDOW },
+            moves: [
+                { marcherId: a!, x: circle.at[1]![0], y: circle.at[1]![1] },
+                { marcherId: b!, x: circle.at[0]![0], y: circle.at[0]![1] },
+            ],
+            keepUnchanged: true,
+        });
+        expect((await transitionOf(db, result.transitionId)).path_style).toBe(
+            "direct",
+        );
+        expect(await ontoLinks(db)).toEqual([]);
+    });
+
+    it("R1: a member dragged off the shape is left out: the rest, still in trail order, stay linked", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        const circle = circleOf(
+            { x: x0 + 20 * step, y: y0 - 12 * step },
+            4 * step,
+        );
+        const shapeKey = await place(db, circle);
+        const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+        const route = await geometryOf(db, result.routeId);
+        const [, second] = await membersBySlot(db, shapeKey);
+        const [x, y] = (await resolverOf(db)).positionAt(second!, 17);
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "range", ...WINDOW },
+            moves: [{ marcherId: second!, x: x + 3 * step, y: y + 5 * step }],
+            keepUnchanged: true,
+        });
+        expect((await transitionOf(db, result.transitionId)).path_style).toBe(
+            "follow_the_leader",
+        );
+        expect(await ontoLinks(db)).toHaveLength(1);
+        expect(await geometryOf(db, result.routeId)).toEqual(route);
+        expect(await ontoTrailsAreTrue(db)).toEqual([]);
+    });
+
+    it("R2: the end mark made the form the start mark is: the trail goes, and the turn's riders are laid in that edit, as with no trail", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        const c9 = circleOf(
+            { x: x0 + 3 * step, y: y0 - 6 * step },
+            4 * step,
+            0,
+        );
+        const b17 = boxOf(
+            { x: x0 + 17 * step, y: y0 - 18 * step },
+            4 * step,
+            4 * step,
+        );
+        const c17 = circleOf(
+            { x: x0 + 17 * step, y: y0 - 18 * step },
+            4 * step,
+            1.0,
+        );
+        let shapeKey = -1;
+        const membersAt = (shape: Placed, members: readonly number[]) =>
+            members.map((marcherId, slot) => ({
+                marcherId,
+                slot,
+                x: shape.at[slot]![0],
+                y: shape.at[slot]![1],
+            }));
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "range", start: 1, end: 9 },
+            moves: IDS.map((marcherId, k) => ({ marcherId, x: c9.at[k]![0], y: c9.at[k]![1] })), // prettier-ignore
+            keepUnchanged: true,
+            afterWrite: async (tx, beat) => {
+                shapeKey = await saveShapeRecipeInTransaction({
+                    tx,
+                    beat,
+                    recipe: c9.recipe,
+                    members: membersAt(c9, IDS),
+                });
+            },
+        });
+        const saveAt17 = (shape: Placed, members: readonly number[]) =>
+            moveMarchersInTarget({
+                db,
+                target: { kind: "range", ...WINDOW },
+                moves: members.map((marcherId, k) => ({ marcherId, x: shape.at[k]![0], y: shape.at[k]![1] })), // prettier-ignore
+                keepUnchanged: true,
+                afterWrite: async (tx, beat) => {
+                    await saveShapeRecipeInTransaction({
+                        tx,
+                        beat,
+                        recipe: shape.recipe,
+                        members: membersAt(shape, members),
+                        shapeKey,
+                    });
+                },
+            });
+        // The same shape is a box outline where the move ends; the line ripples onto it
+        await saveAt17(b17, IDS);
+        await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [], enter: 1 }); // prettier-ignore
+        const members = await membersBySlot(db, shapeKey);
+        expect(members).toEqual(IDS);
+        // The box becomes the circle it is where the move starts: another form for the trail (it
+        // goes), and a turning pair of marks for the shape (#355), whichever upkeep runs first
+        await saveAt17(c17, members);
+        const roles = (
+            await db.select().from(schema.timeline_route_sources).all()
+        ).map((row) => (JSON.parse(row.data!) as { role: string }).role);
+        expect(roles).toEqual(["blend", "blend", "blend", "blend"]);
+    });
+
+    it("its link is its own (role onto): nothing that reads walks round a shape sees it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        await place(
+            db,
+            circleOf({ x: x0 + 20 * step, y: y0 - 12 * step }, 4 * step),
+        );
+        await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+        expect(await ontoLinks(db)).toHaveLength(1);
+        expect(await hasShapeWalks(db)).toBe(false);
+        expect(await readWalkUpkeepBefore(db)).toBeNull();
+    });
+
+    it("unlinked, Reverse is still off with a reason that fits a rippled line", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        await place(
+            db,
+            circleOf({ x: x0 + 20 * step, y: y0 - 12 * step }, 4 * step),
+        );
+        const result = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }); // prettier-ignore
+        await unlinkShapeWalks({ db, routeIds: [result.routeId] });
+        const error = await reverseTrail({ db, routeId: result.routeId }).catch(
+            (e: unknown) => e,
+        );
+        expect(refusalText(error)).toMatch(/rippled onto a shape/);
+    });
+
+    it("a loop of spots that isn't one placed shape is refused with what to do instead", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { step, x0, y0 } = await setUp(db);
+        const circle = circleOf(
+            { x: x0 + 20 * step, y: y0 - 12 * step },
+            4 * step,
+        );
+        // The circle's spots, but plain: no shape placed
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "range", ...WINDOW },
+            moves: IDS.map((marcherId, k) => ({ marcherId, x: circle.at[k]![0], y: circle.at[k]![1] })), // prettier-ignore
+            keepUnchanged: true,
+        });
+        const error = await rippleTrail({ db, window: WINDOW, marcherIds: IDS, leaderId: 4, points: [] }).catch((e: unknown) => e); // prettier-ignore
+        expect(refusalText(error)).toMatch(/as one shape/);
+    });
+});
+
+describe("Ripple in onto a shape: the plan (P10b)", () => {
+    const params = outlineCircle({ x: 0, y: 0 }, 2, 0);
+    const line = circleTool.loop!(params, 6)!;
+    const spot = (slot: number): XY => {
+        const p = slot === 0 ? line.start : line.legs.find((l) => l.slot === slot)!.at; // prettier-ignore
+        return [p.x, p.y];
+    };
+
+    plainIt(
+        "two members on a loop with empty spots go round the way the drawing heads, the short way",
+        () => {
+            // On slots 0 and 4 of six; the line arrives at slot 0 heading on toward slot 5
+            const form: RippleForm = {
+                ids: [10, 20],
+                spots: [spot(0), spot(4)],
+                shape: { shapeKey: 1, kind: "circle", n: 6, closed: true, line, slots: [0, 4] }, // prettier-ignore
+            };
+            const [p0, p5] = [spot(0), spot(5)];
+            const d = [p5[0] - p0[0], p5[1] - p0[1]];
+            const at: XY = [p0[0] - 3 * d[0], p0[1] - 3 * d[1]];
+            const tail: XY = [at[0] - 2 * d[0], at[1] - 2 * d[1]];
+            const plan = planRipple([tail, at], form, [], 10)!;
+            expect(plan.onto).toMatchObject({ from: 0, to: 4, way: -1 });
+            expect(plan.takes).toEqual([10, 20]);
+        },
+    );
+
+    plainIt("a placed shape's spots stacked on one place are no form", () => {
+        const here: XY = [5, 5];
+        expect(
+            rippleFormProblem([here, here, here], [[0, 0], [2, 0], [4, 0]], { placed: true }), // prettier-ignore
+        ).not.toBeNull();
     });
 });

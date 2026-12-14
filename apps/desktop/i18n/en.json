@@ -4071,12 +4071,12 @@
                 "evenTooWide": "Even spacing can be at most {limit} steps here, or someone would walk backward",
                 "noSpots": "Keep end spots needs every marcher in one move with spots there",
                 "notAForm": "Their end spots don't stand in a line, curve or arc, so the line can't ripple into them",
-                "formLoop": "Their end spots close into a loop (a circle or a box outline). Rippling around an outline comes in a later step",
+                "formLoop": "Their end spots close into a loop (a circle or a box outline). Place these marchers on it as one shape to ripple onto its outline",
                 "formFold": "Their end spots fold back close to themselves (a sharp V, or rows through a box), so the line would pass close by itself. Rippling along a snake comes in a later step",
                 "formOverlap": "Their end spots lie on the line where it stands, so the line would walk back through itself. Move the end spots off the line first",
                 "notOneMove": "{marcher} can't join the rest of the line in one move here, so nothing was changed",
                 "noWindow": "Move the playhead past the start flag to drag out a trail",
-                "reverseAlong": "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
+                "reverseAlong": "Reverse leader is off for a line that ends along its trail, as one dragged out of a line or rippled onto a shape does. Start the trail from the other end instead.",
                 "reverseOnto": "Reverse leader is off for a line rippled onto a shape. Remove the trail and ripple in from the other end instead."
             },
             "layers": {
@@ -6438,6 +6438,7 @@
             "followsCount": "Follows {shape} (count {count})",
             "shape": "Shape",
             "followsTip": "This path walks round the shape. Change the shape there and the walk follows it",
+            "ontoTip": "This trail leads the line onto the shape and along its outline. Change the shape there and the trail follows it",
             "unlinkPlaying": "Pause to unlink from the shape",
             "unlinkDrawing": "Finish or cancel the path first",
             "unlinkNoWalk": "Select a marcher walking round a shape",

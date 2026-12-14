@@ -108,6 +108,8 @@ export interface WalkFollow {
      * onto a shape (P10), the count its move ends on, where the shape it walks onto stands
      */
     readonly start: number;
+    /** A line rippled onto the shape (P10): a trail, not a walk round it */
+    readonly onto?: true;
 }
 
 /**
@@ -965,7 +967,13 @@ function targetOfTrail(
         // A line rippled onto a shape follows the shape where its move ends (bean council P10)
         ...(trail.onto === undefined
             ? {}
-            : { walk: { shapeKey: trail.onto, start: trail.end } }),
+            : {
+                  walk: {
+                      shapeKey: trail.onto,
+                      start: trail.end,
+                      onto: true as const,
+                  },
+              }),
         trail: {
             members,
             leaderId: leader.marcherId,

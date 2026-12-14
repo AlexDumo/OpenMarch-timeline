@@ -6,13 +6,13 @@
  * true arcs, a box's corners, a curve's bends), so each member walks the shape's line to its spot,
  * never a chord. Playback reads only the trail and the end spots, never the shape (ADR 0012 §8).
  *
- * The trail's route is linked to the shape's mark where the move ends, the same kind of link a walk
- * round a shape has (`shapeWalkUpkeep.ts`): a `timeline_route_sources` row of kind `recipe` with
- * `data = {v: 1, shapeKey, role: "walk", onto}`. `onto` says which part of the route is the shape's
+ * The trail's route is linked to the shape's mark where the move ends, as a walk round a shape is
+ * (`shapeWalkUpkeep.ts`): a `timeline_route_sources` row of kind `recipe` with
+ * `data = {v: 1, shapeKey, role: "onto", onto}`. `onto` says which part of the route is the shape's
  * and how it's walked: the slot entered on (`from`), the leader's (`to`), which way round (`way`),
  * how many of the route's points are the connector drawn before it (`drawn`), and the form it was
- * written onto (`kind`, `n` spots, `closed`). A walk's own reader skips it (it has no
- * `spots`), so the walk upkeep leaves it alone.
+ * written onto (`kind`, `n` spots, `closed`). Its role is its own, so nothing that reads walks or a
+ * turn's riders (roles `walk`, `blend`) ever takes it for one.
  *
  * **The trail follows the shape** (K22): after every edit (never in undo or redo replay),
  * `keepOntoTrailsTrueInTransaction` works each link's shape part out again from the mark as it
@@ -22,8 +22,12 @@
  * shape. How a link ends (D4; nothing is shown, the walk upkeep's report lists it):
  *
  * - **Another form** where the move ends (another kind, more or fewer spots, a loop made open or
- *   the other way round; the bean's `anotherForm`, P8): the trail goes (Remove trail), so each
- *   member walks straight to its end spot, as a walker does when its end mark is another form. A
+ *   the other way round; the bean's `anotherForm`, P8), or the line **dealt out of trail order** on
+ *   it (two members swapped, Who goes where: walking the way from the entrance, someone on the
+ *   shape comes before the one ahead of them in the line, or past the leader's spot): the trail
+ *   goes (Remove trail), so each member walks straight to its end spot, as a walker does when its
+ *   end mark is another form. Members off the shape there (dragged off) are left out of that, so
+ *   the rest stay linked. A
  *   walk carried onto its end mark needs the same layout too (P8 blends one mark into the other);
  *   a line onto a shape is worked out from the end mark alone, so a box made bigger, or any shape
  *   turned, flipped or moved, keeps its trail.
@@ -36,13 +40,19 @@ import type { RouteGeometry } from "@openmarch/core";
 import * as schema from "@om-electron/database/migrations/schema";
 import { isUngrouped, placedOf } from "@/shapes/placed/placedBox";
 import type { KindLoop } from "@/shapes/geometry/loop";
-import { formSpots, formWay, type FormPoint } from "@/shapes/geometry/formWay";
+import { loopSpot } from "@/shapes/geometry/loopWalk";
+import {
+    formSpots,
+    formWay,
+    placeOnWay,
+    type FormPoint,
+} from "@/shapes/geometry/formWay";
 import type { DbConnection, DbTransaction } from "./types";
 import { sameBeat, type StoredShapeRecipe } from "./shapeRecipes";
 import { shapeMarksEditedIn } from "./shapeMarksEdited";
 import {
     marksOf,
-    SHAPE_WALK_ROLE,
+    onSpot,
     type EndedWalkLink,
     type MarksByShape,
     type WalkEndReason,
@@ -52,6 +62,12 @@ import { removeTrailInTransaction } from "./timelineTrails";
 import { TimelineWriteError } from "./timelineErrors";
 import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
 import type { RoutePointInput } from "./timelineRoutes";
+
+/**
+ * The `role` of a line rippled onto a shape's link: its own, never a walk's (`walk`) or a turn's
+ * rider's (`blend`), so their readers never take it for theirs
+ */
+export const SHAPE_ONTO_ROLE = "onto";
 
 /** What an onto link says (`ShapeOntoLink.onto`) */
 export interface OntoPart {
@@ -73,7 +89,7 @@ export interface ShapeOntoLink {
     readonly v: 1;
     /** The shape the line ripples onto: its marks' `shape_key` */
     readonly shapeKey: number;
-    readonly role: typeof SHAPE_WALK_ROLE;
+    readonly role: typeof SHAPE_ONTO_ROLE;
     readonly onto: OntoPart;
 }
 
@@ -90,7 +106,7 @@ export function ontoLinkOf(data: string | null): ShapeOntoLink | null {
     }
     if (!parsed || typeof parsed !== "object") return null;
     const { v, shapeKey, role, onto } = parsed as Record<string, unknown>;
-    if (v !== 1 || role !== SHAPE_WALK_ROLE || !isInt(shapeKey)) return null;
+    if (v !== 1 || role !== SHAPE_ONTO_ROLE || !isInt(shapeKey)) return null;
     if (!onto || typeof onto !== "object") return null;
     const o = onto as Record<string, unknown>;
     if (
@@ -108,7 +124,7 @@ export function ontoLinkOf(data: string | null): ShapeOntoLink | null {
     return {
         v: 1,
         shapeKey,
-        role: SHAPE_WALK_ROLE,
+        role: SHAPE_ONTO_ROLE,
         onto: {
             from: o.from,
             to: o.to,
@@ -126,7 +142,7 @@ export const ontoLinkData = (shapeKey: number, onto: OntoPart): string =>
     JSON.stringify({
         v: 1,
         shapeKey,
-        role: SHAPE_WALK_ROLE,
+        role: SHAPE_ONTO_ROLE,
         onto,
     } satisfies ShapeOntoLink);
 
@@ -134,7 +150,7 @@ export const ontoLinkData = (shapeKey: number, onto: OntoPart): string =>
 const isOntoLink = () =>
     and(
         eq(schema.timeline_route_sources.kind, "recipe"),
-        sql`json_extract(${schema.timeline_route_sources.data}, '$.role') = ${SHAPE_WALK_ROLE}`,
+        sql`json_extract(${schema.timeline_route_sources.data}, '$.role') = ${SHAPE_ONTO_ROLE}`,
         sql`json_extract(${schema.timeline_route_sources.data}, '$.onto') IS NOT NULL`,
     );
 
@@ -189,6 +205,18 @@ export interface OntoSite {
         /** Whether its members end along the way (R-13″) */
         readonly along: boolean;
     } | null;
+    /**
+     * The trail's line in trail order, the tail first (its founding rows by slot, R-13′; Reverse
+     * leader turns it round), each member with its end spot: who plays where, so a re-deal on the
+     * shape is read as it plays. Empty with no trail
+     */
+    readonly line: readonly OntoMember[];
+}
+
+/** One member of a trail onto a shape: its end spot, null when its slot has none */
+export interface OntoMember {
+    readonly marcherId: number;
+    readonly at: readonly [number, number] | null;
 }
 
 /** Every onto link, with its route and trail (`OntoSite`) */
@@ -218,11 +246,19 @@ export async function readOntoSites(
         .all();
     const sites: OntoSite[] = [];
     const seen = new Set<number>();
+    const reversed = new Set<number>();
     for (const row of rows) {
         if (seen.has(row.linkId)) continue;
         seen.add(row.linkId);
         const link = ontoLinkOf(row.data);
         if (!link) continue;
+        const params =
+            row.params === null
+                ? {}
+                : (JSON.parse(row.params) as {
+                      ends?: string;
+                      reverse?: boolean;
+                  });
         const trail =
             row.transitionId !== null &&
             row.style === "follow_the_leader" &&
@@ -232,10 +268,7 @@ export async function readOntoSites(
                       transitionId: row.transitionId,
                       start: row.start,
                       end: row.end,
-                      along:
-                          row.params !== null &&
-                          (JSON.parse(row.params) as { ends?: string }).ends ===
-                              "along",
+                      along: params.ends === "along",
                   }
                 : null;
         sites.push({
@@ -244,9 +277,68 @@ export async function readOntoSites(
             link,
             geometry: JSON.parse(row.geometry) as RouteGeometry,
             trail,
+            line: [],
         });
+        if (trail && params.reverse === true) reversed.add(trail.transitionId);
     }
-    return sites;
+    const lines = await trailLinesOf(db, sites, reversed);
+    return sites.map((site) =>
+        site.trail
+            ? { ...site, line: lines.get(site.trail.transitionId) ?? [] }
+            : site,
+    );
+}
+
+/**
+ * Each trail's line among `sites`, by transition id (`OntoSite.line`): its founding rows (those
+ * starting where it starts) by slot, as the resolver orders a trail (R-13′), the other way round
+ * for those in `reversed` (R-12′), each with its slot's end spot
+ */
+async function trailLinesOf(
+    db: DbConnection | DbTransaction,
+    sites: readonly OntoSite[],
+    reversed: ReadonlySet<number>,
+): Promise<Map<number, OntoMember[]>> {
+    const startOf = new Map(
+        sites.flatMap((s) =>
+            s.trail ? [[s.trail.transitionId, s.trail.start] as const] : [],
+        ),
+    );
+    const out = new Map<number, OntoMember[]>();
+    if (startOf.size === 0) return out;
+    const A = schema.timeline_assignments;
+    const D = schema.timeline_slot_destinations;
+    const rows = await db
+        .select({
+            transitionId: A.transition_id,
+            marcherId: A.marcher_id,
+            start: A.start_beat,
+            x: D.x,
+            y: D.y,
+        })
+        .from(A)
+        .leftJoin(
+            D,
+            and(
+                eq(D.transition_id, A.transition_id),
+                eq(D.slot_index, A.slot_index),
+            ),
+        )
+        .where(inArray(A.transition_id, [...startOf.keys()]))
+        .orderBy(A.slot_index, A.marcher_id)
+        .all();
+    for (const row of rows) {
+        if (row.start !== startOf.get(row.transitionId)) continue;
+        const line = out.get(row.transitionId) ?? [];
+        if (line.some((m) => m.marcherId === row.marcherId)) continue;
+        line.push({
+            marcherId: row.marcherId,
+            at: row.x === null || row.y === null ? null : [row.x, row.y],
+        });
+        out.set(row.transitionId, line);
+    }
+    for (const id of reversed) out.get(id)?.reverse();
+    return out;
 }
 
 /** A placed shape's own line where a line ripples onto it: the loop, else the open line */
@@ -307,11 +399,58 @@ export function deriveOnto(site: OntoSite, marks: MarksByShape): OntoDerived {
         !form ||
         form.kind !== o.kind ||
         form.closed !== o.closed ||
-        form.n !== o.n
+        form.n !== o.n ||
+        !dealtInTrailOrder(site, mark, form)
     )
         return { ended: "anotherForm" };
     const way = formWay(form.line, form.closed, o.from, o.to, o.way);
     return way ? { form: way } : { ended: "anotherForm" };
+}
+
+/**
+ * Whether `site`'s line still stands on `form` (its mark `mark`) in trail order: walking the way its
+ * link says from the entrance, each member on one of the shape's spots comes further on than the
+ * one behind it in the line, and none comes past the leader's slot. Then each ends on its own spot
+ * along the trail, as written. Members on none of its spots (dragged off) are left out, so the rest
+ * stay linked. A re-deal out of that order (two swapped, Who goes where) would bunch them up at the
+ * trail's end (review R1 of P10b): another form for the trail.
+ */
+function dealtInTrailOrder(
+    site: OntoSite,
+    mark: StoredShapeRecipe,
+    form: ShapeForm,
+): boolean {
+    const { from, to, way } = site.link.onto;
+    const { line, closed } = form;
+    const end = placeOnWay(line, closed, from, way, to);
+    if (end === null) return false;
+    const listed = new Map(mark.members.map((m) => [m.marcherId, m.slot]));
+    let behind = -1;
+    for (const { marcherId, at } of site.line) {
+        const slot = slotStoodOn(line, at, listed.get(marcherId));
+        if (slot === null) continue;
+        const place = placeOnWay(line, closed, from, way, slot);
+        if (place === null || place <= behind || place > end) return false;
+        behind = place;
+    }
+    return true;
+}
+
+/**
+ * The slot of `line` whose spot `at` stands on (`onSpot`), the member's listed slot `listed` first
+ * (spots stacked on one place); null when none, or no spot is given
+ */
+function slotStoodOn(
+    line: KindLoop,
+    at: readonly [number, number] | null,
+    listed: number | undefined,
+): number | null {
+    if (!at) return null;
+    if (listed !== undefined && onSpot(at, loopSpot(line, listed)))
+        return listed;
+    if (onSpot(at, line.start)) return 0;
+    const leg = line.legs.find((l) => l.slot !== undefined && onSpot(at, l.at));
+    return leg?.slot ?? null;
 }
 
 /** How far two points of the way may be apart and be one, in field units */

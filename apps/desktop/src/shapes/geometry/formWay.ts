@@ -53,13 +53,8 @@ export function formWay(
     // back on slot 0's), so leg `i` runs from corner `i` to corner `i + 1`
     const corner = (i: number): XY =>
         i === 0 ? line.start : line.legs[(i - 1) % L]!.at;
-    const indexOf = (slot: number): number => {
-        if (slot === 0) return 0;
-        const i = line.legs.findIndex((l) => l.slot === slot);
-        return i < 0 ? -1 : i + 1;
-    };
-    const a = indexOf(from);
-    let b = indexOf(to);
+    const a = cornerOf(line, from);
+    let b = cornerOf(line, to);
     if (a < 0 || b < 0) return null;
     const walked: WalkedLeg[] = [];
     if (way > 0) {
@@ -107,4 +102,60 @@ export function formWay(
             }),
         ),
     ];
+}
+
+/** The corner of `line` slot `slot`'s spot is (0 for slot 0's, `i + 1` for leg `i`'s), or −1 */
+function cornerOf(line: KindLoop, slot: number): number {
+    if (slot === 0) return 0;
+    const i = line.legs.findIndex((l) => l.slot === slot);
+    return i < 0 ? -1 : i + 1;
+}
+
+/**
+ * How far along the way from slot `from`'s spot, going `way` round (as `formWay` walks it), slot
+ * `slot`'s spot comes: in the line's corners, 0 for `from`'s own. Null when either slot isn't on
+ * the line, or when an open line doesn't reach `slot` that way.
+ */
+export function placeOnWay(
+    line: KindLoop,
+    closed: boolean,
+    from: number,
+    way: 1 | -1,
+    slot: number,
+): number | null {
+    const L = line.legs.length;
+    const a = cornerOf(line, from);
+    const b = cornerOf(line, slot);
+    if (L === 0 || a < 0 || b < 0) return null;
+    const d = (b - a) * way;
+    if (!closed) return d >= 0 ? d : null;
+    return ((d % L) + L) % L;
+}
+
+/**
+ * Which way `line` leaves slot `slot`'s spot going `way` round (1 in slot order, −1 against it):
+ * toward the next corner along it that isn't on the same place, as a vector. Null when the slot
+ * isn't on the line, or an open line ends there that way.
+ */
+export function leavingOnWay(
+    line: KindLoop,
+    closed: boolean,
+    slot: number,
+    way: 1 | -1,
+): XY | null {
+    const L = line.legs.length;
+    const c = cornerOf(line, slot);
+    if (L === 0 || c < 0) return null;
+    const corner = (i: number): XY =>
+        i === 0 ? line.start : line.legs[(i - 1) % L]!.at;
+    const here = corner(c);
+    for (let k = 1; k <= L; k++) {
+        let i = c + k * way;
+        if (closed) i = ((i % L) + L) % L;
+        else if (i < 0 || i > L) return null;
+        const p = corner(i);
+        const d = { x: p.x - here.x, y: p.y - here.y };
+        if (Math.hypot(d.x, d.y) >= NO_LENGTH) return d;
+    }
+    return null;
 }

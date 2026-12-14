@@ -444,7 +444,7 @@ export function usePathPenActions(): void {
               : trailAlong
                 ? tolgee.t(
                       "timeline.refusals.trail.reverseAlong",
-                      "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
+                      "Reverse leader is off for a line that ends along its trail, as one dragged out of a line or rippled onto a shape does. Start the trail from the other end instead.",
                   )
                 : undefined,
     });

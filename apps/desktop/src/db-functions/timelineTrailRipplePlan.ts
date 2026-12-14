@@ -14,7 +14,11 @@ import {
 } from "@openmarch/core";
 import { text, type TimelineText } from "@/timeline/timelineText";
 import type { KindLoop } from "@/shapes/geometry/loop";
-import { formWay, type FormPoint } from "@/shapes/geometry/formWay";
+import {
+    formWay,
+    leavingOnWay,
+    type FormPoint,
+} from "@/shapes/geometry/formWay";
 import type { RoutePointInput } from "./timelineRoutes";
 
 /** The refusals' texts of step 9, translated where they are shown */
@@ -77,14 +81,13 @@ export function rippleFormProblem(
     if (n < 2) return null;
     const steps = spots.slice(1).map((p, i) => dist(p, spots[i]!));
     const s = median(steps);
+    // Spots stacked on one place (most of them) are no form, placed or not
+    if (!(s > 0)) return rippleRefusal.notAForm();
     // A placed shape's spots are a form whatever they look like (the designer owns geometry,
     // bean council P10): its own line is walked, so a loop, a fold or a gap is no problem. Only
     // the line walking back through itself is
-    if (placed) {
-        if (!(s > 0)) return null;
-    } else {
-        if (!(s > 0) || Math.max(...steps) > 2.5 * s)
-            return rippleRefusal.notAForm();
+    if (!placed) {
+        if (Math.max(...steps) > 2.5 * s) return rippleRefusal.notAForm();
         const ends = dist(spots[0]!, spots[n - 1]!);
         const length = steps.reduce((a, b) => a + b, 0);
         if (n >= 3 && ends < 1.5 * s && ends < length / 2)
@@ -272,17 +275,19 @@ export function planRipple(
  * round the line deals from it. An open line is entered at either end, as any form is (RP-4). A
  * loop is entered at the spot `enter` stands on when it's one of the form's (a finish on it), else
  * at the spot nearest `at` (where the drawing arrives), ties to the first; and dealt the way round
- * that carries on the way the line arrives, from `at` to the entrance, more nearly: the next spot
- * in slot order or the one before it. Arriving head on, it goes in slot order.
+ * that carries on the way the line arrives, from `at` to the entrance, more nearly: the way the
+ * shape's own line leaves the entrance in slot order or against it (`leavingOnWay`), whoever
+ * stands next, so two members on a loop with empty spots go the way the drawing heads. Arriving
+ * head on, it goes in slot order.
  */
 export function ontoEntrance(
     form: RippleForm,
-    closed: boolean,
+    shape: RippleShape,
     at: XY,
     enter?: number | null,
 ): { index: number; way: 1 | -1 } {
     const m = form.ids.length;
-    if (!closed) {
+    if (!shape.closed) {
         const index =
             rippleEntrance(form, at, enter) === form.ids[0] ? 0 : m - 1;
         return { index, way: index === 0 ? 1 : -1 };
@@ -296,18 +301,14 @@ export function ontoEntrance(
     }
     const here = form.spots[index]!;
     const heading = [here[0] - at[0], here[1] - at[1]] as const;
-    const toward = (k: number) => {
-        const p = form.spots[(k + m) % m]!;
-        const d = dist(p, here);
-        return d > 0
-            ? (heading[0] * (p[0] - here[0]) + heading[1] * (p[1] - here[1])) /
-                  d
+    const toward = (way: 1 | -1) => {
+        const d = leavingOnWay(shape.line, true, shape.slots[index]!, way);
+        const length = d ? Math.hypot(d.x, d.y) : 0;
+        return d && length > 0
+            ? (heading[0] * d.x + heading[1] * d.y) / length
             : 0;
     };
-    return {
-        index,
-        way: toward(index - 1) > toward(index + 1) + 1e-9 ? -1 : 1,
-    };
+    return { index, way: toward(-1) > toward(1) + 1e-9 ? -1 : 1 };
 }
 
 /**
@@ -328,7 +329,7 @@ function planOnto(
     const m = starts.length;
     const leader = starts[m - 1]!;
     const arrive = points.at(-1)?.at ?? leader;
-    const { index, way } = ontoEntrance(form, shape.closed, arrive, enter);
+    const { index, way } = ontoEntrance(form, shape, arrive, enter);
     const order = Array.from({ length: m }, (_, q) =>
         shape.closed ? (((index + q * way) % m) + m) % m : index + q * way,
     );
