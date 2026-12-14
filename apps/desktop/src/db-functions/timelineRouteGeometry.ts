@@ -19,6 +19,7 @@ import {
     validateRouteGeometry,
     type AdjustProfile,
     type ExactPath,
+    type RouteFrame,
     type RouteGeometry,
 } from "@openmarch/core";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -190,10 +191,22 @@ export async function writeExactPathInTransaction(
     tx: DbTransaction,
     routeId: number,
     exact: ExactPath | null,
-    geometry?: RouteGeometry,
+    geometryOrFrame?: RouteGeometry | { frame: RouteFrame | null },
 ): Promise<void> {
     const R = schema.timeline_routes;
-    const plain = exact ? exactRouteGeometry(exact) : geometry;
+    const geometry =
+        geometryOrFrame && "v" in geometryOrFrame ? geometryOrFrame : undefined;
+    // R-21: an exact path walked inside a frame (a walk round a shape carried onto the designer's
+    // mark where it ends, P8); none takes any frame off
+    const frame =
+        geometryOrFrame && !("v" in geometryOrFrame)
+            ? geometryOrFrame.frame
+            : null;
+    const plain = exact
+        ? frame
+            ? { ...exactRouteGeometry(exact), frame }
+            : exactRouteGeometry(exact)
+        : geometry;
     if (plain) {
         refuseArcRules(plain);
         assertValid(validateRouteGeometry(plain), "route");

@@ -5,7 +5,12 @@
  * Follow tool's slide (P7, `slideShapeRound`) writes through it.
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { createResolver, type ExactPath, type Resolver } from "@openmarch/core";
+import {
+    createResolver,
+    type ExactPath,
+    type Resolver,
+    type RouteFrame,
+} from "@openmarch/core";
 import * as schema from "@om-electron/database/migrations/schema";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { isUngrouped } from "@/shapes/placed/placedBox";
@@ -19,7 +24,7 @@ import {
 import type { DbConnection, DbTransaction } from "./types";
 import { sameBeat } from "./shapeRecipes";
 import {
-    changesInsideWalk,
+    walkChangeAt,
     claimedBy,
     countedAs,
     deriveSites,
@@ -32,6 +37,7 @@ import {
     startSlot,
     type PositionAt,
     type ShapeWalkLink,
+    type MarksByShape,
     type SlidAs,
     type WalkEndReason,
     type EndedWalkLink,
@@ -101,6 +107,7 @@ export async function writeShapeWalksInTransaction({
     spots,
     slid = null,
     marcherIds,
+    before = null,
 }: {
     tx: DbTransaction;
     shapeKey: number;
@@ -113,6 +120,12 @@ export async function writeShapeWalksInTransaction({
      */
     slid?: SlidAs | null;
     marcherIds: readonly number[];
+    /**
+     * The shapes' marks before the edit this write is part of (the walk upkeep's, for joiners):
+     * the walk's own mark where it ends hasn't followed the edit yet, so it's read against them
+     * (`ownsEndSpots`), as the walks the edit kept are
+     */
+    before?: MarksByShape | null;
 }): Promise<ShapeWalkWritten> {
     const A = schema.timeline_assignments;
     const T = schema.timeline_transitions;
@@ -186,26 +199,35 @@ export async function writeShapeWalksInTransaction({
             },
         });
     }
-    const derived = await deriveSites(tx, sites);
+    const derived = await deriveSites(tx, sites, sites, before);
     const toWrite: {
         site: (typeof sites)[number];
         path: ExactPath;
+        frame: RouteFrame | null;
         n: number;
     }[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
         if ("ended" in d)
             straight.push({ marcherId: site.marcherId!, reason: d.ended });
-        else toWrite.push({ site, path: d.path, n: d.n });
+        else
+            toWrite.push({
+                site,
+                path: d.path,
+                frame: d.frame ?? null,
+                n: d.n,
+            });
     });
     const written = await setExactPathsInTransaction({
         tx,
-        // On the row picked here, so the path and its link are on the same lane
-        paths: toWrite.map(({ site, path }) => ({
+        // On the row picked here, so the path and its link are on the same lane; in the frame
+        // the walk rides onto the designer's mark where it ends, when it has one (P8)
+        paths: toWrite.map(({ site, path, frame }) => ({
             timelineId: site.timelineId,
             marcherId: site.marcherId!,
             assignmentId: site.assignmentId,
             path,
+            ...(frame ? { frame } : {}),
         })),
         skipRefused: true,
     });
@@ -430,8 +452,9 @@ export async function shapeWalkStart({
     const mark = markInForce(marks, start);
     if (!mark || isUngrouped(mark))
         refuse(text.t("timeline.refusals.walk.notPlaced"));
-    if (changesInsideWalk(marks, start, end))
-        refuse(text.t("timeline.refusals.walk.changesInside"));
+    const change = walkChangeAt(marks, start, end);
+    if (change === "end") refuse(text.t("timeline.refusals.walk.changesAtEnd"));
+    if (change) refuse(text.t("timeline.refusals.walk.changesInside"));
     const loop = loopOf(mark);
     if (!loop) refuse(text.t("timeline.refusals.walk.noLoop"));
     const n = loopSpots(loop);
@@ -725,6 +748,7 @@ export async function joinWalkInTransaction({
     spots,
     slid = null,
     joiners,
+    before = null,
 }: {
     tx: DbTransaction;
     shapeKey: number;
@@ -736,6 +760,8 @@ export async function joinWalkInTransaction({
         marcherId: number;
         at: readonly [number, number];
     }[];
+    /** The shapes' marks before the edit the walk upkeep keeps up with */
+    before?: MarksByShape | null;
 }): Promise<ShapeWalkWritten> {
     if (joiners.length === 0) return { walking: [], straight: [] };
     const ids = joiners.map((j) => j.marcherId);
@@ -765,6 +791,7 @@ export async function joinWalkInTransaction({
         spots,
         slid,
         marcherIds: ids,
+        before,
     });
     return written;
 }

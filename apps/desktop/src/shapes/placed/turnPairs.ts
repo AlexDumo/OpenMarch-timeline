@@ -36,9 +36,10 @@ import { placedOf } from "./placedBox";
  *   path) keeps it; the run's other moves still ride their parts.
  * - **A stop of its own** inside the run (D5, "no other lane") means it walks straight. Where one
  *   move of the run ends and the next starts, it must stand on the turn's walk, as a cut at a count
- *   or a page split leaves it. Off the walk, the stop is its own when the edit wrote it (set there
- *   by hand). Next to a move with its own lane it stays, and the riding move rides its part from
- *   it. Between two rides that the edit didn't write (a cut's stop that a change to the marks left
+ *   or a page split leaves it. Between two moves with lanes of their own (a drawn path cut in two)
+ *   it stays, since no ride starts or ends there. Otherwise, off the walk, the stop is its own when
+ *   the edit wrote it (set there by hand). Next to a move with its own lane it stays, and the
+ *   riding move rides its part from it. Between two rides that the edit didn't write (a cut's stop that a change to the marks left
  *   behind) it's carried onto the walk as the walk now runs, and the member rides on. Any other
  *   stop off the walk is its own.
  */
@@ -137,6 +138,10 @@ export function framePart(
               at: [frame.at[0], frame.at[1]],
               to: [frame.to[0], frame.to[1]],
               turn: frame.turn,
+              ...(frame.scale
+                  ? { scale: [frame.scale[0], frame.scale[1]] }
+                  : {}),
+              ...(frame.axis === undefined ? {} : { axis: frame.axis }),
           }
         : part;
 }
@@ -315,6 +320,12 @@ function stopsOf(
         ]);
         const stop = at(here.span.end);
         if (Math.hypot(on[0] - stop[0], on[1] - stop[1]) <= ON_WALK) {
+            out.push({ at: stop, carried: false });
+            continue;
+        }
+        // Between two moves with lanes of their own (a drawn path cut in two): no ride starts or
+        // ends there, so it stays, whoever wrote it
+        if (here.blocked && next.blocked) {
             out.push({ at: stop, carried: false });
             continue;
         }

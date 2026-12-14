@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { db } from "@/global/database/db";
 import { transactionWithHistory } from "@/db-functions/history";
+import { plainWalkEndsAt } from "@/db-functions/shapeWalkUpkeep";
 import {
     deleteShapeRecipeInTransaction,
     type StoredShapeRecipe,
@@ -14,14 +15,16 @@ import {
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { invalidatePlacedBoxes } from "./placedBoxStore";
 
-type Mark = Pick<StoredShapeRecipe, "id" | "beat" | "members">;
+type Mark = Pick<StoredShapeRecipe, "id" | "shapeKey" | "beat" | "members">;
 
 /**
  * **Make shape match previous page** (ADR 0006 §8.5): deletes shape mark `mark` and puts its
  * members back on the spots the shape's previous mark (`previous`, same `shapeKey`) carries them
  * to, as one edit at the edit window `plan`, which stands at the mark's count. The members both
  * marks list go back to where they stand at the previous mark's count; a member only the later
- * mark lists stays where it is. The positions go through the canvas drag's path, so a Basic page
+ * mark lists stays where it is. A member walking round the shape to the mark (the bean, P8) goes
+ * back to where its walk takes it round the shape where the walk starts, so the walk is static
+ * again (`plainWalkEndsAt`). The positions go through the canvas drag's path, so a Basic page
  * whose members end up where the page started lets them follow from before again (a drag back),
  * and the page then carries the previous mark. Positions and mark are one undo step. False when
  * the write failed (a toast says why).
@@ -52,6 +55,13 @@ export async function writeMatchPreviousPage({
                 { x: c.x, y: c.y },
             ]),
         );
+        for (const [id, [x, y]] of await plainWalkEndsAt(
+            db,
+            mark.shapeKey,
+            mark.beat,
+            marcherIds,
+        ))
+            carried.set(id, { x, y });
     } catch (e) {
         toastTimelineError(e, failure);
         return false;

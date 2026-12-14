@@ -42,6 +42,8 @@ export interface BasicRow {
     pathStyle: string;
     /** Its slot walks a drawn path (a lane, spec v0.10 D-20), so Basic leaves it alone */
     laned?: boolean;
+    /** Its slot walks whole times round a shape (#1208), so it ends where it starts (P8) */
+    laps?: boolean;
 }
 
 export type SimpleVerdict =

@@ -7,6 +7,7 @@ import type { PathTarget } from "../pathTarget";
 import type { PathSession } from "../pathPenStore";
 import { drawingOf } from "../pathPenMode";
 import type { PlacedRecipe } from "@/shapes/placed/placedBox";
+import { walkRoundReason } from "@/shapes/placed/walkRoundBlock";
 import {
     nearestMember,
     slideEarlyReason,
@@ -166,5 +167,22 @@ describe("the slide on a page where the shape changes (K29)", () => {
             expect(slideEarlyReason([placed, end], 16, 32)).not.toBe(null);
         // Placed at the move's end: not in the shape yet where it starts
         expect(slideEarlyReason([mark(1, 32, all)], 16, 32)).not.toBe(null);
+    });
+
+    it("on a bean page (the designer's mark only at the move's end), the reason says how to slide again; a mark inside it doesn't", () => {
+        const turned = mark(2, 32, all, {
+            ...circleParams,
+            spots: N,
+            drawnTurn: Math.PI / 6,
+        });
+        expect(slideEarlyReason([placed, turned], 16, 32)).toBe(
+            walkRoundReason("changesAtEnd"),
+        );
+        expect(slideEarlyReason([placed, mark(2, 24, all)], 16, 32)).toBe(
+            walkRoundReason("changesHere"),
+        );
+        expect(
+            slideEarlyReason([placed, mark(2, 24, all), turned], 16, 32),
+        ).toBe(walkRoundReason("changesHere"));
     });
 });

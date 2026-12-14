@@ -94,13 +94,15 @@ import {
  * mark deleted; a page deleted; a member deleted; the circle turned where the next move ends (its
  * members ride the turn from where the walk lands); a member's Expert move inside the walk's page
  * (with or without a drawn path), which ends its walk (`ownMove`), or a follow-the-leader line
- * there with two others; some members held from the page's start to a count inside it; and the
- * walk done again from the mark or from the next page's carried shape, in Expert or Basic, over
- * the move, over its whole page (a move cut in two, a walk to a count inside it), to a count
- * inside the page, over two pages, over a window four counts on from the page's (Expert), or over
- * exactly the first part of the walk's move cut in two or three (Expert). After each walk, its
- * paths play as written (`expectWalkPlays`). The designer's mark where a walk ends (`endMark`, the
- * bean's step) runs only in the sequences found (`FOUND`), so the seeds find what they did.
+ * there with two others; some members held from the page's start to a count inside it; the
+ * designer's own mark of the shape where a walk ends (P8, the bean), in Expert or Basic: the
+ * circle turned (quarters, past a half turn too), moved or made bigger, so the walk rides a frame
+ * to it, or another kind there, or that mark deleted; and the walk done again from the mark or
+ * from the next page's carried shape, in Expert or Basic, over the move, over its whole page (a
+ * move cut in two, a walk to a count inside it), to a count inside the page, over two pages, over
+ * a window four counts on from the page's (Expert), or over exactly the first part of the walk's
+ * move cut in two or three (Expert). After each walk, its paths play as written
+ * (`expectWalkPlays`).
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -145,6 +147,10 @@ type Step =
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "walkPart"; at: number; again: boolean; spots: number }
     | { kind: "deleteMark" }
+    | { kind: "turn"; angle: number }
+    | { kind: "inner"; member: number; next: boolean; draw: boolean }
+    | { kind: "line"; member: number; next: boolean }
+    | { kind: "hold"; count: number; at: number; next: boolean }
     | {
           kind: "endMark";
           /**
@@ -156,10 +162,6 @@ type Step =
           next: boolean;
           basic: boolean;
       }
-    | { kind: "turn"; angle: number }
-    | { kind: "inner"; member: number; next: boolean; draw: boolean }
-    | { kind: "line"; member: number; next: boolean }
-    | { kind: "hold"; count: number; at: number; next: boolean }
     | {
           kind: "walk";
           spots: number;
@@ -229,6 +231,25 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
+    {
+        weight: 4,
+        arbitrary: fc.record({
+            kind: fc.constant("endMark" as const),
+            form: fc.constantFrom(
+                "turn" as const,
+                "turn" as const,
+                "move" as const,
+                "grow" as const,
+                "box" as const,
+                "delete" as const,
+            ),
+            quarters: fc.constantFrom(-1, 1, 2, 5),
+            // Mostly the walk's own move: the move after it ends on the circle only after a
+            // walk there
+            next: fc.constantFrom(false, false, false, true),
+            basic: fc.boolean(),
+        }),
+    },
     {
         weight: 2,
         arbitrary: fc.record({
@@ -890,6 +911,16 @@ async function run(
                     marcherIds: new Set([members[s.member]!]),
                 });
                 return said;
+            case "endMark": {
+                const skipped = await markMoveEnd(
+                    db,
+                    s,
+                    s.next ? next : walkMove,
+                    shapeKey,
+                    members,
+                );
+                return skipped ? `${said} (${skipped})` : said;
+            }
             case "turn": {
                 // The circle turned where the next move ends, each member it has where the walk
                 // lands listed on its slot there: they ride the turn from the walk's end (from the
@@ -933,16 +964,6 @@ async function run(
                     },
                 });
                 return said;
-            }
-            case "endMark": {
-                const skipped = await markMoveEnd(
-                    db,
-                    s,
-                    s.next ? next : walkMove,
-                    shapeKey,
-                    members,
-                );
-                return skipped ? `${said} (${skipped})` : said;
             }
             case "deleteMark":
                 if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
@@ -1633,6 +1654,10 @@ async function checkSteps(
                 [],
             );
             await expectWalkPlays(db, `after ${done.join(", ")}`);
+            expect(
+                await framedNotPlaying(db),
+                `after ${done.join(", ")}: a walk riding a frame that doesn't play as stored`,
+            ).toEqual([]);
         }
         const end = await tables(db);
         let undone = 0;
@@ -1663,6 +1688,26 @@ async function checkSteps(
     }
 }
 
+/**
+ * The walks riding a frame (P8, the bean) whose paths, carried by their frames, aren't what plays
+ * over their moves (`walksAreTrue` with `playing`)
+ */
+async function framedNotPlaying(db: DbConnection) {
+    const R = schema.timeline_routes;
+    const framed = new Set(
+        (
+            await db
+                .select({ id: R.id })
+                .from(R)
+                .where(sql`json_extract(${R.geometry}, '$.frame') IS NOT NULL`)
+                .all()
+        ).map((r) => r.id),
+    );
+    return (await walksAreTrue(db, { playing: true })).filter(
+        (u) => framed.has(u.routeId) && u.problem === "notPlaying",
+    );
+}
+
 const showName = (show: Show) =>
     show === "home"
         ? "circle on page 1"
@@ -1684,6 +1729,52 @@ const FOUND: readonly {
     readonly show: Show;
     readonly steps: readonly Step[];
 }[] = [
+    {
+        seed: -355262840,
+        what: "a walk cut in two, then the circle turned where it ends with each member on the spot it started from: the walk can't take them there, so every part of it ends (endOffWalk)",
+        show: "page",
+        steps: [
+            { kind: "redo" },
+            {
+                kind: "walk",
+                spots: -1,
+                next: false,
+                basic: false,
+                span: "move",
+                at: 3,
+            },
+            {
+                kind: "canvasDrag",
+                member: 7,
+                where: "mark",
+                dx: 0,
+                dy: 0,
+                basic: false,
+            },
+            {
+                kind: "canvasDrag",
+                member: 5,
+                where: "home",
+                dx: 0,
+                dy: -2,
+                basic: true,
+            },
+            { kind: "cut", at: 1, next: false },
+            { kind: "turn", angle: -Math.PI / 4 },
+        ],
+    },
+    {
+        seed: -1567185676,
+        what: "a member unlinked, a marcher deleted, the circle turned where the next move ends, then the walk's move cut in two: the turn after the walk is laid as the pass lays it",
+        show: "home",
+        steps: [
+            { kind: "unlink", link: 5 },
+            { kind: "hold", count: 2, at: 5, next: false },
+            { kind: "deleteMarcher", member: 10 },
+            { kind: "turn", angle: -Math.PI / 4 },
+            { kind: "cut", at: 2, next: false },
+        ],
+    },
     {
         seed: 466745114,
         what: "a member's plain move from the window's start, over two pages, left over the walk",

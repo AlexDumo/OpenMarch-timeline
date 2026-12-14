@@ -37,11 +37,13 @@ import {
     type ExactPath,
     type RoutePath,
     type AdjustProfile,
+    type RouteFrame,
     type RouteGeometry,
     type RoutePoint,
     type XY,
 } from "@openmarch/core";
 import { schema } from "@/global/database/db";
+import { carryPath } from "@/shapes/placed/walkFrame";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { moveName } from "@/timeline/timelineRangeWords";
 import { text, type TimelineTextArg } from "@/timeline/timelineText";
@@ -880,12 +882,11 @@ export async function planRouteCut(
     const geometry = JSON.parse(route.geometry) as RouteGeometry;
     const at = { transitionId: t.id, slot: lane.slot_index, routeId: route.id };
     const pB = (beat - t.start_beat) / (t.end_beat - t.start_beat);
-    if (geometry.frame) {
-        // R-21: a turning shape's rider (a frame, nothing drawn) is cut into its frame's two
-        // parts (`splitFrame`), which play the same as the whole
-        await refuseDrawnInFrame(tx, t, route, geometry);
-        return { ...at, ...cutFrame(geometry, A, B, pB) };
-    }
+    if (geometry.frame)
+        return {
+            ...at,
+            ...(await cutInFrame(tx, t, route, geometry, A, B, beat)),
+        };
     if (route.exact_path !== null)
         return {
             ...at,
@@ -919,7 +920,42 @@ export async function planRouteCut(
     };
 }
 
-/** R-21: a path drawn inside a turning shape's frame isn't cut at a count yet. */
+/**
+ * AP-R7 inside a frame (R-21): a turning shape's rider (a frame, nothing drawn) is cut into its
+ * frame's two parts (`splitFrame`), which play the same as the whole; so is a walk round a shape
+ * carried onto the designer's mark where it ends (an exact path in a frame, P8)
+ */
+async function cutInFrame(
+    tx: DbTransaction,
+    t: typeof schema.timeline_transitions.$inferSelect,
+    route: typeof schema.timeline_routes.$inferSelect,
+    geometry: RouteGeometry,
+    A: XY,
+    B: XY,
+    beat: number,
+): Promise<Pick<RouteCut, "before" | "after" | "C" | "exact" | "ticks">> {
+    await refuseDrawnInFrame(tx, t, route, geometry);
+    if (route.exact_path === null)
+        return cutFrame(
+            geometry,
+            A,
+            B,
+            (beat - t.start_beat) / (t.end_beat - t.start_beat),
+        );
+    return cutFramedExactPath(
+        JSON.parse(route.exact_path) as ExactPath,
+        geometry.frame!,
+        A,
+        B,
+        (beat - t.start_beat) * TICKS_PER_BEAT,
+        (t.end_beat - beat) * TICKS_PER_BEAT,
+    );
+}
+
+/**
+ * R-21: a path drawn inside a turning shape's frame isn't cut at a count yet. An exact path in one
+ * (a walk round a shape carried onto the designer's mark, P8) is (`cutFramedExactPath`).
+ */
 async function refuseDrawnInFrame(
     tx: DbTransaction,
     t: typeof schema.timeline_transitions.$inferSelect,
@@ -927,11 +963,58 @@ async function refuseDrawnInFrame(
     geometry: RouteGeometry,
 ) {
     if (
-        route.exact_path !== null ||
-        geometry.points.length > 0 ||
-        geometry.toBulge !== undefined
+        route.exact_path === null &&
+        (geometry.points.length > 0 || geometry.toBulge !== undefined)
     )
         refuse(routeRefusal.notYet(await moveNameOf(tx, t.timeline_id)));
+}
+
+/**
+ * AP-R7 on an exact path walked in a frame (P8, the bean: `push(p, exact.at(A, pull(B), p))`), cut
+ * at the count `beforeTicks` into a move `beforeTicks + afterTicks` long, at share `s` of it. The
+ * path is cut as it plays in the start pose (`cutExactPath`, to the end spot pulled into it) and
+ * the frame into its two parts (`splitFrame`). The half before keeps the start pose; the half from
+ * the count is carried into the pose there (`carryPath`), the pose its part of the frame starts
+ * in. So each half plays its stretch of the whole, and `C`, where the whole is at the count, is
+ * where the one ends and the other starts.
+ */
+export function cutFramedExactPath(
+    stored: ExactPath,
+    frame: RouteFrame,
+    A: XY,
+    B: XY,
+    beforeTicks: number,
+    afterTicks: number,
+): Pick<RouteCut, "before" | "after" | "C" | "exact" | "ticks"> {
+    const motion = frameMotion(frame);
+    const s = beforeTicks / (beforeTicks + afterTicks);
+    const cut = cutExactPath(
+        stored,
+        A,
+        motion.pull(B),
+        beforeTicks,
+        afterTicks,
+    );
+    const C = motion.push(s, cut.C);
+    const [first, second] = splitFrame(frame, s);
+    const after = cut.exact?.after
+        ? carryPath(cut.exact.after, frame, s)
+        : null;
+    return {
+        C,
+        before: { ...cut.before, frame: first },
+        after: after
+            ? { ...exactRouteGeometry(after), frame: second }
+            : {
+                  v: 1,
+                  from: [C[0], C[1]],
+                  to: [B[0], B[1]],
+                  points: [],
+                  frame: second,
+              },
+        exact: { before: cut.exact?.before ?? null, after },
+        ticks: cut.ticks,
+    };
 }
 
 /**
@@ -1251,5 +1334,7 @@ export async function writeRouteCutAfterInTransaction(
             .where(eq(schema.timeline_routes.id, cut.routeId));
         return;
     }
-    await writeExactPathInTransaction(tx, cut.routeId, cut.exact.after);
+    await writeExactPathInTransaction(tx, cut.routeId, cut.exact.after, {
+        frame: cut.after.frame ?? null,
+    });
 }

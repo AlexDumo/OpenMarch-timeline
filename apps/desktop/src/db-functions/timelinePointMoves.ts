@@ -417,8 +417,14 @@ const planPoint = async (
     if (ending && still) return;
     if (ending) {
         // Back onto where the move starts: the point goes. A shape's members are set there
-        // instead, so its recipe has a move holding them (#485)
-        if (!keepUnchanged && samePosition(point, await at(ending.start))) {
+        // instead, so its recipe has a move holding them (#485). A walk whole times round a shape
+        // ends where it starts too: its end spot is set there, as Expert's is, and the walk stays
+        // (P8: Make shape match previous page on a lap with a turn where it ends)
+        if (
+            !keepUnchanged &&
+            !ending.laps &&
+            samePosition(point, await at(ending.start))
+        ) {
             const next = rows.find((r) => r.start === beat);
             if (next) {
                 await planMerge(plan, state, ending, next);
@@ -444,7 +450,7 @@ const planPoint = async (
 };
 
 /**
- * Writes `plan`: the walks round a shape of the rows it changes end first (they walk straight,
+ * Writes `plan`: the walks round a shape of the rows it deletes end first (they walk straight,
  * `dropWalkLanesInTransaction`), then slot destinations, then the deleted rows (with their
  * one-slot transitions and emptied timelines, as `clearOwnPageMoves`), then the new moves, each
  * in the page's own move over its range. Deleting before adding keeps every layer free of
@@ -459,14 +465,15 @@ const writePlan = async (
         homes: [],
         slots: [],
     };
+    // A walker whose end spot only moves keeps its walk for the walk upkeep to judge, as in
+    // Expert: off its end spot it leaves and walks straight; onto the designer's mark of its shape
+    // there it rides the frame to it (P8, the bean)
     await dropWalkLanesInTransaction(
         tx,
-        [...plan.setDestinations.map(({ row }) => row), ...plan.removed].map(
-            (row) => ({
-                transitionId: row.transitionId,
-                slotIndex: row.slotIndex,
-            }),
-        ),
+        plan.removed.map((row) => ({
+            transitionId: row.transitionId,
+            slotIndex: row.slotIndex,
+        })),
     );
     for (const { row, point } of plan.setDestinations) {
         await updateTimelineSlotDestinationInTransaction({
