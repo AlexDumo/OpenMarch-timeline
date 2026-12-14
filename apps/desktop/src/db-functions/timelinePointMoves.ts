@@ -419,10 +419,13 @@ const planPoint = async (
         // Back onto where the move starts: the point goes. A shape's members are set there
         // instead, so its recipe has a move holding them (#485). A walk whole times round a shape
         // ends where it starts too: its end spot is set there, as Expert's is, and the walk stays
-        // (P8: Make shape match previous page on a lap with a turn where it ends)
+        // (P8: Make shape match previous page on a lap with a turn where it ends). So is a later
+        // part of a walk cut in two: it starts where the part before leaves it, and the same edit
+        // can move that (Make shape match previous page on a cut bean puts the static walk back)
         if (
             !keepUnchanged &&
             !ending.laps &&
+            !ending.walkPart &&
             samePosition(point, await at(ending.start))
         ) {
             const next = rows.find((r) => r.start === beat);

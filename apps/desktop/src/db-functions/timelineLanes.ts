@@ -146,10 +146,14 @@ export async function riderRoutesOf(
 }
 
 /**
- * SQL: whether a `recipe` link's `data` makes its route a turning shape's rider's: role `blend`.
- * Other recipe links (a walk round a shape, role `walk`) aren't a rider's. A walk doesn't lock
- * Basic: a Basic edit over the walk's window ends it (the walk upkeep drops the link, and the
- * marcher walks straight), just as a Basic walk replaces an earlier walk there.
+ * SQL: whether a `recipe` link's `data` makes its route a turning shape's rider's: role `blend`
+ * (#355). A walk round a shape's link (role `walk`, #1208) isn't a rider's: lane readers tell a
+ * walk's route apart with `isWalkRouteSql` (`shapeWalkUpkeep.ts`). Nor is a line rippled onto a
+ * shape's (role `onto`, `shapeOntoUpkeep.ts`). Neither a rider nor a walk locks Basic
+ * (`basicRows.ts`): a Basic edit that rebuilds a rider's row drops its frame, so the member walks
+ * straight, and one that deletes a walker's row ends its walk while the edit runs
+ * (`dropWalkLanesInTransaction`). One that only moves a walker's end spot is the walk upkeep's to
+ * judge: the walk rides a frame onto the designer's mark there (P8), or the member leaves it.
  */
 export const isRiderLinkSql = (data: SQLWrapper) =>
     sql`json_extract(${data}, '$.role') = 'blend'`;
