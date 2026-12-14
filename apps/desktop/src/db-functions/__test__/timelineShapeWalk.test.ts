@@ -37,10 +37,12 @@ import { updateTimelineSlotDestinationInTransaction } from "../timelineTransitio
 import {
     CENTER,
     circle,
+    expectRoundTheCircle,
     links,
     moves,
     firstMove,
     N,
+    near,
     pathOf,
     placeCircle,
     placeCircleAtHome,
@@ -62,9 +64,6 @@ import {
  * stale path; a path drawn over a walk, a cut and the shape's mark going end the link and keep
  * the route.
  */
-
-const near = (a: XY, b: { x: number; y: number }, tol = 1e-9) =>
-    Math.hypot(a[0] - b.x, a[1] - b.y) <= tol;
 
 describeDbTests("Walk round a shape: the data", (it) => {
     it("each member lands 3 spots on, along the circle's own arcs, with a link to the shape", async ({
@@ -719,10 +718,11 @@ describeDbTests("Walk round a shape: the data", (it) => {
             }
             return written;
         });
-        // The row the walk picked is played over by the member's own row on a higher layer
-        // (`ownMove`, a move of its own inside the walk): that member walks straight, and its
-        // path isn't written on the other row, unlinked
-        expect(done.straight).toEqual([{ marcherId: m, reason: "ownMove" }]);
+        // The row the walk picked is taken over at its start: that member walks straight (seen
+        // before the path is written), and its path isn't written on the other row, unlinked
+        expect(done.straight).toEqual([
+            { marcherId: m, reason: "notWholeMove" },
+        ]);
         expect(done.walking).toHaveLength(N - 1);
         const L = schema.timeline_lanes;
         const lanes = await db.select().from(L).all();
@@ -927,38 +927,6 @@ async function playedOver(
         for (let beat = span.start; beat <= span.end; beat += 0.5)
             out.push(r.positionAt(m, beat));
     return out;
-}
-
-/**
- * Every member goes round the circle over `span`, never across it, from its listed spot at the
- * start to the one `k` on at the end
- */
-function expectRoundTheCircle(
-    r: Awaited<ReturnType<typeof resolverOf>>,
-    members: readonly number[],
-    span: { start: number; end: number },
-    k: number,
-) {
-    const radius = radiusOf(circle, N);
-    members.forEach((m, i) => {
-        expect(near(r.positionAt(m, span.start), spots[i]!, 1e-6)).toBe(true);
-        expect(
-            near(
-                r.positionAt(m, span.end),
-                spots[(((i + k) % N) + N) % N]!,
-                1e-6,
-            ),
-        ).toBe(true);
-        for (let j = 1; j < 32; j++) {
-            const p = r.positionAt(
-                m,
-                span.start + ((span.end - span.start) * j) / 32,
-            );
-            expect(
-                Math.abs(Math.hypot(p[0] - CENTER.x, p[1] - CENTER.y) - radius),
-            ).toBeLessThan(1e-6);
-        }
-    });
 }
 
 function expectSamePlay(now: readonly XY[], was: readonly XY[]) {

@@ -4,7 +4,7 @@
  * (the rows are described in `shapeWalkUpkeep.ts`, which keeps them true after every edit). The
  * Follow tool's slide (P7, `slideShapeRound`) writes through it.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createResolver, type ExactPath, type Resolver } from "@openmarch/core";
 import * as schema from "@om-electron/database/migrations/schema";
 import { readTimelineTables } from "@/timeline/timelineRows";
@@ -54,7 +54,13 @@ import {
 } from "./timelineHeldMarks";
 import { transactionWithHistory } from "./history";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
-import { removeMarchersFromMoveForRangeInTransaction } from "./timelineMoveCuts";
+import {
+    removeMarchersFromMoveForRangeInTransaction,
+    takeMarchersIntoOwnMoveInTransaction,
+} from "./timelineMoveCuts";
+import { splitRefusal } from "./timelineSplitMoves";
+import { firstLanedRow } from "./timelineLanes";
+import { refuseLockedOnPageInTransaction } from "./timelinePointMoves";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import { removeRouteInTransaction } from "./timelineRoutes";
 import type { KindLoop } from "@/shapes/geometry/loop";
@@ -65,10 +71,13 @@ import { text } from "@/timeline/timelineText";
 export interface ShapeWalkWritten {
     /** The members now walking round the shape, with their routes */
     readonly walking: readonly { marcherId: number; routeId: number }[];
-    /** The members that walk straight to their spot instead, and why */
+    /**
+     * The members that walk straight to their spot instead, and why; or, `inLine`, that aren't
+     * walked at all: a follow-the-leader line with others takes them on past the window's end
+     */
     readonly straight: readonly {
         marcherId: number;
-        reason: WalkEndReason | "notWholeMove" | "refused";
+        reason: WalkEndReason | "notWholeMove" | "refused" | "inLine";
     }[];
 }
 
@@ -78,11 +87,11 @@ export interface ShapeWalkWritten {
  * (`setExactPathsInTransaction`, one resolver for them all) and a `recipe` link on its route. The
  * members' end spots are the caller's to write first, dealt from where they stand at `startBeat`
  * (`walkShapeRound`). A member whose walk can't be made walks straight to its spot, as before: no
- * move of its own over the whole window that it starts (the row playing at `endBeat` must start
- * at `startBeat`, where its end spot was dealt from), its move not starting at or after the
- * shape's mark, not in the shape there, or one the path writer would refuse on the row picked here
- * (a shared spot, follow-the-leader, taken over at its start), which the path is written on, never
- * another of its rows in the move.
+ * move of its own over the whole window that it starts (one row over exactly `[startBeat,
+ * endBeat]`, where its end spot was dealt from, with no other row of its playing over it), its
+ * move not starting at or after the shape's mark, not in the shape there, or one the path writer
+ * would refuse on the row picked here (a shared spot, follow-the-leader), which the path is
+ * written on, never another of its rows in the move.
  */
 export async function writeShapeWalksInTransaction({
     tx,
@@ -116,10 +125,11 @@ export async function writeShapeWalksInTransaction({
     };
     const straight: {
         marcherId: number;
-        reason: WalkEndReason | "notWholeMove" | "refused";
+        reason: WalkEndReason | "notWholeMove" | "refused" | "inLine";
     }[] = [];
     const ids = [...new Set(marcherIds)];
     if (ids.length === 0) return { walking: [], straight };
+    // Their rows over some of the window: the one it's written on, and any playing over it
     const rows = await tx
         .select({ row: A, transition: T })
         .from(A)
@@ -127,7 +137,8 @@ export async function writeShapeWalksInTransaction({
         .where(
             and(
                 inArray(A.marcher_id, ids),
-                sql`abs(${A.end_beat} - ${endBeat}) < 1e-9`,
+                sql`${A.start_beat} < ${endBeat - 1e-9}`,
+                sql`${A.end_beat} > ${startBeat + 1e-9}`,
             ),
         )
         .all();
@@ -136,20 +147,27 @@ export async function writeShapeWalksInTransaction({
         assignmentId: number;
     })[] = [];
     for (const marcherId of ids) {
-        // The row that plays at the count: the top layer's, then the latest to start
-        const mine = rows
-            .filter((r) => r.row.marcher_id === marcherId)
-            .sort(
-                (a, b) =>
-                    b.row.layer - a.row.layer ||
-                    b.row.start_beat - a.row.start_beat,
-            )[0];
+        const theirs = rows.filter((r) => r.row.marcher_id === marcherId);
         // A walk is a whole move over the window: the member starts it, from the move's start,
-        // where its end spot was dealt from
+        // where its end spot was dealt from, and ends it at the window's end
+        const over = theirs.filter(
+            (r) =>
+                sameBeat(r.row.start_beat, startBeat) &&
+                sameBeat(r.row.end_beat, endBeat) &&
+                r.row.start_beat === r.transition.start_beat,
+        );
+        const mine = over.length === 1 ? over[0] : undefined;
+        // and it plays all through it: no row of theirs plays over it (a later start wins, and
+        // on the same start the shorter, L-2 and L-3), such as a follow-the-leader line kept
         if (
             !mine ||
-            mine.row.start_beat !== mine.transition.start_beat ||
-            !sameBeat(mine.row.start_beat, startBeat)
+            theirs.some(
+                (r) =>
+                    r !== mine &&
+                    (r.row.start_beat > startBeat + 1e-9 ||
+                        (sameBeat(r.row.start_beat, startBeat) &&
+                            r.row.end_beat <= endBeat + 1e-9)),
+            )
         ) {
             straight.push({ marcherId, reason: "notWholeMove" });
             continue;
@@ -242,7 +260,9 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
  * where the window starts (dragged off it, or a window starting mid-move) isn't moved and isn't
  * linked: it walks as it did (`straight`, `offSpot`; D6). Nor is one standing on a spot another
  * member walks from (`sharedSpot`: one walker to a spot), nor one another shape lists inside the
- * window (`taken`): it's that shape's there, and nothing of that shape's is touched.
+ * window (`taken`): it's that shape's there, and nothing of that shape's is touched. Nor is one
+ * that a follow-the-leader line with others takes on past the window's end: it can't reach a spot
+ * there, so it goes on with the line (`straight`, `inLine`).
  *
  * Walking again replaces what the members do inside the window: their rows and holds there go
  * first (`clearWalkWindowInTransaction`: an earlier walk's parts, a cut, a count set inside), so
@@ -265,7 +285,7 @@ export async function walkShapeRound({
     shapeKey: number;
     spots: number;
 }): Promise<ShapeWalkResult> {
-    const { start, end, loop, n, members, offSpot, shared, taken } =
+    const { start, end, loop, n, members, offSpot, shared, taken, inLine } =
         await shapeWalkStart({
             db,
             target,
@@ -279,8 +299,9 @@ export async function walkShapeRound({
         );
     // Each member on its spot where the window starts goes `spots` on; one that doesn't stand on
     // its spot there isn't moved: it walks as it did (D6)
-    if (members.length === 0)
+    if (members.length === 0 && inLine.length === 0)
         refuse(text.t("timeline.refusals.walk.noneOnSpot"));
+    // Nor is one a follow-the-leader line with others takes on past the window's end (`inLine`)
     const moves = members.map(({ marcherId, slot }) => {
         const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
         return { marcherId, x: at.x, y: at.y };
@@ -300,6 +321,10 @@ export async function walkShapeRound({
                 marcherId,
                 reason: "taken" as const,
             })),
+            ...inLine.map((marcherId) => ({
+                marcherId,
+                reason: "inLine" as const,
+            })),
         ],
     };
     const memberIds = new Set(moves.map((m) => m.marcherId));
@@ -313,6 +338,7 @@ export async function walkShapeRound({
                 start,
                 end,
                 marcherIds: moving.map((m) => m.marcherId),
+                basicBox: target.kind === "point" ? target.box : null,
             }),
         afterWrite: async (tx, beat, ids) => {
             const these = await writeShapeWalksInTransaction({
@@ -362,13 +388,22 @@ export interface ShapeWalkStart {
      * shape's there, so they're left out of the walk and do as they did (`taken`)
      */
     readonly taken: readonly number[];
+    /**
+     * Members on their spot there that a follow-the-leader line with others takes on past the
+     * window's end: no walk can land them on a spot there, so they aren't in `members` either,
+     * and go on with the line
+     */
+    readonly inLine: readonly number[];
 }
 
 /**
  * Where a walk of shape `shapeKey` over the edit window `target` starts: the shape as it stands
  * where the window starts (its mark in force there), its loop, and each member's start spot, as
- * the upkeep works them out, apart from those off their spot (D6). `positionAt` reads where a
- * member stands; without it one resolver is built from the rows. Refused (`E-ARGS`)
+ * the upkeep works them out, apart from those off their spot (D6), on a spot another member walks
+ * from (`shared`), listed by another shape inside the window (`taken`), and those a
+ * follow-the-leader line with others takes on past the window's end (`inLine`): the walk, the
+ * slide and its preview all leave them out. `positionAt` reads where a member stands; without it one resolver is built
+ * from the rows. Refused (`E-ARGS`)
  * as `walkShapeRound` is: no window or page, the shape not placed there, a mark of it inside the
  * window, or no loop.
  */
@@ -441,7 +476,18 @@ export async function shapeWalkStart({
             at: { x: spot.x, y: spot.y },
         });
     }
-    return { start, end, loop, n, members, offSpot, shared, taken };
+    const inLine = await inLinePastEnd(db, members, start, end);
+    return {
+        start,
+        end,
+        loop,
+        n,
+        members: members.filter((m) => !inLine.has(m.marcherId)),
+        offSpot,
+        shared,
+        taken,
+        inLine: [...inLine],
+    };
 }
 
 /** The walk round shape `shapeKey` ending at `end`: its routes, walkers and spots (`walkAt`) */
@@ -561,12 +607,14 @@ export async function slideShapeRound({
             y: at.y,
         })),
         keepUnchanged: true,
-        // As a slide does, what they do inside the window goes first (`walkShapeRound`)
+        // As a slide does, what they do inside the window goes first (`walkShapeRound`), Basic's
+        // lock checked before it
         beforeWrite: (tx, moving) =>
             clearWalkWindowInTransaction(tx, {
                 start,
                 end,
                 marcherIds: moving.map((m) => m.marcherId),
+                basicBox: target.kind === "point" ? target.box : null,
             }),
         // The walk there goes with it: each member walks straight back to its own spot
         afterWrite: async (tx, beat) => {
@@ -752,15 +800,34 @@ export async function unlinkShapeWalks({
 }
 
 /**
- * Clears what a walk over `[start, end]` replaces for `marcherIds` (`walkShapeRound`): each of
- * their rows lying inside the window but not over all of it goes, with any walk on it (an earlier
- * walk's parts, a move cut in two, a count set inside the page); a row starting inside it and
- * running past its end loses its part inside, cut at the window's end with the holds' remove
- * (`removeMarchersFromMoveForRangeInTransaction`), so the part after keeps its end spot; and each
- * of their holds starting inside it goes, one running past the window's end keeping its part
- * after. The window's move is then theirs to write whole. A row over exactly the window stays: the
- * edit sets it in place. What they do before and after the window is left alone, so they start
- * from the same spot.
+ * Clears what a walk over `[start, end]` replaces for `marcherIds` (`walkShapeRound`), so the
+ * window's move is theirs to write whole, and they start from where they stood:
+ *
+ * - **Basic's lock first** (`basicBox`, a Basic walk's page): a walker that isn't simple on the
+ *   page refuses the walk, as any Basic edit does and as the canvas locks it, before anything
+ *   goes. An earlier walk inside the page is simple, so walking again replaces it; one running
+ *   past the page's edges (an Expert walk over two pages), or with a move set inside it, locks.
+ * - Each of their rows lying inside the window but not over all of it goes, with any walk on it
+ *   (an earlier walk's parts, a move cut in two, a count set inside the page).
+ * - A row starting at the window's start or inside it and running past its end, and an earlier
+ *   walk's row running over either edge, loses its part inside: cut at the window's edges with
+ *   the holds' remove (`removeMarchersFromMoveForRangeInTransaction`), after taking the walkers
+ *   into a move of their own when others share it, so nobody else's move is cut. A part before
+ *   keeps its walk as a linked part (or walks straight, when others shared its move: taking the
+ *   walkers out can't carry a path). Every later part of a walk whose part before is gone walks
+ *   straight from where the new walk leaves it, keeping its end spot
+ *   (`dropPartsAfterGoneInTransaction`). A row with a drawn path of another kind, in a move others
+ *   share, is left as it is, and its walker walks straight (`notWholeMove`).
+ * - **A follow-the-leader line with others in it is never broken**: the walker keeps its place,
+ *   follows the line over its counts, and walks straight to its spot around it (the writer finds
+ *   the line's row playing over the window, `notWholeMove`). One whose line runs on past the
+ *   window's end isn't walked at all (`shapeWalkStart` leaves it out, `inLine`).
+ * - Their holds starting inside the window go, one running past its end keeping its part after;
+ *   and a hold from the window's start or before that ends inside it ends at the start (gone when
+ *   that leaves it no counts), as Expert's window trims it.
+ *
+ * A row over exactly the window stays: the edit sets it in place. Rows before the window, and the
+ * moves of everyone else, are left as they are.
  */
 export async function clearWalkWindowInTransaction(
     tx: DbTransaction,
@@ -768,27 +835,30 @@ export async function clearWalkWindowInTransaction(
         start,
         end,
         marcherIds,
-    }: { start: number; end: number; marcherIds: readonly number[] },
+        basicBox = null,
+    }: {
+        start: number;
+        end: number;
+        marcherIds: readonly number[];
+        basicBox?: { readonly start: number; readonly end: number } | null;
+    },
 ): Promise<void> {
     const ids = [...new Set(marcherIds)];
     if (ids.length === 0 || !(end > start)) return;
-    const A = schema.timeline_assignments;
-    const inside = (
-        await tx
-            .select()
-            .from(A)
-            .where(
-                and(
-                    inArray(A.marcher_id, ids),
-                    sql`${A.start_beat} >= ${start - 1e-9}`,
-                    sql`${A.end_beat} <= ${end + 1e-9}`,
+    if (basicBox) await refuseLockedOnPageInTransaction(tx, basicBox, ids);
+    const rows = await windowRows(tx, ids, start, end);
+    const inside = rows
+        .filter(
+            (r) =>
+                !r.inLineWithOthers &&
+                r.row.start_beat >= start - 1e-9 &&
+                r.row.end_beat <= end + 1e-9 &&
+                !(
+                    sameBeat(r.row.start_beat, start) &&
+                    sameBeat(r.row.end_beat, end)
                 ),
-            )
-            .all()
-    ).filter(
-        (row) =>
-            !(sameBeat(row.start_beat, start) && sameBeat(row.end_beat, end)),
-    );
+        )
+        .map((r) => r.row);
     if (inside.length > 0) {
         await dropWalkLanesInTransaction(
             tx,
@@ -802,26 +872,194 @@ export async function clearWalkWindowInTransaction(
             dropLeavers: [...new Set(inside.map((row) => row.marcher_id))],
         });
     }
-    await cutRowsAtWindowEnd(tx, { start, end, ids });
-    if (!(await hasHeldMarksTable(tx))) return;
-    const H = schema.timeline_held_marks;
-    for (const mark of await readHeldMarks(tx, ids)) {
-        if (!(mark.start > start + 1e-9 && mark.start < end - 1e-9)) continue;
-        if (mark.end <= end + 1e-9 || !Number.isInteger(end))
-            await tx.delete(H).where(eq(H.id, mark.id));
-        else
-            await tx
-                .update(H)
-                .set({ start_beat: end })
-                .where(eq(H.id, mark.id));
-    }
+    await cutOutOfWindow(tx, { start, end, ids });
+    await dropPartsAfterGoneInTransaction(tx, ids, { start, end });
+    await clearHoldsInWindow(tx, { start, end, ids });
+}
+
+const slotKey = (transitionId: number, slot: number) =>
+    `${transitionId}:${slot}`;
+
+/**
+ * Which of `members` a follow-the-leader line with others takes on past `end`: a walk over
+ * `[start, end]` can't land them on a spot there, so it leaves them out (`inLine`), and they go on
+ * with the line
+ */
+async function inLinePastEnd(
+    db: DbConnection | DbTransaction,
+    members: readonly { marcherId: number }[],
+    start: number,
+    end: number,
+): Promise<Set<number>> {
+    const ids = members.map((m) => m.marcherId);
+    if (ids.length === 0) return new Set();
+    return new Set(
+        (await windowRows(db, ids, start, end))
+            .filter((r) => r.inLineWithOthers && r.row.end_beat > end + 1e-9)
+            .map((r) => r.row.marcher_id),
+    );
+}
+
+/** A walker's row the window clear reads */
+interface WindowRow {
+    readonly row: typeof schema.timeline_assignments.$inferSelect;
+    readonly timelineId: number;
+    /** In a follow-the-leader transition with marchers other than the walkers */
+    readonly inLineWithOthers: boolean;
+}
+
+/** `ids`' rows over some of `(start, end)` */
+async function windowRows(
+    tx: DbConnection | DbTransaction,
+    ids: readonly number[],
+    start: number,
+    end: number,
+): Promise<WindowRow[]> {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const found = await tx
+        .select({ row: A, timelineId: T.timeline_id, style: T.path_style })
+        .from(A)
+        .innerJoin(T, eq(T.id, A.transition_id))
+        .where(
+            and(
+                inArray(A.marcher_id, [...ids]),
+                sql`${A.start_beat} < ${end - 1e-9}`,
+                sql`${A.end_beat} > ${start + 1e-9}`,
+            ),
+        )
+        .orderBy(A.start_beat, A.id)
+        .all();
+    const lines = [
+        ...new Set(
+            found
+                .filter((f) => f.style === "follow_the_leader")
+                .map((f) => f.row.transition_id),
+        ),
+    ];
+    const walkers = new Set(ids);
+    const withOthers = new Set(
+        lines.length === 0
+            ? []
+            : (
+                  await tx
+                      .select({
+                          transitionId: A.transition_id,
+                          marcherId: A.marcher_id,
+                      })
+                      .from(A)
+                      .where(inArray(A.transition_id, lines))
+                      .all()
+              )
+                  .filter((r) => !walkers.has(r.marcherId))
+                  .map((r) => r.transitionId),
+    );
+    return found.map((f) => ({
+        row: f.row,
+        timelineId: f.timelineId,
+        inLineWithOthers: withOthers.has(f.row.transition_id),
+    }));
+}
+
+/** The own walk lanes on `ids`' rows, with the row's start and the link's part */
+async function walkLanesOf(tx: DbTransaction, ids: readonly number[]) {
+    const A = schema.timeline_assignments;
+    const L = schema.timeline_lanes;
+    const S = schema.timeline_route_sources;
+    const rows = await tx
+        .select({
+            transitionId: L.transition_id,
+            slot: L.slot_index,
+            marcherId: A.marcher_id,
+            start: A.start_beat,
+            end: A.end_beat,
+            data: S.data,
+        })
+        .from(L)
+        .innerJoin(
+            A,
+            and(
+                eq(A.transition_id, L.transition_id),
+                eq(A.slot_index, L.slot_index),
+            ),
+        )
+        .innerJoin(S, eq(S.route_id, L.route_id))
+        .where(
+            and(
+                inArray(A.marcher_id, [...ids]),
+                isNull(L.offset_x),
+                eq(S.kind, "recipe"),
+                sql`json_extract(${S.data}, '$.role') = ${SHAPE_WALK_ROLE}`,
+            ),
+        )
+        .all();
+    return rows.map((r) => ({
+        transitionId: r.transitionId,
+        slot: r.slot,
+        marcherId: r.marcherId,
+        start: r.start,
+        end: r.end,
+        link: walkLinkOf(r.data),
+    }));
 }
 
 /**
- * `ids`' rows that start inside `[start, end]` and run past its end leave their moves over the
- * part inside, one move at a time (a cut renames the parts), each cut at `end`
+ * The later parts of `ids`' walks cut in two whose part before is gone, each after the one before
+ * it: they walk straight from where the edit leaves them, keeping their end spots, rather than keep
+ * a stretch of the old walk with no link (a stale arc). A part before is gone when an edit took it
+ * or replaced its walk (a Record take over it), or, with `replacing` (the window clear, before the
+ * new walk is written), when its row lies inside that window: the new walk replaces it there.
  */
-async function cutRowsAtWindowEnd(
+export async function dropPartsAfterGoneInTransaction(
+    tx: DbTransaction,
+    ids: readonly number[],
+    replacing: { readonly start: number; readonly end: number } | null = null,
+): Promise<void> {
+    const lanes = await walkLanesOf(tx, ids);
+    const linked = new Set(
+        lanes.filter(
+            (w) =>
+                !replacing ||
+                !(
+                    w.start >= replacing.start - 1e-9 &&
+                    w.end <= replacing.end + 1e-9
+                ),
+        ),
+    );
+    const before = (w: (typeof lanes)[number]) =>
+        lanes.find(
+            (o) =>
+                o !== w &&
+                linked.has(o) &&
+                o.marcherId === w.marcherId &&
+                o.link?.shapeKey === w.link?.shapeKey &&
+                o.link?.spots === w.link?.spots &&
+                o.link?.part?.of === w.link?.part?.of &&
+                o.link?.part?.to === w.link?.part?.from &&
+                sameBeat(o.end, w.start),
+        );
+    const gone: typeof lanes = [];
+    // In count order, so a part whose part before goes goes too
+    for (const w of [...lanes].sort((a, b) => a.start - b.start)) {
+        if ((w.link?.part?.from ?? 0) === 0 || before(w)) continue;
+        linked.delete(w);
+        gone.push(w);
+    }
+    await dropWalkLanesInTransaction(
+        tx,
+        gone.map((w) => ({ transitionId: w.transitionId, slotIndex: w.slot })),
+    );
+}
+
+/**
+ * `ids`' rows that start at `start` or inside `[start, end]` and run past its end (left whole, one
+ * from the window's start can play over the new walk), and their walk rows over either edge, leave
+ * their moves over the part inside, one move at a time (a cut renames the parts). Where others
+ * share the move, the walkers are taken into a move of their own first, so only theirs is cut;
+ * one that can't be taken apart, has to stay (a follow-the-leader line) or walks a drawn path that
+ * isn't a walk's is left as it is, and the writer walks them straight (`notWholeMove`).
+ */
+async function cutOutOfWindow(
     tx: DbTransaction,
     { start, end, ids }: { start: number; end: number; ids: readonly number[] },
 ): Promise<void> {
@@ -829,40 +1067,135 @@ async function cutRowsAtWindowEnd(
     const T = schema.timeline_transitions;
     const tried = new Set<string>();
     for (let i = 0; i <= 4 * ids.length; i++) {
-        const across = (
-            await tx
-                .select({
-                    marcherId: A.marcher_id,
-                    start: A.start_beat,
-                    timelineId: T.timeline_id,
-                })
-                .from(A)
-                .innerJoin(T, eq(T.id, A.transition_id))
-                .where(
-                    and(
-                        inArray(A.marcher_id, [...ids]),
-                        sql`${A.start_beat} > ${start + 1e-9}`,
-                        sql`${A.start_beat} < ${end - 1e-9}`,
-                        sql`${A.end_beat} > ${end + 1e-9}`,
-                    ),
-                )
-                .orderBy(A.start_beat, A.id)
-                .all()
-        ).filter((r) => !tried.has(`${r.timelineId}:${r.marcherId}`));
+        const walkSlots = new Set(
+            (await walkLanesOf(tx, ids)).map((w) =>
+                slotKey(w.transitionId, w.slot),
+            ),
+        );
+        const across = (await windowRows(tx, ids, start, end)).filter(
+            ({ row, inLineWithOthers }) =>
+                !inLineWithOthers &&
+                !(
+                    row.start_beat >= start - 1e-9 && row.end_beat <= end + 1e-9
+                ) &&
+                (row.start_beat > start - 1e-9 ||
+                    walkSlots.has(
+                        slotKey(row.transition_id, row.slot_index),
+                    )) &&
+                !tried.has(`${row.marcher_id}:${row.start_beat}`),
+        );
         const first = across[0];
         if (!first) return;
-        const these = across.filter(
-            (r) =>
-                r.timelineId === first.timelineId &&
-                sameBeat(r.start, first.start),
-        );
-        // One that has to stay in its move (a follow-the-leader member) stays: not asked again
-        for (const r of these) tried.add(`${r.timelineId}:${r.marcherId}`);
+        const span = {
+            start: Math.max(first.row.start_beat, start),
+            end: Math.min(first.row.end_beat, end),
+        };
+        let group = across
+            .filter(
+                (r) =>
+                    r.timelineId === first.timelineId &&
+                    sameBeat(r.row.start_beat, first.row.start_beat) &&
+                    sameBeat(r.row.end_beat, first.row.end_beat),
+            )
+            .map((r) => r.row.marcher_id);
+        for (const r of across)
+            if (
+                group.includes(r.row.marcher_id) &&
+                r.timelineId === first.timelineId
+            )
+                tried.add(`${r.row.marcher_id}:${r.row.start_beat}`);
+        let timelineId = first.timelineId;
+        const everyone = await tx
+            .selectDistinct({ marcherId: A.marcher_id })
+            .from(A)
+            .innerJoin(T, eq(T.id, A.transition_id))
+            .where(eq(T.timeline_id, timelineId))
+            .all();
+        if (everyone.some((r) => !group.includes(r.marcherId))) {
+            if (await splitRefusal(tx, timelineId, group)) continue;
+            // Taking them out can't carry a drawn path. An earlier walk's over the window's edge
+            // goes (the rest of that walk walks straight); with any other they stay as they are
+            const theirs = (
+                await tx
+                    .select({ row: A })
+                    .from(A)
+                    .innerJoin(T, eq(T.id, A.transition_id))
+                    .where(
+                        and(
+                            eq(T.timeline_id, timelineId),
+                            inArray(A.marcher_id, group),
+                        ),
+                    )
+                    .all()
+            ).map((r) => r.row);
+            const crossing = (row: (typeof theirs)[number]) =>
+                row.start_beat < end - 1e-9 &&
+                row.end_beat > start + 1e-9 &&
+                walkSlots.has(slotKey(row.transition_id, row.slot_index));
+            if (
+                await firstLanedRow(
+                    tx,
+                    theirs.filter((row) => !crossing(row)),
+                )
+            )
+                continue;
+            await dropWalkLanesInTransaction(
+                tx,
+                theirs.filter(crossing).map((row) => ({
+                    transitionId: row.transition_id,
+                    slotIndex: row.slot_index,
+                })),
+            );
+            const taken = await takeMarchersIntoOwnMoveInTransaction({
+                tx,
+                timelineId,
+                marcherIds: group,
+            });
+            if (taken.timelineId === null || taken.taken.length === 0) continue;
+            timelineId = taken.timelineId;
+            group = taken.taken;
+        }
         await removeMarchersFromMoveForRangeInTransaction({
             tx,
-            timelineId: first.timelineId,
-            marcherIds: these.map((r) => r.marcherId),
-            range: { start: first.start, end },
+            timelineId,
+            marcherIds: group,
+            range: span,
         });
+    }
+}
+
+/**
+ * `ids`' holds the window replaces: one starting inside it goes (one running past its end keeps
+ * its part after), and one from its start or before that ends inside it ends at its start, as
+ * Expert's window trims it (`trimHeldMarksUnderRowsInTransaction`)
+ */
+async function clearHoldsInWindow(
+    tx: DbTransaction,
+    { start, end, ids }: { start: number; end: number; ids: readonly number[] },
+): Promise<void> {
+    if (!(await hasHeldMarksTable(tx))) return;
+    const H = schema.timeline_held_marks;
+    for (const mark of await readHeldMarks(tx, ids)) {
+        if (mark.start > start + 1e-9 && mark.start < end - 1e-9) {
+            if (mark.end <= end + 1e-9 || !Number.isInteger(end))
+                await tx.delete(H).where(eq(H.id, mark.id));
+            else
+                await tx
+                    .update(H)
+                    .set({ start_beat: end })
+                    .where(eq(H.id, mark.id));
+        } else if (
+            mark.start <= start + 1e-9 &&
+            mark.end > start + 1e-9 &&
+            mark.end <= end + 1e-9
+        ) {
+            if (mark.start >= start - 1e-9 || !Number.isInteger(start))
+                await tx.delete(H).where(eq(H.id, mark.id));
+            else
+                await tx
+                    .update(H)
+                    .set({ end_beat: start })
+                    .where(eq(H.id, mark.id));
+        }
     }
 }

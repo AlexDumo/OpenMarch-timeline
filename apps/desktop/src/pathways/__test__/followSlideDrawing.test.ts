@@ -43,6 +43,7 @@ function slideOf(spots: number, held: number | null): FollowSlide {
             offSpot: [],
             shared: [],
             taken: [],
+            inLine: [],
         },
         track: loopTrack(loop)!,
         spots,
