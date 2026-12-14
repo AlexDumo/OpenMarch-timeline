@@ -134,14 +134,14 @@ async function writeMark(
     return key;
 }
 
-/** A closed round arc of twelve through two points 40 steps apart, centered on `center` */
+/** A closed round arc of twelve through two points 120 field units apart, centered on `center` */
 const roundArc = (center: XY): LineParams =>
     withEnds(
         withBend(
             {
                 points: [
-                    { x: center.x - 30, y: center.y, tension: 0 },
-                    { x: center.x + 30, y: center.y, tension: 0 },
+                    { x: center.x - 60, y: center.y, tension: 0 },
+                    { x: center.x + 60, y: center.y, tension: 0 },
                 ],
                 spacing: { mode: "fit" },
             },
@@ -153,11 +153,11 @@ const roundArc = (center: XY): LineParams =>
 /** A smooth closed curve, a rounded kidney, through five points round `center` */
 const closedCurve = (c: XY): LineParams => ({
     points: [
-        { x: c.x - 50, y: c.y - 20, tension: SMOOTH },
-        { x: c.x + 10, y: c.y - 40, tension: SMOOTH },
-        { x: c.x + 55, y: c.y - 5, tension: SMOOTH },
-        { x: c.x + 20, y: c.y + 40, tension: SMOOTH },
-        { x: c.x - 40, y: c.y + 30, tension: SMOOTH },
+        { x: c.x - 100, y: c.y - 40, tension: SMOOTH },
+        { x: c.x + 20, y: c.y - 80, tension: SMOOTH },
+        { x: c.x + 110, y: c.y - 10, tension: SMOOTH },
+        { x: c.x + 40, y: c.y + 80, tension: SMOOTH },
+        { x: c.x - 80, y: c.y + 60, tension: SMOOTH },
     ],
     closed: true,
     spacing: { mode: "fit" },
@@ -184,7 +184,7 @@ interface KindPlan {
     readonly end?: unknown;
 }
 
-const box = filesBox(4, 22.5, 22.5, { x: 300, y: 350 }, 0);
+const box = filesBox(4, 45, 45, { x: 300, y: 350 }, 0);
 const round = roundArc({ x: 1300, y: 350 });
 const PLANS: Record<BeanKind, KindPlan> = {
     // Placed on page 2, turned a quarter about its center on page 3
@@ -199,7 +199,7 @@ const PLANS: Record<BeanKind, KindPlan> = {
     // 3 spots round over page 3
     circleWalk: {
         tool: circleTool,
-        placed: outlineCircle({ x: 550, y: 350 }, 24, 0),
+        placed: outlineCircle({ x: 550, y: 350 }, 60, 0),
         walk: { spots: 3, as: "walk" },
     },
     // Slid 4 spots round a smooth closed curve
@@ -211,10 +211,10 @@ const PLANS: Record<BeanKind, KindPlan> = {
     // A circle walked 3 round while it turns a quarter (3 spots' angle)
     bean: {
         tool: circleTool,
-        placed: outlineCircle({ x: 1050, y: 350 }, 24, 0),
+        placed: outlineCircle({ x: 1050, y: 350 }, 60, 0),
         walk: { spots: 3, as: "walk" },
         end: withDrawnTurn(
-            outlineCircle({ x: 1050, y: 350 }, 24, QUARTER),
+            outlineCircle({ x: 1050, y: 350 }, 60, QUARTER),
             QUARTER,
         ),
     },

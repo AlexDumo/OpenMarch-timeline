@@ -167,16 +167,18 @@ describeDbTests("the bean run's exports (P10)", (it) => {
                         move.start < show.end - 1e-9 &&
                         move.end > show.start + 1e-9,
                 );
-                expect(walk.length, `${kind}: marcher ${m}`).toBeGreaterThan(0);
+                expect
+                    .soft(walk.length, `${kind}: marcher ${m}`)
+                    .toBeGreaterThan(0);
                 for (const move of walk)
                     worstConverted = Math.max(
                         worstConverted,
                         worstExactGap(move, resolver),
                     );
             }
-            expect(worstConverted, `${kind}: converted`).toBeLessThan(
-                tolerance,
-            );
+            expect
+                .soft(worstConverted, `${kind}: converted`)
+                .toBeLessThan(tolerance);
 
             // The phone: the file's exact paths, played by the schema package's reader
             const mine: OpenMarchShowData = {
@@ -192,7 +194,7 @@ describeDbTests("the bean run's exports (P10)", (it) => {
                 axes,
                 endTick,
             });
-            expect(worst, `${kind}: ${at}`).toBeLessThan(TOLERANCE_STEPS);
+            expect.soft(worst, `${kind}: ${at}`).toBeLessThan(TOLERANCE_STEPS);
 
             // Every member walks along an exact path over the walk: none fell back to straight lines
             const walkEntries = (data.exactPaths ?? []).filter(
@@ -201,10 +203,9 @@ describeDbTests("the bean run's exports (P10)", (it) => {
                     e.startTick <= show.start * TICKS_PER_BEAT &&
                     e.endTick >= show.end * TICKS_PER_BEAT,
             );
-            expect(
-                new Set(walkEntries.map((e) => e.marcherId)).size,
-                kind,
-            ).toBe(members.length);
+            expect
+                .soft(new Set(walkEntries.map((e) => e.marcherId)).size, kind)
+                .toBe(members.length);
             const shapes: Record<string, number> = {};
             let keys = 0;
             for (const e of walkEntries) {
@@ -216,9 +217,9 @@ describeDbTests("the bean run's exports (P10)", (it) => {
             // arcs (R-21, D3); a walk round a smooth curve is its fitted arcs (D3). Only a walk
             // under a moving frame is sampled points (ADR 0018 allows them there).
             if (kind === "turningBox" || kind === "circleWalk")
-                expect(shapes, kind).toEqual({ arc: members.length });
+                expect.soft(shapes, kind).toEqual({ arc: members.length });
             if (kind === "curveSlide")
-                expect(Object.keys(shapes), kind).toEqual(["arc"]);
+                expect.soft(Object.keys(shapes), kind).toEqual(["arc"]);
             const json = JSON.stringify(walkEntries);
             sizes.push({
                 kind,
@@ -247,6 +248,9 @@ describeDbTests("the bean run's exports (P10)", (it) => {
             fs.mkdirSync(WRITE, { recursive: true });
             const dots = path.join(WRITE, "bean-run.dots");
             fs.rmSync(dots, { force: true });
+            // The fixture is the show, not how it was built: no undo or redo steps
+            await db.run(sql.raw("DELETE FROM history_undo"));
+            await db.run(sql.raw("DELETE FROM history_redo"));
             await db.run(sql.raw(`VACUUM INTO '${dots.replace(/'/g, "''")}'`));
             fs.writeFileSync(
                 path.join(WRITE, "bean-run.om"),

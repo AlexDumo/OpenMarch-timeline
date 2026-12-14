@@ -45,8 +45,8 @@ import {
  *   (every member of a move lands on its slot's spot), and saved (Save Copy, `VACUUM INTO`) and
  *   opened again it holds the same motion and shapes, row for row.
  * - **The `.om`** reads back, its exact paths play onto its stored coordinates (each page's set),
- *   and saved and read again it is the same show. The show's export today plays as the committed
- *   file does, and as the app plays the show, within 1/100 of a step at every tick.
+ *   and saved and read again it is the same show. It, and the show's export today, play as the
+ *   app plays the show, within 1/100 of a step at every tick.
  */
 
 const DIR = path.resolve(__dirname, "bean-run");
@@ -59,7 +59,7 @@ const MIGRATIONS = path.resolve(
 
 /** 1/100 of a step, in steps */
 const TOLERANCE_STEPS = 0.01;
-/** How close two numbers worked out the same way from the same rows must be, in steps */
+/** How close a file's exact paths must play onto its own coordinates, in steps */
 const SAME = 1e-6;
 
 const noDialogs: ConvertOnOpenDialogs = {
@@ -204,21 +204,13 @@ it("bean-run.om reads, plays onto its stored coordinates, saves unchanged, and m
             await readOm(await toOpenMarchFile(committed, { compressed })),
         ).toEqual(committed);
 
-    // The show's export today plays as the committed file does at every tick, and as the app
+    // The committed file, and the show's export today, play as the app plays the show at every
+    // tick, within 1/100 of a step. Today's export isn't held to the committed bytes: a change to
+    // how exports sample or fit within that budget is fine
     const today = await toOpenMarchSchema(db as unknown as DB);
     expect(today.performers.map((p) => p.id)).toEqual(
         committed.performers.map((p) => p.id),
     );
-    const now = played(today, endTick);
-    let worst = 0;
-    for (let tick = 0; tick <= endTick; tick++)
-        for (const p of committed.performers) {
-            const [ax, ay] = at(String(p.id), tick);
-            const [bx, by] = now(String(p.id), tick);
-            worst = Math.max(worst, Math.hypot(ax - bx, ay - by));
-        }
-    expect(worst).toBeLessThan(SAME);
-
     const snapshot = await readTimelinePageSnapshot(db);
     const field = await db.query.field_properties.findFirst();
     const axes = stepAxesOf(
@@ -226,11 +218,18 @@ it("bean-run.om reads, plays onto its stored coordinates, saves unchanged, and m
             FieldPropertiesSchema.parse(JSON.parse(field!.json_data)),
         ),
     );
-    const app = worstGapToApp({
-        show: committed,
-        app: snapshot.walks!.resolver as unknown as AppPositions,
-        axes,
-        endTick,
-    });
-    expect(app.worst, app.at).toBeLessThan(TOLERANCE_STEPS);
+    for (const [name, show] of [
+        ["committed", committed],
+        ["today's", today],
+    ] as const) {
+        const app = worstGapToApp({
+            show,
+            app: snapshot.walks!.resolver as unknown as AppPositions,
+            axes,
+            endTick,
+        });
+        expect
+            .soft(app.worst, `${name} .om: ${app.at}`)
+            .toBeLessThan(TOLERANCE_STEPS);
+    }
 });
