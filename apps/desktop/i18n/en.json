@@ -4075,7 +4075,8 @@
                 "formOverlap": "Their end spots lie on the line where it stands, so the line would walk back through itself. Move the end spots off the line first",
                 "notOneMove": "{marcher} can't join the rest of the line in one move here, so nothing was changed",
                 "noWindow": "Move the playhead past the start flag to drag out a trail",
-                "reverseAlong": "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead."
+                "reverseAlong": "Reverse leader is off for a trail dragged out of a line. Drag the trail out of the other end instead.",
+                "reverseOnto": "Reverse leader is off for a line rippled onto a shape. Remove the trail and ripple in from the other end instead."
             },
             "layers": {
                 "sameCounts": "{marcher} would have two moves over exactly the same counts in {move}, so neither could play over the other. Change the counts of one of them first."
