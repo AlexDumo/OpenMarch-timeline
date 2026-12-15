@@ -719,12 +719,36 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   along a great circle, from its hang to where the streams together carry it. When the
   pole stops, or turns back, the streams let go one after another, so the silk comes
   around over what it remembers, not in a frame: a turn right around goes by the
-  silk's face, and one past a right angle leans that way by how far past it is (a turn
-  short of one goes straight to where it is going). Streams that pull against each other cancel, and what cancels is the
-  weight's. In fast air (the newest stream from 1.2 m/s, wholly from 2.4 m/s) the older
+  silk's way around (next), and one past a right angle leans that way by how far past it
+  is and no farther to the other side (a turn short of one goes straight to where it is
+  going). Streams that pull against each other cancel, and what cancels is the
+  weight's. In fast air (the newest stream from 0.6 m/s with the performer standing and
+  1.2 traveling, wholly from 2.4) the older
   streams are taken to blow the newest one's way: a spin's silk trails where the pole
   is going now. The cloth by the pole heeds the newest stream more and the fly edge
   each alike, so the fly curls behind.
+- **The way around** (`around`) is to the side of the performer's body the pole is on,
+  away from them: the way from the body's upright to where the pole passes it nearest.
+  The CPU works it out from each of the bone reads it already has; the silk's small
+  pull at each read goes that way, and the way it turns around by is the pole's now,
+  with 0.4 of the mean over the reads. So a silk whose pole is in front of its performer
+  comes around in front of them and not through them or over their head. A pole over
+  the body or through it (under 0.8 of the trunk's half width from the upright, wholly
+  clear at 1.3) is on no side: the silk then goes by its own face, as a silk with no
+  body does. A level pole over the head has to be farther out to have a side (1.6,
+  wholly 2.2), since it crosses from one side to the other as it turns there. (The
+  measures here and in the next point are first takes, not the owner's rulings.)
+- **Standing or traveling** (`travel`). The way around is for a performer who stands.
+  One who travels (over 0.01 m/s, or turning in place as fast as that at 0.3 m from
+  the upright) has their silk go by its own face at any speed, and leaves out what
+  depends on the way around: the 0.4 remembered, the pull of a wag, and not going to
+  the other side from 30 degrees past. It can't be a blend by speed: in front of the
+  performer and behind them are two ways around, and at the speed where one becomes the
+  other the silk goes over in a frame or two. For the same reason it doesn't change
+  within a move. A silk goes one way through a whole move of the hands, from 1 count
+  before it to 1.5 after, and travels if its performer does at any time in that; moves
+  with no longer hold between them go as one. In a hold it eases over a count. The app
+  works it out for the whole show when the plans change, so a seek reads the same value.
 - **When the pole stops** the weight takes the cloth sooner than the streams let go.
   A stop clock runs from 0 while the newest stream is the fastest to 1 when every
   stream has let go (each stream slower than the fastest adds its part, the newest
@@ -732,7 +756,7 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   its pole stops, and by 0.4 s it is most of the way to its hang.
 - **Open.** A silk the air lays along its pole keeps some width: past the lean a still
   silk hangs at, it is pulled out across the pole by 0.5, the way the air carries it as
-  far as the air has it, and for the rest out of its own face by its weight's share. A
+  far as the air has it, and for the rest to its way around by its weight's share. A
   still silk is as it was. Without the first the silk lies on edge to the front and the
   side for a fifth of a second as a drop spin starts; without the second it shows as a
   thin line along the pole at the end of one and after a catch.
@@ -765,7 +789,10 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   taken in a fast spin does not count (the silk did not hang then). A wagging pole
   passes upright faster than its silk can change sides, so its silk hangs from where
   the pole stood on the whole (the mean of its frames over the reads), not from each
-  side in turn.
+  side in turn. Wagged about upright (32 degrees off it on the whole, wholly at 14) it
+  is flung out as well, by 0.8 g to the silk's own side of the pole, and opens 0.7 of
+  the way toward that side instead of away from the performer. Without that it lies
+  along the pole on every other wag and shows as a line from the front.
 - **Free fall.** While the pole falls freely the silk weighs a fifth of its weight, so
   the streams have more of it. Read at the hoist's bottom, by the middle of the pole,
   which a spin turns about and a toss carries: a spin alone doesn't lighten it. No
@@ -794,27 +821,33 @@ coupling and droop) it is **pending the ADR owner's agreement**._
 - It does not wrap the pole or collide with itself. Where a strip reaches the ground
   under the performer's feet it ends, the rest of it gathered there: a silk does not
   lie spread on the ground. No wind.
-- Each silk's drive is 13 texels of a small float texture (five reads' tops, five
+- Each silk's drive is 14 texels of a small float texture (five reads' tops, five
   bottoms, the hang, the body and the way across it, with the way down, the drift, the
   height, the figure's fan, the wave's phases, `wag` and `spun` in their fourth
-  floats), not vertex
+  floats, and the way around with `travel`), not vertex
   attributes: the silk program uses 14 of the 16 attributes WebGL2 guarantees. Six bone
   reads a silk a frame, on the CPU.
 - **Global defaults, not editable in the UI** [10]:
   - Wave: amplitude 0.055 m, wavelength 0.9 m, wave speed 0.2 m/s, speed coupling 0.25.
   - Memory: 5 earlier reads 0.12 s apart; 4 streams of 0.24 s; a stream has its whole
-    quarter from 1.8 m/s; fast air from 1.2 to 2.4 m/s; the weight keeps 0.4 of a
+    quarter from 1.8 m/s; fast air from 0.6 (traveling 1.2) to 2.4 m/s; the weight keeps 0.4 of a
     stream's share against streams at full speed (the silk streams 41 degrees at
     0.9 m/s and 82 at speed, across a level pole); the cloth by the pole heeds the
     newest stream 1.6 times and the oldest 0.4.
-  - Hang: a pull of 0.3 g toward the silk's own side of the pole and 0.08 g out of its
-    face (the other face for a mirror image); a still silk hangs no closer to its pole
+  - Hang: a pull of 0.3 g toward the silk's own side of the pole and 0.08 g along its
+    way around; a still silk hangs no closer to its pole
     than 40 degrees (50 off square), reached over the first quarter of the fly; the air
     may lay it along the pole. Free fall takes 0.8 of its weight. Open: 0.5 across the
     pole, past that lean.
   - Stop: the streams keep `1 − stop²`. Take: 1.2 to 3.6 m/s. Fast spin: 8 to 11 rad/s,
     let go by the cube. Wag: steadiness 0.9 down to 0.5. A turn past a right angle
-    leans to the face by up to 0.3.
+    leans to the way around by up to 0.4 (traveling 0.3), and, standing, goes no more to
+    the other side from 30 degrees past it.
+  - Way around: on a side from 0.8 to 1.3 trunk half widths, or from 1.6 to 2.2 for a
+    level pole (its rise over its length from 0.3 down to 0.1) over the head (0.9 to 1
+    of the performer's height); 0.4 of it remembered; traveling from 0.01 m/s; with no
+    side or traveling, the silk's face (a mirror image's other face). Wagged about upright: 0.8 g, open 0.7, from 32 to 14 degrees
+    off it.
   - Body: shoulders 0.82; legs 0.095 across by 0.07 deep; trunk 0.13 by 0.075; hips
     0.42 to 0.52; head 0.065 at 0.93 (shares of the performer's height); the push
     comes on over 0.1 m of the fly.
@@ -834,34 +867,60 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   spin, a carve or a flutter. Double time is held to 22.5: its pole alone turns 12
   degrees a frame and 20.1 at its most (a quarter count in, and again before its end),
   and a silk on that pole can turn no less. The cone is held at the 20.5 it first
-  measured. The tests hold them there (`silkSet.test.ts`). Measured: toss 13.0 (prep),
-  18.5 (air), 12.2 (catch); pop 13.3, 2.4, 5.9; drop spin 13.2 and 3.0 after; carve
-  18.0 and 2.5; cone 20.3 and 9.8; double time 21.7 and 6.9; flutter 16.5 and 4.3.
+  measured. The tests hold them there (`silkSet.test.ts`), with the performer standing
+  and marching at every tenth of a meter a second up to 8 to 5 at 120 a minute (1.14
+  m/s), backward and to either side, and stepping off or halting on each count of the
+  move. Standing: toss 13.4 (prep), 16.5 (air), 10.4 (catch); pop 13.8, 2.3, 6.0; drop
+  spin 14.3 and 1.5 after; carve 15.9 and 1.8; cone 20.3 and 8.2; double time 21.7 and
+  4.4; flutter 14.0 and 13.0. Marching forward at 1.14 m/s: toss 10.9, 16.0, 7.3; pop
+  11.0, 3.4, 4.2; drop spin 11.4 and 2.3; carve 9.8 and 2.7; cone 20.0 and 9.2; double
+  time 21.1 and 11.4; flutter 11.0 and 1.3. Where a traveling silk is over, the test
+  holds it to what it measures (next).
 - **Known gaps:**
   - A spin that starts from rest takes the silk from its hang to trailing in a few
-    frames: up to 13 degrees a frame in a drop spin. Through the first half count of a
-    drop spin out of carry no less than 0.34 of the cloth shows from the front or the
+    frames: up to 14 degrees a frame in a drop spin. Through the first half count of a
+    drop spin out of carry no less than 0.37 of the cloth shows from the front or the
     side.
   - Double time's silk turns up to 21.7 degrees a frame, as its pole turns into the
     spin, and the cone's up to 20.3 as its pole comes back up: both over the 20 the
     other moves keep. No frame of double time shows under a quarter of the cloth (the
-    least 0.32).
-  - In a flutter the silk hangs close along a pole that wags over it: 11 frames show
-    under a quarter of the cloth from the front and the side (the least 0.20), and the
-    middle of the cloth grazes the shoulder it swings by on every wag (see the body,
-    below). A flutter snapped harder than this one (32 degrees each side, half again
-    faster through the middle than an even wag) has not been measured.
-  - Coming around after a stop, a silk goes by its face, through square to the pole's
+    least 0.36).
+  - A flutter snapped harder than this one (32 degrees each side, half again faster
+    through the middle than an even wag) has not been measured.
+  - **Traveling silks over the limits.** Degrees a frame, at the ground speed in m/s:
+    - Forward: pop 15.3 in its prep at 0.45; drop spin 21.0 at 0.7; double time 22.7 at
+      0.1 and 0.8, 26.2 at 0.85 and 26.0 at 0.9; flutter 21.2 at 0.1.
+    - Backward, the worst of 0.3, 0.57 and 1.14: carve 64.4, drop spin 37.3, cone 32.7,
+      double time 26.8, toss 21.9 (19.4 in its prep), pop 18.7 in its prep.
+    - To the performer's left, the worst of 0.57 and 1.14: double time 36.5, carve 20.7,
+      toss 15.7 at its catch.
+    - To their right: double time 56.3, cone 49.7, toss 42.3, drop spin 38.8, pop 27.2 in
+      its prep.
+    - A cone whose performer steps off on its last count: 20.8.
+  - **Changes between held positions over the limits**, standing: into flat right 31.9,
+    a slam 60.0; a parallel toss's prep 20.6.
+  - **Marching forward with the pole in front**, the air of the travel carries the
+    cloth back onto the performer. At 1.14 m/s, counted as below: drop spin 278 points
+    in the body, flutter 218, double time 175, pop 112, carve 70, and the silk is behind
+    the head in some frames of each. Leaving the travel's air out through a move and
+    going by the standing way clears the body and keeps the limits, but each move turns
+    faster than it does now (drop spin 14.3 for 11.4, flutter 14.0 for 11.0, flat right
+    31.9 for 22.1) and the silk no longer streams with the march. With even a tenth of
+    that air left in, the carve is over 20. So it is not done.
+  - On the way into a drop spin, a carve and double time the silk crosses in front of
+    the face, for about 0.6, 0.5 and 0.3 of a count. The pole turns over toward the
+    performer's left in front of the head, and its silk trails it. The silk's side of
+    the pole can't change that; only another path for the pole could.
+  - Coming around after a stop, a silk goes by its way around, through square to the pole's
     plane of motion. It starts to fall at once and is fastest over the first quarter
     second, then eases into its hang; a real silk speeds up until it hangs. After a
     fast move into a hold (flat right) it still rises for about 0.12 s first, the
     streams being that far behind the pole.
-  - The body has no arms, and its trunk is one ellipse from hips to shoulders. Some
-    cloth is still inside it, where the silk's own bounds keep it from going around
-    (counted on nine strips of nine points a frame, more than 5 mm in: carve 125,
-    drop spin 61, a toss's catch 36, double time 27, flutter 135, cone 0). No strip
-    starts inside the body in any of these. The flutter's 135 are over the 60 its test
-    asks, which is marked as failing: half of them under 16 mm in, none over 74 mm.
+  - The body has no arms, and its trunk is one ellipse from hips to shoulders. Cloth can
+    still be inside it, where the silk's own bounds keep it from going around (counted
+    on nine strips of nine points a frame, more than 5 mm in). Of a performer standing
+    still there is none in a cone, a carve, a drop spin, a toss's catch, double time or
+    a flutter; no strip starts inside the body in any of them, marching or not.
     In the cone the silk passes in front of the face, outside the body: it hides the
     face and is not moved.
   - Only the hands (the Horn/Equipment channel) are played back for the earlier
@@ -873,7 +932,7 @@ coupling and droop) it is **pending the ADR owner's agreement**._
     platform stops at the deck's height past the edge.
   - A silk gathered on the ground keeps the normals it had before it was stopped there.
   - With no weight across the pole at all (one lean of the pole, about 18 degrees away
-    from the fly and to one face) a still silk stands open, but which side it takes
+    from the fly and from the way around) a still silk stands open, but which side it takes
     there is arbitrary. A pole passing through that lean takes it across over 0.6 s.
   - A double swing's two silks each read their own bone: the slot is composed twice.
   - The 2D field's figures draw this silk as a symbol, not to scale (`FIGURE_VERSION`

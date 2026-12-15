@@ -635,6 +635,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                       motion
                           ? (slot, c) => motion.hornPlayAt(slot, c)
                           : undefined,
+                      motion ? (slot) => motion.hornEventsOf(slot) : undefined,
                   )
                 : null,
         [marcherBodies, showPlans, clock, motion],

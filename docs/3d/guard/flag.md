@@ -420,7 +420,11 @@ First take, 2026-12-14; the coordinator's call, not an owner ruling.
 
 ## With the silk on
 
-Looked at in the scrub page, 2026-12-14.
+Looked at in the scrub page, 2026-12-14, and again 2026-12-15 with the silk
+that goes by its pole's side of the performer (props-spec section 7). These
+notes are for a performer standing still. Marching, the air of the travel
+still carries the silk back over the performer, most in a drop spin and a
+flutter.
 
 - Double time: the silk wraps close round the pole and crosses in front of
   the chest and face on each turn. It reads as a fast spin.
@@ -428,13 +432,13 @@ Looked at in the scrub page, 2026-12-14.
   face from the front for most of each eight.
 - Cone and carve, looked at again for the silk crossing the face
   (2026-12-14). In both it is the silk trailing the pole, not the pole. In
-  the cone the silk lies back over the head as the tip goes from the front
-  round to the performer's left; the tab is at the top of the head there
-  because the cone starts in front angle. In the carve it is flung up past
-  the face as the tip falls. The carve was tried 3 in and 2 in further
-  forward: the left arm flips on the way into a slam (148 and 161 degrees
-  in a sample). 1 in forward passes and changes nothing to the eye, so
-  both are as they were.
+  the cone the silk hangs in front of the face through the first count, and
+  passes over the top of the head in the third and fourth; the tab is at the
+  height of the head because the cone starts in front angle. In the carve it
+  is flung up in front of the face as the tip falls. The carve was tried
+  3 in and 2 in further forward: the left arm flips on the way into a slam
+  (148 and 161 degrees in a sample). 1 in forward passes and changes nothing
+  to the eye, so both are as they were.
 - Flutter at 32 degrees (2026-12-14): the silk swings out wide to the side
   the tip leaves and is flung across as the pole snaps through the middle,
   so it reads as the pole's move. It still crosses the face each time
@@ -446,14 +450,15 @@ Looked at in the scrub page, 2026-12-14.
   face stays to the front. It does not slide along its own length. The
   turn starts slow and then runs half again faster than the spin for an
   eighth of a count (2, 10, 17 and 17 degrees in the first four sixteenths
-  of a count, 11 from there). The silk lying back over the head, edge on
-  to the front, is the cloth's.
+  of a count, 11 from there). The silk going edge on to the front there is
+  the cloth's. It stays in front of the performer, not over the head.
 - Cone: clean. The silk streams behind the pole all the way round.
-- Carve: at the bottom of each swoop the silk drags across the front of the
-  legs and, for a frame or two, through them. On the even counts it hangs
-  from the level pole to the ground.
-- 45 toss: the silk flips over in a frame or two as the pole comes down, as
-  it does in the toss.
+- Carve: at the bottom of each swoop the silk sweeps past in front of the
+  legs, clear of them. On the even counts it hangs from the level pole to
+  the ground.
+- 45 toss: the silk stays in front of the performer as the pole comes down.
+  It stands above the pole at the catch and falls forward to its hang over
+  the next count.
 
 ## For the owner to look at
 

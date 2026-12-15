@@ -187,7 +187,8 @@ describe("silk wave", () => {
             streams: 4,
             terminalSpeed: 0.9,
             streamSpeed: 1.8,
-            fastAir: [1.2, 2.4],
+            fastAir: [0.6, 2.4],
+            fastAirTravel: 1.2,
             hangHold: 0.4,
             rootLead: 0.6,
             inertia: 0.8,
@@ -197,6 +198,15 @@ describe("silk wave", () => {
             maxShear: 0.15,
             maxBend: 0.6,
             faceBias: 0.08,
+            aroundClear: [0.8, 1.3],
+            aroundClearOver: [1.6, 2.2],
+            overhead: [0.9, 1],
+            level: [0.1, 0.3],
+            travelSpeed: 0.01,
+            aroundMemory: 0.4,
+            wagPull: 0.8,
+            wagOpen: 0.7,
+            wagUpright: [0.85, 0.97],
             groundClearance: 0.02,
             root: 0.25,
             steps: 4,
@@ -993,7 +1003,6 @@ describe("silk wave", () => {
             ["BEND", P.maxBend],
             ["COUPLING", P.coupling],
             ["ROOT", P.root],
-            ["FACE_BIAS", P.faceBias],
             ["GRAVITY", P.gravity],
         ];
         for (const [name, value] of floats)
@@ -1006,7 +1015,10 @@ describe("silk wave", () => {
             `float laid = ${f(P.open)} * smoothstep(${f(P.maxHang)}, 1.0, abs(to.y));`,
         );
         expect(SILK_WAVE_SHADER).toContain(
-            `f.fast = max(d.spun, (1.0 - d.wag) * clamp((length(v[0]) - ${f(P.fastAir[0])}) / ${f(P.fastAir[1] - P.fastAir[0])}, 0.0, 1.0));`,
+            `f.fast = max(d.spun, (1.0 - d.wag) * clamp((length(v[0]) - fastFrom) / (${f(P.fastAir[1])} - fastFrom), 0.0, 1.0));`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(
+            `float fastFrom = mix(${f(P.fastAir[0])}, ${f(P.fastAirTravel)}, d.travel);`,
         );
         expect(SILK_WAVE_SHADER).toContain(
             `float take = (1.0 - d.wag) * clamp((length(v[0]) - ${f(P.takeAir[0])}) / ${f(P.takeAir[1] - P.takeAir[0])}, 0.0, 1.0);`,

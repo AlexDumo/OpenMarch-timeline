@@ -113,11 +113,11 @@ function labelTexture(): CanvasTexture {
 
 export type StageView = "front" | "side";
 /**
- * A view a contact sheet can shoot: the stage's two, or the performer from
- * straight above with the silk laid out as a 2D figure's is (`silkSpread`),
+ * A view a contact sheet can shoot: the stage's two, the performer from
+ * behind, or from straight above with the silk laid out as a 2D figure's is (`silkSpread`),
  * 3.2 m across as a figure's tile is.
  */
-export type ShotView = StageView | "figure";
+export type ShotView = StageView | "back" | "figure";
 const FIGURE_HALF_M = 1.6;
 
 export interface StageFrame {
@@ -257,7 +257,7 @@ export class ScrubStage {
 
     /** Draws `view` into the rectangle (x, y, w, h) of the canvas, in CSS pixels from its lower left. */
     private drawView(
-        view: StageView,
+        view: StageView | "back",
         frame: StageFrame,
         [x, y, w, h]: [number, number, number, number],
     ): void {
@@ -270,15 +270,27 @@ export class ScrubStage {
         c.updateProjectionMatrix();
         // square-on from the ground's height, so a height reads off the ruler behind
         if (view === "front") c.position.set(0, 0, frame.z + 20);
+        else if (view === "back") c.position.set(0, 0, frame.z - 20);
         else c.position.set(-20, 0, frame.z);
-        c.rotation.set(0, view === "front" ? 0 : -Math.PI / 2, 0);
+        c.rotation.set(
+            0,
+            view === "front" ? 0 : view === "back" ? Math.PI : -Math.PI / 2,
+            0,
+        );
         c.updateMatrixWorld();
         // the numbers stand at the view's left edge, just in front of its backdrop
         this.labels.rotation.y = c.rotation.y;
         if (view === "front")
             this.labels.position.set(-half, 0, frame.z - BEHIND_M + 0.02);
+        else if (view === "back")
+            this.labels.position.set(half, 0, frame.z + BEHIND_M - 0.02);
         else this.labels.position.set(BEHIND_M - 0.02, 0, frame.z - half);
-        this.backdrops.front.visible = view === "front";
+        // the front's backdrop turns around to stand before the performer
+        const back = view === "back";
+        this.backdrops.front.rotation.y = back ? Math.PI : 0;
+        this.backdrops.front.position.z =
+            frame.z + (back ? BEHIND_M : -BEHIND_M);
+        this.backdrops.front.visible = view === "front" || back;
         this.backdrops.side.visible = view === "side";
         this.renderer.setViewport(x, y, w, h);
         this.renderer.setScissor(x, y, w, h);

@@ -19,13 +19,15 @@ import {
     SILK_BODY,
     SILK_GRID,
     silkPoint,
-    silkStreams,
     silkRestDrive,
 } from "@/view3d/core/instruments/silkWave";
 import {
     SILK_DRIVE_FLOATS,
     SILK_READ_SECONDS,
     readSilkDrive,
+    silkTravel,
+    silkTravelAt,
+    silkTravelCounts,
 } from "@/view3d/core/instruments/silkDrive";
 import { Composer } from "@/view3d/render/composer";
 import { bakeChannels } from "@/view3d/render/channelBake";
@@ -595,6 +597,42 @@ describe("SilkSet", () => {
         set.dispose();
     });
 
+    it("takes a whole move as traveling when its performer travels at any time in it", () => {
+        // marching from the first count to count 16, wheeling after
+        const { clock, showPlans } = show(1);
+        const ways = (moves: { from: number; to: number }[]) => {
+            const motion = new SilkMotion(
+                showPlans,
+                clock,
+                [0],
+                undefined,
+                () => moves,
+            );
+            return (count: number, still = false) =>
+                motion.update(count, still).travel![0];
+        };
+        const alone = ways([]);
+        const speed = (c: number) =>
+            Math.hypot(
+                ...new SilkMotion(showPlans, clock, [0]).update(c).velocity,
+            );
+        const stands = Array.from({ length: 40 }, (_, k) => k + 0.5).find(
+            (c) =>
+                speed(c - 0.5) === 0 && speed(c) === 0 && speed(c + 0.5) === 0,
+        )!;
+        expect(stands).toBeDefined();
+        expect(alone(stands)).toBe(0);
+        expect(alone(10)).toBe(1);
+        // closed in place, it stands
+        expect(alone(10, true)).toBe(0);
+        // a move over both: one way all through it
+        const moving = ways([
+            { from: Math.min(stands, 10), to: Math.max(stands, 10) },
+        ]);
+        expect(moving(stands)).toBe(1);
+        expect(moving(10)).toBe(1);
+    });
+
     it("reads the pole every 0.12 s back to 0.6 s in time, whatever the tempo does between", () => {
         // 8 counts at 180 bpm, then 90 bpm
         const beats = Array.from({ length: 24 }, (_, k) => ({
@@ -689,10 +727,28 @@ describe("silks over a real bake", () => {
         })),
     );
 
+    /** A performer's travel, m/s: to their left, and forward; from one count on, or until one, or all along. */
+    interface Walk {
+        x: number;
+        z: number;
+        from?: number;
+        until?: number;
+    }
+    /** How much of its speed `walk` has at count clock `c`: it starts and stops over a count, as `groundVelocityAt` eases it. */
+    const going = ({ from, until }: Walk, c: number) => {
+        const ease = (at: number) => Math.min(Math.max(c - at + 0.5, 0), 1);
+        return (
+            (from === undefined ? 1 : ease(from)) *
+            (until === undefined ? 1 : 1 - ease(until))
+        );
+    };
+
     async function staged(
         value: string,
         settings: Record<string, unknown>,
         clock: CountClock = STEADY,
+        /** How the performer travels (read at each count, so a test may change it). */
+        walk: Walk = { x: 0, z: 0 },
     ) {
         const f = async (file: string) => {
             const b = fs.readFileSync(path.join(root, file));
@@ -745,6 +801,25 @@ describe("silks over a real bake", () => {
         const playAt = (c: number) =>
             hornPlay(events[hornEventAt(events, c)], "flag", bake.rows);
         const bone = new Float32Array(16);
+        /** As `SilkMotion` works it out, for the walk as it is. */
+        let walked = "";
+        let counts: Float64Array = new Float64Array(0);
+        const travels = () => {
+            const key = JSON.stringify(walk);
+            if (key === walked) return counts;
+            walked = key;
+            const speed = Math.hypot(walk.x, walk.z);
+            return (counts = silkTravelCounts(
+                Array.from({ length: 40 }, (_, k) =>
+                    Math.max(
+                        ...[0, 0.5, 1].map((e) =>
+                            silkTravel(speed * going(walk, k + e)),
+                        ),
+                    ),
+                ),
+                events,
+            ));
+        };
         /** The drive at count clock `c`, and the fly's far corners in the performer's space. */
         const at = (c: number) => {
             composer.writeChannel(0, "horn", playAt(c));
@@ -754,7 +829,11 @@ describe("silks over a real bake", () => {
                     past: SILK_READ_SECONDS.map((lag) =>
                         countBefore(clock, c, lag),
                     ),
-                    velocity: new Float32Array(2),
+                    velocity: new Float32Array([
+                        walk.x * going(walk, c),
+                        walk.z * going(walk, c),
+                    ]),
+                    travel: new Float32Array([silkTravelAt(travels(), c)]),
                     turn: new Float32Array(1),
                     distance: new Float64Array(1),
                     hornAt: (_slot, count) => playAt(count),
@@ -880,12 +959,15 @@ describe("silks over a real bake", () => {
      */
     const MOST_TURN = 20;
 
+    /** Marching forward at 8 to 5 and 120 a minute: 22.5 in a count, m/s. */
+    const MARCH = 1.14;
+
     // Double time makes two turns a count: its pole alone turns 12 degrees
     // a frame, and 20.1 at its most, a quarter count in and again before
     // its end, where it turns into and out of the spin. A silk on that pole
     // can turn no less, so its limit is over the 20: the 22.5 it was held
     // to when the move made one turn a count.
-    it.each([
+    const TURNING: [string, string, Record<string, number>, number][] = [
         ["a toss", "builtin:flag.toss", { turns: 2 }, MOST_TURN],
         ["a pop", "builtin:flag.pop", {}, MOST_TURN],
         ["a drop spin", "builtin:flag.dropSpin", {}, MOST_TURN],
@@ -895,34 +977,168 @@ describe("silks over a real bake", () => {
         ["a cone", "builtin:flag.cone", {}, 20.5],
         ["double time", "builtin:flag.doubleTime", {}, 22.5],
         ["a flutter", "builtin:flag.flutter", {}, MOST_TURN],
-    ])(
-        "comes around at a bounded rate through %s: its prep, its air and its catch",
-        async (_, value, settings, most) => {
-            const { events, at, set } = await staged(value, settings);
+    ];
+    /**
+     * Where the silk turns faster than that for a performer who travels,
+     * and how fast, degrees a frame, as `x,z part` (m/s): the silk of a
+     * traveling performer goes by its own face, as every silk did before a
+     * standing one went by its pole's side of them, and these are what it
+     * measured then. Not limits to aim for: no cell here may grow, and a
+     * cell not here keeps the limit.
+     */
+    const TRAVELING: Record<string, Record<string, number>> = {
+        "a toss": {
+            "0,-0.57 prep": 16.4,
+            "0,-0.57 air": 21.9,
+            "0,-0.57 catch": 15.1,
+            "0,-1.14 prep": 19.4,
+            "1.14,0 catch": 15.7,
+            "-0.57,0 air": 29,
+            "-1.14,0 air": 42.3,
+        },
+        "a pop": {
+            "0,-0.3 prep": 17.3,
+            "0,-0.57 prep": 18.7,
+            "0,-1.14 prep": 16.1,
+            "-0.57,0 prep": 22.1,
+            "-1.14,0 prep": 27.2,
+        },
+        "a drop spin": {
+            "0,0.7 air": 21,
+            "0,-1.14 air": 37.3,
+            "-0.57,0 air": 20.9,
+            "-1.14,0 air": 38.8,
+        },
+        "a carve": {
+            "0,-0.3 air": 29.1,
+            "0,-0.57 air": 64.4,
+            "0,-1.14 air": 48.6,
+            "1.14,0 air": 20.7,
+        },
+        "a cone": {
+            "0,-0.3 air": 28.7,
+            "0,-0.57 air": 32.7,
+            "0,-1.14 air": 32.7,
+            "-0.57,0 air": 26.8,
+            "-0.57,0 catch": 21.1,
+            "-1.14,0 air": 49.7,
+            "-1.14,0 catch": 18.3,
+        },
+        "double time": {
+            "0,0.1 air": 22.7,
+            "0,0.8 air": 22.7,
+            "0,0.9 air": 26,
+            "0,-0.3 air": 22.7,
+            "0,-1.14 air": 24.7,
+            "0,-1.14 catch": 26.8,
+            "0.57,0 air": 28.9,
+            "1.14,0 air": 36.5,
+            "-0.57,0 air": 37.5,
+            "-0.57,0 catch": 15.1,
+            "-1.14,0 air": 56.3,
+            "-1.14,0 catch": 36.7,
+        },
+        "a flutter": { "0,0.1 air": 21.2 },
+    };
+    /** Forward at every tenth of a meter a second to 8 to 5 at 120 a minute, then backward and to either side. */
+    const WALKS: Walk[] = [
+        ...Array.from({ length: 12 }, (_, k) => ({ x: 0, z: k / 10 })),
+        { x: 0, z: MARCH },
+        ...[-0.3, -0.57, -MARCH].map((z) => ({ x: 0, z })),
+        ...[0.57, MARCH, -0.57, -MARCH].map((x) => ({ x, z: 0 })),
+    ];
+
+    it.each(TURNING)(
+        "comes around at a bounded rate through %s, standing or at any walk: its prep, its air and its catch",
+        async (name, value, settings, most) => {
+            const walk: Walk = { x: 0, z: 0 };
+            const { events, at, set } = await staged(
+                value,
+                settings,
+                STEADY,
+                walk,
+            );
             const work = events.find((e) => e.work)!;
             // a move with no release (a spin) is all air
             const release = work.work!.release ?? work.from;
-            // frame by frame at 60 a second: degrees the free end turns
-            const prep = mostTurn(at, work.from - 0.25, release);
-            const air = mostTurn(at, release, work.to - 0.25);
-            const caught = mostTurn(at, work.to - 0.25, work.to + 2);
-            if (process.env.SILK_TURNS)
-                // eslint-disable-next-line no-console -- the measurement this test exists to report
-                console.info(
-                    `${value}: prep ${prep.worst.toFixed(1)} at ${prep.where.toFixed(2)}, ` +
-                        `air ${air.worst.toFixed(1)} at ${air.where.toFixed(2)}, ` +
-                        `catch ${caught.worst.toFixed(1)} at ${caught.where.toFixed(2)} degrees a frame`,
-                );
-            expect(prep.worst, `prep, at count ${prep.where}`).toBeLessThan(
-                STOP_TURN,
-            );
-            expect(
-                caught.worst,
-                `catch, at count ${caught.where}`,
-            ).toBeLessThan(STOP_TURN);
-            expect(air.worst, `air, at count ${air.where}`).toBeLessThan(most);
+            for (const { x, z } of WALKS) {
+                Object.assign(walk, { x, z });
+                // frame by frame at 60 a second: degrees the free end turns
+                const turns = {
+                    prep: mostTurn(at, work.from - 0.25, release),
+                    air: mostTurn(at, release, work.to - 0.25),
+                    catch: mostTurn(at, work.to - 0.25, work.to + 2),
+                };
+                if (process.env.SILK_TURNS)
+                    // eslint-disable-next-line no-console -- the measurement this test exists to report
+                    console.info(
+                        `${value} at ${x},${z}: ` +
+                            Object.entries(turns)
+                                .map(
+                                    ([part, t]) =>
+                                        `${part} ${t.worst.toFixed(1)} at ${t.where.toFixed(2)}`,
+                                )
+                                .join(", "),
+                    );
+                for (const [part, t] of Object.entries(turns)) {
+                    const cell = `${x},${z} ${part}`;
+                    const was = TRAVELING[name]?.[cell];
+                    expect(
+                        t.worst,
+                        `${cell}, at count ${t.where}`,
+                    ).toBeLessThan(
+                        // measured to a tenth
+                        was ? was + 0.06 : part === "air" ? most : STOP_TURN,
+                    );
+                }
+            }
             set.dispose();
         },
+        30000,
+    );
+
+    // A silk that changed from the way a standing performer's comes around
+    // to a traveling one's partway through a move would go over in a frame
+    // or two: 46 degrees in a flutter's last wag, 57 in a carve.
+    it.each(TURNING)(
+        "comes around no faster through %s when the performer steps off or halts in it",
+        async (_, value, settings, most) => {
+            const walk: Walk = { x: 0, z: MARCH };
+            const { events, at, set } = await staged(
+                value,
+                settings,
+                STEADY,
+                walk,
+            );
+            const work = events.find((e) => e.work)!;
+            const release = work.work!.release ?? work.from;
+            for (const when of [7, 8, 9, 10, 11, 12])
+                for (const key of ["from", "until"] as const) {
+                    walk.from = walk.until = undefined;
+                    walk[key] = when;
+                    const turns = [
+                        mostTurn(at, work.from - 0.25, release),
+                        mostTurn(at, release, work.to - 0.25),
+                        mostTurn(at, work.to - 0.25, work.to + 2),
+                    ];
+                    turns.forEach((t, k) =>
+                        expect(
+                            t.worst,
+                            `${key} ${when}, at count ${t.where}`,
+                        ).toBeLessThan(
+                            k !== 1
+                                ? STOP_TURN
+                                : // what it measured before, too: the pole comes
+                                  // up out of the cone as the performer steps off
+                                  value.endsWith("cone") && walk.from === 12
+                                  ? 20.76
+                                  : most,
+                        ),
+                    );
+                }
+            set.dispose();
+        },
+        30000,
     );
 
     /**
@@ -1008,31 +1224,23 @@ describe("silks over a real bake", () => {
     // Counted against the body as it is now (a column wider across than
     // deep, and a head). No strip starts inside it in any of these moves
     // (the pole stays out of the body), so every point counted is cloth the
-    // silk's own bounds kept from going around.
+    // silk's own bounds kept from going around. Of a performer standing
+    // still there is none in any of them: the silk goes by the side of the
+    // body its pole is on. Before it did there were 125 in the carve, 61 in
+    // the drop spin, 36 at the catch, 27 in double time and 135 in the
+    // flutter.
     it.each([
         ["the cone", "builtin:flag.cone", {}, false, 1],
-        ["the carve", "builtin:flag.carve", {}, false, 180],
-        ["the drop spin", "builtin:flag.dropSpin", {}, false, 180],
-        ["a toss's catch", "builtin:flag.toss", { turns: 2 }, true, 80],
-        ["double time", "builtin:flag.doubleTime", {}, false, 400],
+        ["the carve", "builtin:flag.carve", {}, false, 60],
+        ["the drop spin", "builtin:flag.dropSpin", {}, false, 60],
+        ["a toss's catch", "builtin:flag.toss", { turns: 2 }, true, 60],
+        ["double time", "builtin:flag.doubleTime", {}, false, 60],
+        ["the flutter", "builtin:flag.flutter", {}, false, 60],
     ] as const)(
         "goes around its performer, not through them, in %s",
         async (_, value, settings, caught, most) => {
             const got = await inBodyThrough(value, settings, caught);
             expect(got.inside).toBeLessThan(most);
-        },
-    );
-
-    // Known to fail, and kept at the limit it had: the flutter wags 32
-    // degrees each side now (it was 18), and the middle of the cloth
-    // grazes the shoulder it swings by on every wag. 135 points of some
-    // 12,800, half of them under 16 mm in and none over 74 mm; 214 before
-    // the wag was told from a spin. When this passes, take `fails` off.
-    it.fails(
-        "goes around its performer, not through them, in the flutter",
-        async () => {
-            const got = await inBodyThrough("builtin:flag.flutter", {}, false);
-            expect(got.inside).toBeLessThan(60);
         },
     );
 
@@ -1140,25 +1348,29 @@ describe("silks over a real bake", () => {
     ) {
         let hidden = 0;
         let least = 1;
+        let edgeOn = 0;
+        let leastFront = 1;
         for (let c = from; c <= to + 1e-9; c += SIXTIETH) {
             const v = seen(at, c);
             const shown = Math.max(v.front, v.side);
             least = Math.min(least, shown);
             if (shown < 0.25) hidden++;
+            leastFront = Math.min(leastFront, v.front);
+            if (v.front < 0.25) edgeOn++;
         }
-        return { hidden, least };
+        return { hidden, least, edgeOn, leastFront };
     }
 
     // Before the air took the whole cloth at once, and a fast spin's newest
     // stream was read over its last read: 9 frames of a drop spin out of
-    // carry (the least shown 0.11) and 30 of double time (0.10). The
-    // flutter's 11 are in the wag itself: its silk hangs from where the
-    // pole stands on the whole, close along it, and shows edge on as the
-    // pole passes over it.
+    // carry (the least shown 0.11) and 30 of double time (0.10). And before
+    // a pole wagged about upright flung its silk out to the silk's own
+    // side, 11 of a flutter (0.20), and 14 from the front alone (0.12): it
+    // hung close along the pole, and showed edge on as the pole passed over it.
     it.each([
         ["a drop spin out of carry", "builtin:flag.dropSpin", 1, 0.3],
         ["double time", "builtin:flag.doubleTime", 8, 0.15],
-        ["a flutter", "builtin:flag.flutter", 12, 0.05],
+        ["a flutter", "builtin:flag.flutter", 1, 0.3],
     ])(
         "shows its face to the front or the side through %s",
         async (_, value, most, atLeast) => {
@@ -1168,10 +1380,116 @@ describe("silks over a real bake", () => {
             if (process.env.SILK_TURNS)
                 // eslint-disable-next-line no-console -- the measurement this test exists to report
                 console.info(
-                    `${value}: ${got.hidden} frames show under a quarter of the cloth from the front and the side, the least ${got.least.toFixed(2)}`,
+                    `${value}: ${got.hidden} frames show under a quarter of the cloth from the front and the side, the least ${got.least.toFixed(2)}; from the front alone ${got.edgeOn} frames, the least ${got.leastFront.toFixed(2)}`,
                 );
             expect(got.hidden).toBeLessThan(most);
             expect(got.least).toBeGreaterThan(atLeast);
+            // a flutter is done to the front, and is to be seen from it
+            if (value.endsWith("flutter")) expect(got.edgeOn).toBe(0);
+            set.dispose();
+        },
+    );
+
+    /**
+     * How much of the performer's head the silk hides at count clock `c`
+     * from the front, the side (their right), the back and above, each a
+     * share of the head's disc: cloth nearer the eye than the middle of the
+     * head.
+     */
+    function headHidden(
+        at: (c: number) => { grid: () => THREE.Vector3[][] },
+        c: number,
+    ) {
+        const g = at(c).grid();
+        const height = 1.75;
+        const head = new THREE.Vector3(0, SILK_BODY.head * height, 0);
+        const size = SILK_BODY.headSize * height;
+        const ray = new THREE.Ray();
+        const hit = new THREE.Vector3();
+        const from = (eye: THREE.Vector3, across: THREE.Vector3) => {
+            const up = new THREE.Vector3().crossVectors(eye, across);
+            let hidden = 0;
+            let all = 0;
+            for (let x = -0.75; x <= 0.75; x += 0.25)
+                for (let y = -0.75; y <= 0.75; y += 0.25) {
+                    if (x * x + y * y > 0.85) continue;
+                    all++;
+                    ray.origin
+                        .copy(head)
+                        .addScaledVector(across, x * size)
+                        .addScaledVector(up, y * size);
+                    ray.direction.copy(eye);
+                    const covered = g
+                        .slice(0, -1)
+                        .some((row, j) =>
+                            row
+                                .slice(0, -1)
+                                .some(
+                                    (p, i) =>
+                                        ray.intersectTriangle(
+                                            p,
+                                            row[i + 1],
+                                            g[j + 1][i],
+                                            false,
+                                            hit,
+                                        ) ||
+                                        ray.intersectTriangle(
+                                            g[j + 1][i + 1],
+                                            g[j + 1][i],
+                                            row[i + 1],
+                                            false,
+                                            hit,
+                                        ),
+                                ),
+                        );
+                    if (covered) hidden++;
+                }
+            return hidden / all;
+        };
+        const X = new THREE.Vector3(1, 0, 0);
+        const Z = new THREE.Vector3(0, 0, 1);
+        return {
+            front: from(Z, X),
+            side: from(X.clone().negate(), Z),
+            back: from(Z.clone().negate(), X),
+            above: from(new THREE.Vector3(0, 1, 0), X),
+        };
+    }
+
+    // The pole of every one of these stays in front of a performer who
+    // faces the audience, so its silk does too: over their face it may be,
+    // as the pole itself is, and never behind their head or on top of it.
+    // When the silk came around by its own face it was: 21 frames from
+    // behind in a drop spin, 13 in a carve and 6 in double time, with 1, 9
+    // and 11 from above. A cone's pole goes over the head, and its silk with it.
+    it.each([
+        ["a drop spin", "builtin:flag.dropSpin", 0],
+        ["double time", "builtin:flag.doubleTime", 0],
+        ["a carve", "builtin:flag.carve", 0],
+        ["a flutter", "builtin:flag.flutter", 0],
+        ["a cone", "builtin:flag.cone", 23],
+    ])(
+        "stays on its pole's side of the head in %s",
+        async (_, value, above) => {
+            const { events, at, set } = await staged(value, {});
+            const work = events.find((e) => e.work)!;
+            const frames = { front: 0, side: 0, back: 0, above: 0 };
+            for (
+                let c = work.from - 0.25;
+                c <= work.to + 1 + 1e-9;
+                c += SIXTIETH
+            ) {
+                const h = headHidden(at, c);
+                for (const k of Object.keys(frames) as (keyof typeof frames)[])
+                    if (h[k] > 0.25) frames[k]++;
+            }
+            if (process.env.SILK_TURNS)
+                // eslint-disable-next-line no-console -- the measurement this test exists to report
+                console.info(
+                    `${value}: frames with over a quarter of the head hidden: ${JSON.stringify(frames)}`,
+                );
+            expect(frames.back).toBe(0);
+            expect(frames.above).toBeLessThanOrEqual(above);
             set.dispose();
         },
     );
