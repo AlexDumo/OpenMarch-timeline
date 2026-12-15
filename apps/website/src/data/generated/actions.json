@@ -4001,6 +4001,16 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "positionFlagOverheadFlat": {
+        "label": "Position: Flag overhead flat",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionFlagParallelToss": {
+        "label": "Position: Flag parallel toss",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "positionRifleRightFlat": {
         "label": "Position: Rifle right flat",
         "category": "batchEdit",

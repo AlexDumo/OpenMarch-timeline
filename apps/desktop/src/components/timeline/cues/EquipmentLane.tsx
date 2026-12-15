@@ -1119,7 +1119,11 @@ function Piece({
                       ? noted(
                             piece.prep === 0.5
                                 ? t("cues.lane.noPrepHalf")
-                                : t("cues.lane.noPrep", { count: piece.prep }),
+                                : piece.prep === 0.75
+                                  ? t("cues.lane.noPrepThreeQuarters")
+                                  : t("cues.lane.noPrep", {
+                                        count: piece.prep,
+                                    }),
                         )
                       : piece.unfit
                         ? noted(t("cues.lane.unfit"))

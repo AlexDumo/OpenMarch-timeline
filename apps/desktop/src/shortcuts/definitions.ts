@@ -334,6 +334,8 @@ export const POSITION_KEYS = [
     "flag.carve",
     "flag.flutter",
     "flag.toss45",
+    "flag.overheadFlat",
+    "flag.parallelToss",
     "rifle.rightFlat",
     "rifle.leftFlat",
     "rifle.vertical",
@@ -364,6 +366,7 @@ export type PositionKey = (typeof POSITION_KEYS)[number];
 export const POSITION_TOSS_MAX: Partial<Record<PositionKey, number>> = {
     "flag.toss": 4,
     "flag.toss45": 4,
+    "flag.parallelToss": 3,
     "rifle.toss": 10,
     "rifle.parallelToss": 3,
     "sabre.toss": 10,

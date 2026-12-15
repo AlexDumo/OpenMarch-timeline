@@ -4976,6 +4976,7 @@
             "nameAndNote": "{name} · {note}",
             "tooShortHere": "Too short here: it needs {count, plural, one {# count} other {# counts}} to play whole. Drag its end, or choose Natural length.",
             "noPrepHalf": "Not played: it needs half a count before it to prepare. Move it later, or move what is right before it.",
+            "noPrepThreeQuarters": "Not played: it needs three quarters of a count before it to prepare. Move it later, or move what is right before it.",
             "noPrep": "Not played: it needs {count, plural, one {# count} other {# counts}} before it to prepare. Move it later, or move what is right before it."
         },
         "item": {
@@ -5131,7 +5132,9 @@
                 "cone": "Cone",
                 "carve": "Carve",
                 "flutter": "Flutter",
-                "toss45": "45 toss"
+                "toss45": "45 toss",
+                "overheadFlat": "Overhead flat",
+                "parallelToss": "Parallel toss"
             },
             "rifle": {
                 "rightFlat": "Right flat",
@@ -5187,7 +5190,9 @@
                 "cone": "Flag cone",
                 "carve": "Flag carve",
                 "flutter": "Flag flutter",
-                "toss45": "Flag 45 toss"
+                "toss45": "Flag 45 toss",
+                "overheadFlat": "Flag overhead flat",
+                "parallelToss": "Flag parallel toss"
             },
             "rifle": {
                 "rightFlat": "Rifle right flat",
@@ -5249,7 +5254,9 @@
                 "cone": "Cone",
                 "carve": "Carve",
                 "flutter": "Flutter",
-                "toss45": "45"
+                "toss45": "45",
+                "overheadFlat": "Overhead",
+                "parallelToss": "Parallel"
             },
             "rifle": {
                 "rightFlat": "R flat",

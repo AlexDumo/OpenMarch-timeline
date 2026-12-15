@@ -488,6 +488,26 @@ describe("the Position lane (fork #1297)", () => {
         expect(bar(container, 2).hasAttribute("data-unfit")).toBe(false);
     });
 
+    it("a flag parallel toss right behind a catch says it needs three quarters of a count", () => {
+        const flag = {
+            ...cue(9, 0, "x"),
+            type: "equipment",
+            value: "builtin:equipment.flag",
+        };
+        const first = {
+            ...toss(2, 12, 1, 2),
+            value: "builtin:flag.toss",
+        };
+        const parallel = {
+            ...toss(3, 14, 1, 1),
+            value: "builtin:flag.parallelToss",
+        };
+        const { container } = renderLane([flag, first, parallel]);
+        expect(bar(container, 3).title).toMatch(
+            /Not played: it needs three quarters of a count before it to prepare/,
+        );
+    });
+
     it("dragging a cone's end under one whole figure stops there and says why", async () => {
         const flag = {
             ...cue(9, 0, "x"),

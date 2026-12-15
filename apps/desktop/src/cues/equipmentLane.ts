@@ -26,12 +26,7 @@ import {
     type SegmentKind,
 } from "@openmarch/core";
 import type { DatabaseCue } from "@/db-functions/cues";
-import {
-    isFigure,
-    leastLengthFor,
-    positionAfter,
-    unpreparedCues,
-} from "./position";
+import { wholeLengthFor, positionAfter, unpreparedCues } from "./position";
 
 const lookup = cueValueLookup();
 
@@ -426,8 +421,8 @@ function shortPieces(
     pieces.forEach((piece, i) => {
         if (piece.kind !== "momentary" || piece.cueId === null) return;
         const cue = cues.find((c) => c.id === piece.cueId);
-        if (!cue || cue.length === null || !isFigure(cue.value)) return;
-        const least = leastLengthFor(compiled, {
+        if (!cue || cue.length === null) return;
+        const least = wholeLengthFor(compiled, {
             valueId: cue.value,
             marcherId,
             count: piece.from,

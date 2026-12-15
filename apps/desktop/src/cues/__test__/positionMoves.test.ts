@@ -603,3 +603,81 @@ describe("the rifle's parallel toss", () => {
         );
     });
 });
+
+describe("the flag's overhead flat and parallel toss", () => {
+    const overhead = stored(4, "flag.overheadFlat", [2]);
+    const pieceOf = (cues: DatabaseCue[], cue: DatabaseCue) => {
+        const place = placeOf(cues);
+        return positionLane({ ...place, cues: place.cues })
+            .rows.flatMap((r) => r.pieces)
+            .find((p) => p.cueId === cue.id);
+    };
+
+    it("a drop spin over overhead flat takes three counts to turn once, and two anywhere else", () => {
+        expect(natural([overhead], "flag.dropSpin", 2)).toBe(3);
+        expect(natural([], "flag.dropSpin", 2)).toBe(2);
+        expect(
+            natural([stored(4, "flag.rightShoulder", [2])], "flag.dropSpin", 2),
+        ).toBe(2);
+        // right after a parallel toss, caught in overhead flat on 14
+        const toss = stored(12, "flag.parallelToss", [2], {
+            length: 2,
+            settings: { turns: 1 },
+        });
+        const place = placeOf([toss]);
+        expect(positionAfter(place.compiled, 2, 14)).toBe(
+            value("flag.overheadFlat"),
+        );
+        expect(natural([toss], "flag.dropSpin", 2, 14)).toBe(3);
+        const spin = stored(14, "flag.dropSpin", [2], { length: 2 });
+        expect(
+            cueNaturalLength(placeOf([toss, spin]), spin, {
+                beatId: spin.beatId,
+            }),
+        ).toEqual({ length: 3, full: 3 });
+    });
+
+    it("at two counts over overhead flat it is flagged as too short, and not anywhere else", () => {
+        const spin = stored(12, "flag.dropSpin", [2], { length: 2 });
+        expect(pieceOf([overhead, spin], spin)).toMatchObject({
+            unfit: true,
+            short: 3,
+        });
+        expect(
+            pieceOf([overhead, { ...spin, length: 3 }], spin)?.unfit,
+        ).toBeUndefined();
+        expect(pieceOf([spin], spin)?.unfit).toBeUndefined();
+        // a one-count drop spin over carry is still a drop spin: no flag
+        expect(pieceOf([{ ...spin, length: 1 }], spin)?.unfit).toBeUndefined();
+    });
+
+    it("stays free to drag and set there: it is no figure", () => {
+        const spin = stored(12, "flag.dropSpin", [2], { length: 2 });
+        expect(isFigure(value("flag.dropSpin"))).toBe(false);
+        expect(
+            cueLeastLength(placeOf([overhead, spin]), spin, spin.beatId),
+        ).toBe(1);
+    });
+
+    it("the flag's parallel toss needs three quarters of a count, by the same rule as the rifle's", () => {
+        const first = stored(10, "flag.toss", [2], {
+            length: 2,
+            settings: { turns: 1 },
+        });
+        const toss = stored(12, "flag.parallelToss", [2], {
+            length: 1,
+            settings: { turns: 2 },
+        });
+        expect([...unpreparedCues(placeOf([first, toss]).compiled, 2)]).toEqual(
+            [[toss.id, 0.75]],
+        );
+        expect(pieceOf([first, toss], toss)).toMatchObject({
+            unfit: true,
+            prep: 0.75,
+        });
+        expect(unpreparedCues(placeOf([toss]).compiled, 2).size).toBe(0);
+        expect(positionAfter(placeOf([toss]).compiled, 2, 20)).toBe(
+            value("flag.overheadFlat"),
+        );
+    });
+});

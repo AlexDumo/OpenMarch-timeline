@@ -460,6 +460,35 @@ export function leastLengthFor(
 }
 
 /**
+ * The counts a cue of `valueId` for `marcherId` on `count` needs to play whole, for the lane's
+ * too-short flag only: a figure's least length (`leastLengthFor`), and for a spin that changes
+ * into its grips out of the position underneath (`GuardMove.entersFor`: the flag's drop spin over
+ * overhead flat) one whole loop there, 3 counts where its usual 2 don't turn at all. That spin
+ * stays free to drag and set: it is a drop spin, any length of it elsewhere is that many turns.
+ */
+export function wholeLengthFor(
+    compiled: CompiledCues,
+    at: Parameters<typeof leastLengthFor>[1],
+): number {
+    const least = leastLengthFor(compiled, at);
+    if (isFigure(at.valueId) || at.count === undefined) return least;
+    const from = positionAfter(
+        compiled,
+        at.marcherId,
+        at.count,
+        at.withoutCueId,
+        at.under,
+    );
+    const key = positionKeyOf(from);
+    if (key === null || guardMoveOf(at.valueId)?.entersFor?.[key] === undefined)
+        return least;
+    return Math.max(
+        least,
+        naturalSpinLength({ valueId: at.valueId, from }) ?? least,
+    );
+}
+
+/**
  * The fewest counts Position cue `cue` is kept at on beat `beatId` (its own, or where it is being
  * moved to): the most any of its performers needs there (`leastLengthFor`), so the figure plays
  * whole for all of them.
