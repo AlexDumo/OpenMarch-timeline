@@ -24,13 +24,13 @@ The code is `apps/desktop/src/view3d/core/guard/rifle.ts`, its tests
 | `rifle.doubleTime`     | spin     | 2026-12-14 | first take; two turns a count                      |
 | `rifle.leftDoubleTime` | spin     | 2026-12-14 | first take; the left spin at twice its speed       |
 | `rifle.overheadFlat`   | position | 2026-12-14 | first take; both hands under, over the head        |
-| flourish               | spin     | not built  | see "Not built"                                    |
+| `rifle.flourish`       | spin     | 2026-12-14 | first take; an invented form, see below            |
 | parallel toss          | toss     | not built  | see "Not built"                                    |
 
 New cue values go last in the rifle's list (`rifle.rightShoulder`, label
 "Shoulder", `rifle.leftSpin`, label "L spin", then `rifle.doubleTime`,
-"Double", `rifle.leftDoubleTime`, "L double", and `rifle.overheadFlat`,
-"Overhead"): shows store the ids, so
+"Double", `rifle.leftDoubleTime`, "L double", `rifle.overheadFlat`,
+"Overhead", and `rifle.flourish`, "Flourish"): shows store the ids, so
 the list is in the order values were added, not grouped by kind.
 
 ## Right shoulder (first take, 2026-12-12)
@@ -269,6 +269,55 @@ parallel toss would be caught.
   toss with every prep, and the four spins (they change into their flat
   over half a count; there is no way in from here).
 
+## Flourish (first take, 2026-12-14; an invented form)
+
+**This move is invented.** The reference pack names a rifle flourish and
+describes none ("flourishes" is a chapter title, and one line has a catch
+"slurred into a flourish with a turn"). The form below is the
+coordinator's call of 2026-12-14: not taken from a source, and not an
+owner ruling. It should be the first thing replaced when someone who
+teaches rifle says what a flourish is.
+
+- A figure eight in the right hand, which has the rifle at its balance
+  point (the bolt plate), two counts a figure: a loop on the performer's
+  right, then a loop on their left, one turn of the rifle about the hand
+  in each. In a loop the muzzle starts up and goes forward, down, back and
+  up.
+- Each loop is in an upright plane turned 50 degrees out from
+  front-to-back, so the two planes cross in front of the performer: the
+  end that points forward points across the body, and the end that points
+  back goes out past that side's shoulder. A rifle held at its balance
+  point is as long behind the hand as in front of it; in a plane straight
+  front-to-back the back end would go through the body. The plane turns
+  out sooner than the hand gets across, so the butt, coming back and down
+  at the start of the left loop, already points out past the hanging left
+  arm.
+- The hand is at 4 ft 10 in, 1 ft in front of the body, in front of the
+  right shoulder for the right loop and 5 inches across the center line
+  for the left one. It is that high because of the low end: with the hand
+  at the chest the muzzle would come down onto a lifted knee. So the
+  rifle crosses in front of the face.
+- The right hand is on the rifle's under face, palm up, the fingers across
+  the rifle; the rifle turns in a loose grip.
+- **The left hand is not by the side the whole time.** The figure starts
+  and ends with the left hand under the fore-end, as left flat has it. It
+  lets go as the muzzle drops, is by the side from 5/16 of a count in
+  until 5/16 from the end, and comes back up for the fore-end to come down
+  into. The call asked for the left arm by the side; with the rifle in one
+  hand on the figure's first click, a performer coming from left flat had
+  no hand on the rifle for half a count (the right hand trades faces, and
+  the left had already gone). With both hands under it there, one hand
+  holds while the other changes, out of every position.
+- Half a count to change into its first key and half a count back
+  (`enters`), so a three-count cue is one figure eight and a shorter one
+  never turns: the cue value's `minLength` is 3, as the sabre's is.
+- Checked as the sabre's is (`rifle.test.ts`): while it turns the rifle,
+  as its line from butt plate to muzzle, stays 0.15 m or more from the
+  shoulders, the head, the hanging left arm and the legs, standing or with
+  a knee lifted. The changes in and out are not held to that: the rifle's
+  own positions are nearer a lifted knee (vertical's butt is 0.1 m from
+  one).
+
 ## Not built
 
 - **The hand that trades faces for the toss still turns over beside the wood**
@@ -289,53 +338,45 @@ parallel toss would be caught.
   because a key can place a hand over or under the rifle but not beside
   it. The ways in and out (above) did not need a hand beside the piece,
   so no such key was added and the trade is as it was.
-- **Parallel toss.** Tried twice, still not built. Both calls below are
-  first takes (2026-12-14), not owner-ruled.
-  - _First call: a catch position of its own, the rifle's height table._
-    The rifle flat and level in front of the chest in the owner's catch
-    grips (left on top at the tip's edge, right under the neck). A level
+- **Parallel toss.** Tried three times, still not built. All three calls
+  are first takes (2026-12-14), not owner-ruled.
+  - _First call: a catch at the chest, the rifle's height table._ A level
     rifle turning about its bolt reaches 0.43 m (butt) and 0.49 m (muzzle)
-    and points both ends at the performer every turn. With both hands on
-    those grips the bolt is 0.45 to 0.51 m in front of the body at most,
-    so the ends come to the body's center plane; at the table's 5 ft and
-    6 ft they do so at 4 ft 10 in to 5 ft 3 in: through the top of the
-    chest, the neck and the chin.
-  - _Second call: heights of its own._ Built on a branch and measured:
-    chest flat as the catch position, 7 ft for a 1 and 9 ft for a 2 (the
-    lowest, in half feet, that carry every pass a hand's width over the
-    head, a cue dragged short included; two is as far as the written
-    technique takes a parallel toss). **With half a count of prep or more
-    it clears the body** out of every rifle position, and reads as a
-    helicopter over the head caught flat at the chest. It fails in two
-    places, and no limit was changed to get past them:
-    1. _A toss right behind another move._ With a quarter count of prep
-       or none the rifle leaves from the position itself, or part way out
-       of it: from a flat, 0.22 m in front of the body at the waist. It
-       then turns through the chest and the head on its way up (a 1 out
-       of right flat with no prep is in the chest at 4 ft 10 in, a 2 at
-       4 ft 5 in). Every toss has to play with those short preps. Heights
-       that clear it are 9.5 ft and 12.5 ft, which is about a rifle 4's and 5's height for a single and a double.
-    2. _The arms, with the whole prep._ Out of right shoulder the right
-       hand turns 44 degrees in a sample in the first half count of the prep
-       (limit 40), and out of right flat the left hand is turned 116
-       degrees about its length (limit 100). These are tuning, not
-       geometry, and were not chased once the first failure stood.
-    - Even at 9.5 ft and 12.5 ft one case still fails: thrown from
-      vertical with no prep, the rifle makes a quarter turn more than its
-      number as it tips level, and the turn check refuses it.
-  - What would let it in, for the owner to choose: a
-    rule that a parallel toss always has its half count of prep (the
-    planner would hold it back or drop it when there isn't one), or the
-    9.5 ft and 12.5 ft table with the vertical case looked at in the
-    sampler. The work is on the local branch `3d/guard-rifle-parallel-wip`
-    (one commit on top of this one; it does not pass and is not for
-    merging as it is).
-- **Flourish.** Still not built. The reference pack has no form to
-  choose from: "flourishes" appears only as a chapter title for rifle,
-  flag and sabre, and once as "the catch slurred into a flourish with a
-  turn", with no description of what the rifle or the hands do. Building
-  one would be inventing choreography. It needs the owner, or a watched
-  reference, to say what a flourish is here.
+    and points both ends at the performer every turn; at the table's 5 ft
+    and 6 ft they go through the chest, the neck and the chin.
+  - _Second call: a catch at the chest, heights of its own_ (7 ft and
+    9 ft). With half a count of prep or more it clears the body. With a
+    quarter count or none the rifle leaves from the position itself, at
+    the waist, and turns through the chest and head on its way up. That
+    work is on the local branch `3d/guard-rifle-parallel-wip` (it does not
+    pass and is not for merging).
+  - _Third call: released and caught over the head_ (overhead flat, which
+    is built, above). This takes care of the way down, so the heights can
+    be modest. It does not take care of the way up with too little prep,
+    and nothing inside the rules does:
+    - A toss is released on its click (owner, 2026-12-12), from wherever
+      its prep got it. With no prep that is the position itself: a flat,
+      at the waist.
+    - A rifle in the air turns at one rate. Out of a flat it is inside the
+      torso once it has turned about 27 degrees and inside the head at
+      about 35, unless it is over the head by then. A single has turned
+      that far 8 to 10 hundredths of the way through its flight, and
+      would have to have risen 0.7 m (2 ft 4 in) by then: a peak of about
+      12 ft for a 1. The same arithmetic as the second call's 9.5 ft and
+      12.5 ft, and not a modest height.
+    - With a quarter count of prep the toss is released half way out of
+      the position (a prep leaves a position over half a count), at chest
+      height, and the same happens.
+      So it would pass with half a count of prep or more out of every
+      position, and with any prep out of overhead flat, and fail with a
+      quarter count or none out of the other four. The registry's own test
+      plays every toss with no prep out of every position, so it was not
+      registered, and no check was changed to let it in. A wrong move is
+      worse than a missing one.
+  - What would let it in is not the rifle's to decide: the planner giving
+    a parallel toss half a count of prep always (cut from the move before
+    it), or leaving the toss out when there isn't that much. Either is in
+    shared planner code (`equipmentSpans.ts`).
 
 ## For the owner to look at
 
@@ -349,9 +390,12 @@ parallel toss would be caught.
    it still spends half a count changing first.
 6. Double time: whether it is two turns a count (and the drop spin one),
    and the right palm standing in for the alternating grips.
-7. Parallel toss: whether it may require half a count of prep, or should
-   go as high as 9.5 ft and 12.5 ft, or stay out.
-8. Flourish: what the move is.
+7. Parallel toss: whether it may always take half a count of prep from the
+   move before it, or stay out.
+8. Flourish: what the move really is; this one is invented. And the left
+   hand coming back to the fore-end every two counts.
+9. Overhead flat: both hands under the rifle, and 8 inches forward of
+   straight up.
 
 ## Shared files this box touched
 

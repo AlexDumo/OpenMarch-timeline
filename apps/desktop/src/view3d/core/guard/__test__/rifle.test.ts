@@ -1156,3 +1156,195 @@ describe("overhead flat (first take, 2026-12-14)", () => {
         }
     });
 });
+
+type Segment = [Vec3, Vec3];
+const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** The least distance between two segments, meters. */
+function apart([p1, q1]: Segment, [p2, q2]: Segment): number {
+    const [d1, d2, r] = [sub(q1, p1), sub(q2, p2), sub(p1, p2)];
+    const [a, e, f] = [dot3(d1, d1), dot3(d2, d2), dot3(d2, r)];
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    let [s, t] = [0, 0];
+    if (a <= 1e-12 && e <= 1e-12) return Math.hypot(...r);
+    if (a <= 1e-12) t = clamp(f / e);
+    else {
+        const c = dot3(d1, r);
+        if (e <= 1e-12) s = clamp(-c / a);
+        else {
+            const b = dot3(d1, d2);
+            const den = a * e - b * b;
+            s = den > 1e-12 ? clamp((b * f - c * e) / den) : 0;
+            t = (b * s + f) / e;
+            if (t < 0) [t, s] = [0, clamp(-c / a)];
+            else if (t > 1) [t, s] = [1, clamp((b - c) / a)];
+        }
+    }
+    return Math.hypot(...sub(add(p1, mul(d1, s)), add(p2, mul(d2, t))));
+}
+
+describe("the rifle flourish (first take, 2026-12-14; an invented form)", () => {
+    const FLOURISH = guardMoveOf("builtin:rifle.flourish")!;
+    const [BUTT, BOLT, MUZZLE] = [-0.3, 0.125, 0.61];
+    const REACH = UPPER_ARM + FOREARM;
+    const sample = (t: number, length = 3, from: Hold = RIGHT_FLAT) =>
+        sampleMove(FLOURISH, { length, from, to: from }, t);
+    const muzzle = (t: number) => pointOn(sample(t).hold, MUZZLE);
+    const butt = (t: number) => pointOn(sample(t).hold, BUTT);
+    const point = (t: number) => sample(t).hold.instrument.bellAxis;
+
+    it("is a two-count loop that the performer changes into and out of over half a count", () => {
+        expect(FLOURISH).toMatchObject({
+            id: "rifle.flourish",
+            family: "rifle",
+            kind: "spin",
+            lead: 0,
+            loop: 2,
+            enters: 0.5,
+        });
+        expect(FLOURISH.ways).toBeUndefined();
+    });
+
+    it("passes the move checks over every rifle position, and from each into each other", () => {
+        for (const from of POSITIONS)
+            for (const to of POSITIONS)
+                checkMove(FLOURISH, { from, to, lengths: [1, 2, 3, 4, 5, 6] });
+    });
+
+    it("has the rifle in the right hand at its balance point, in front of the body on the loop's own side, and the left arm by the side between the figure's first and last click", () => {
+        const hanging = add(SHOULDER_L, [0, -REACH, 0]);
+        // both hands under the rifle on the figure's first and last click
+        for (const t of [0.5, 2.5])
+            expect(sample(t).on).toEqual({ right: true, left: true });
+        for (let t = 0.5 + 1 / 60; t < 2.5 - 1 / 120; t += 1 / 60) {
+            const s = sample(t);
+            expect(s.on, `t=${t}`).toEqual({ right: true, left: false });
+            const grip = pointOn(s.hold, BOLT);
+            const middle = add(
+                s.hold.right.wrist,
+                mul(s.hold.right.fingers, 0.075),
+            );
+            expect(Math.hypot(...sub(middle, grip)), `t=${t}`).toBeLessThan(
+                0.05,
+            );
+            expect(grip[1]).toBeCloseTo(1.48, 2);
+            expect(grip[2]).toBeCloseTo(0.3, 2);
+            // by the side from 5/16 of a count in until 5/16 from the end
+            if (t >= 0.5 + 5 / 16 && t <= 2.5 - 5 / 16)
+                expect(
+                    Math.hypot(...sub(s.hold.left.wrist, hanging)),
+                    `t=${t}`,
+                ).toBeLessThan(0.03);
+        }
+        // in front of the right shoulder for the right loop, across the center line for the left one
+        expect(pointOn(sample(0.75).hold, BOLT)[0]).toBeLessThan(-0.2);
+        expect(pointOn(sample(1.75).hold, BOLT)[0]).toBeGreaterThan(0.1);
+        // and it crosses between them with the rifle upright
+        expect(
+            Math.abs(pointOn(sample(1.25).hold, BOLT)[0] + 0.05),
+        ).toBeLessThan(0.1);
+    });
+
+    it("draws a figure eight: a loop on the right, then a loop on the left, the planes crossing in front", () => {
+        // each loop, from half a count in: forward and across, down, back and out, up
+        for (const [start, side] of [
+            [0.5, -1],
+            [1.5, 1],
+        ] as const) {
+            // the muzzle forward, pointing across the body toward the other side
+            expect(point(start)[2]).toBeGreaterThan(0.6);
+            expect(point(start)[0] * side).toBeLessThan(-0.6);
+            // and the butt back, out past this side's shoulder
+            expect(butt(start)[0] * side).toBeGreaterThan(0.4);
+            // the low point: the muzzle straight down, in front of the body
+            expect(point(start + 0.25)[1]).toBeLessThan(-0.99);
+            expect(muzzle(start + 0.25)[1]).toBeGreaterThan(0.9);
+            // back: the muzzle out past the shoulder, level
+            expect(muzzle(start + 0.5)[0] * side).toBeGreaterThan(0.4);
+            expect(Math.abs(point(start + 0.5)[1])).toBeLessThan(0.05);
+            // the top: muzzle up, the hand crossing over
+            expect(point(start + 0.75)[1]).toBeGreaterThan(0.99);
+        }
+        // one turn about the hand each count, always the same way: the muzzle goes forward and down
+        const round = (t: number) => {
+            const p = point(t);
+            // from muzzle up, through forward, down and back
+            return Math.atan2(Math.sign(p[2]) * Math.hypot(p[0], p[2]), p[1]);
+        };
+        for (let t = 0.5; t < 2.5 - 1e-9; t += 1 / 32) {
+            let step = round(t + 1 / 32) - round(t);
+            if (step < -Math.PI) step += 2 * Math.PI;
+            expect(step, `t=${t}`).toBeCloseTo((2 * Math.PI) / 32, 1);
+        }
+    });
+
+    it("keeps the rifle 0.15 m or more from the shoulders, the head, the hanging left arm and the legs, standing or with a knee lifted", () => {
+        // The body as center lines; an arm or a leg is 0.05 to 0.08 m
+        // thick about its line, so 0.15 m leaves 0.07 m of air at least.
+        // The rifle as its straight line from butt plate to muzzle: the
+        // butt's drop below that line (0.1 m at the plate) is in the
+        // loop's plane, along the rifle's top-to-bottom, not toward the body.
+        const MARGIN = 0.15;
+        const leg = (x: number): Record<string, Segment> => ({
+            standing: [
+                [x, 0.95, 0],
+                [x, 0, 0],
+            ],
+            // a knee lifted in front, as in a high mark time
+            thigh: [
+                [x, 0.95, 0],
+                [x, 0.8, 0.35],
+            ],
+            shin: [
+                [x, 0.8, 0.35],
+                [x, 0.4, 0.3],
+            ],
+        });
+        const body: Record<string, Segment> = {
+            "left shoulder": [SHOULDER_L, SHOULDER_L],
+            "right shoulder": [SHOULDER_R, SHOULDER_R],
+            // from the shoulder to the fingertips
+            "left arm": [SHOULDER_L, add(SHOULDER_L, [0, -0.62, 0])],
+            head: [
+                [0, 1.62, 0],
+                [0, 1.62, 0],
+            ],
+            ...Object.fromEntries(
+                Object.entries(leg(0.1)).map(([k, v]) => [`left ${k}`, v]),
+            ),
+            ...Object.fromEntries(
+                Object.entries(leg(-0.1)).map(([k, v]) => [`right ${k}`, v]),
+            ),
+        };
+        // While it turns. The changes in and out are changes of position,
+        // which the move checks keep out of the head and the torso; the
+        // rifle's own positions are nearer a lifted knee than this
+        // (vertical's butt is 0.1 m from one).
+        let least = Infinity;
+        for (const from of POSITIONS)
+            for (let t = 0.5; t <= 2.5 + 1e-9; t += 1 / 120) {
+                const h = sample(t, 3, from).hold;
+                const rifle: Segment = [pointOn(h, BUTT), pointOn(h, MUZZLE)];
+                for (const [name, part] of Object.entries(body)) {
+                    const d = apart(rifle, part);
+                    least = Math.min(least, d);
+                    expect(
+                        d,
+                        `${name} at t=${t.toFixed(3)} out of ${from.state}`,
+                    ).toBeGreaterThan(MARGIN);
+                }
+            }
+        expect(least).toBeGreaterThan(MARGIN);
+    });
+
+    it("a three-count cue is one figure eight, back in the position on its last click; a shorter one never turns", () => {
+        expect(sample(3).hold).toEqual(RIGHT_FLAT);
+        expect(sample(0).hold).toEqual(RIGHT_FLAT);
+        // two counts: half a count in, half out, and a count holding its first key
+        const held = sample(0.5, 2).hold.instrument;
+        for (const t of [0.75, 1, 1.25, 1.5])
+            expect(sample(t, 2).hold.instrument).toEqual(held);
+        expect(
+            wholeLoopCounts(FLOURISH, { from: RIGHT_FLAT, to: RIGHT_FLAT }),
+        ).toBe(3);
+    });
+});

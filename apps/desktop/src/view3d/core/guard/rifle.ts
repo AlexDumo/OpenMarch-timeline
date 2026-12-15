@@ -1139,6 +1139,199 @@ const LEFT_DOUBLE_TIME = spinOf("rifle.leftDoubleTime", {
     turns: 2,
 });
 
+/** Counts a flourish takes to change from a position into its first key before it turns, and back after. */
+const FLOURISH_ENTERS = 0.5;
+/**
+ * How high the right hand has the rifle through a flourish, and how far
+ * in front of the body. High, at the collarbone: the rifle is as long
+ * below the hand as above it, and with the hand at the chest its low end
+ * would come down onto a lifted knee.
+ */
+const FLOURISH_HEIGHT = 1.48;
+const FLOURISH_FRONT = 0.3;
+/**
+ * How far to each side of the center line the hand is for that side's
+ * loop: in front of its own shoulder for the right loop, and as far
+ * across the body as the right arm reaches for the left one.
+ */
+const FLOURISH_RIGHT = -0.22;
+const FLOURISH_LEFT = 0.12;
+/**
+ * How far each loop's plane is turned from straight front-to-back,
+ * degrees: the end of the rifle that points forward points across the
+ * body, and the end that points back goes out past that side's shoulder.
+ * A rifle held at its balance point is as long behind the hand as in
+ * front of it, so in a plane straight front-to-back the back end would go
+ * through the body; turned this far, it passes outside the shoulder.
+ */
+const FLOURISH_TURN = 50;
+/** Keys per loop of a flourish. */
+const FLOURISH_KEYS = 16;
+
+/** How far off the rifle's line the right hand's middle is, on the rifle's under face at the bolt plate: the wood's edge there and a little. */
+const FLOURISH_LIFT = -0.033;
+/** Sixteenths of a count the left hand takes from the fore-end down to the side, and back up to it. */
+const FLOURISH_LEAVES = 5;
+
+/**
+ * A flourish's two counts: a figure eight in the right hand, which has
+ * the rifle at its balance point. One loop a count, the first on the
+ * performer's right and the second on their left. In each the rifle
+ * starts muzzle up, and the muzzle goes forward, down, back and up again,
+ * one turn about the hand, in an upright plane turned out to that side
+ * (`FLOURISH_TURN`): the two planes cross in front of the performer. The
+ * hand is in front of the body on the loop's own side and crosses the
+ * center line between the loops, with the rifle upright. The rifle turns
+ * in a loose grip, the hand on its under face.
+ *
+ * The figure starts and ends with the left hand under the fore-end, as
+ * left flat has it: it lets the rifle go as the muzzle drops, is by the
+ * side for the two loops, and comes back up for the fore-end to come down
+ * into at the end. With both hands under the rifle there, a performer
+ * coming from any position has a hand on the rifle while the other
+ * changes its grip.
+ */
+function flourishKeys(): MoveKey[] {
+    const n = 2 * FLOURISH_KEYS;
+    const [middle, half] = [
+        (FLOURISH_RIGHT + FLOURISH_LEFT) / 2,
+        (FLOURISH_RIGHT - FLOURISH_LEFT) / 2,
+    ];
+    /** The rifle and the right hand `i` sixteenths of a count into the figure. */
+    const turning = (i: number): Omit<MoveKey, "left"> => {
+        // Round the eight: the first half is the right loop, the second
+        // the left. The cue starts a quarter of the way round the right
+        // loop, the muzzle pointing forward and across, so the rifle is
+        // in front of the body, near level, when the performer changes
+        // into the move and when they change back.
+        const around = (2 * Math.PI * ((i + n / 8) % n)) / n;
+        const swing = Math.sin(around);
+        const side = swing >= 0 ? 1 : -1;
+        // out to the loop's side for most of it, crossing over quickly while the rifle is upright
+        const across = side * (1 - (1 - Math.abs(swing)) ** 3);
+        // how far round its loop the muzzle is: up at 0, forward a quarter on, down at half
+        const phase = 2 * around;
+        // The plane turns out to the loop's side sooner than the hand
+        // gets there: the rifle is upright as the hand crosses, and by
+        // the time its butt comes back and down it must already point
+        // out past the hanging left arm, not at it.
+        const leaned = side * (1 - (1 - Math.abs(swing)) ** 10);
+        const turn = (FLOURISH_TURN * leaned * Math.PI) / 180;
+        // the way the muzzle points when it points forward: across the body, toward the other side
+        const forward: Vec3 = [Math.sin(turn), 0, Math.cos(turn)];
+        // The fingers reach across the rifle, square to the loop's plane
+        // on each side and straight forward as the hand crosses over.
+        const reach = (((90 - FLOURISH_TURN) * across) / 180) * Math.PI;
+        const [up, along] = [Math.cos(phase), Math.sin(phase)];
+        const point: Vec3 = [along * forward[0], up, along * forward[2]];
+        const at: Vec3 = [
+            middle + half * across,
+            FLOURISH_HEIGHT,
+            FLOURISH_FRONT,
+        ];
+        return {
+            at: (2 * i) / n,
+            piece: {
+                origin: sub(at, mul(point, ON.bolt)),
+                bellAxis: point,
+                // in the loop's plane: the rifle's top up when the muzzle points forward
+                capsAxis: [-up * forward[0], along, -up * forward[2]],
+            },
+            right: {
+                on: ON.bolt,
+                lift: FLOURISH_LIFT,
+                fingers: [-Math.sin(reach), 0.1, Math.cos(reach)],
+                palm: PALM_UP,
+                out: FLAT_ELBOW_RIGHT,
+            },
+        };
+    };
+
+    // The left hand: under the fore-end on the figure's first and last
+    // click, by the side between.
+    const start = turning(0);
+    const holds: OnHand = { ...LEFT_FLAT.left, out: FLAT_ELBOW_LEFT };
+    const held = poseOfKey({ ...start, left: holds }).left;
+    const holdsTurn = turnOf("left", holds, start.piece);
+    const under: Free = {
+        wrist: held.wrist,
+        fingers: held.fingers,
+        palm: PALM_UP,
+        out: FLAT_ELBOW_LEFT,
+    };
+    // toward the left shoulder, square to the plane the rifle turns in there
+    const aside: Vec3 = unit([
+        start.piece.bellAxis[2],
+        0,
+        -start.piece.bellAxis[0],
+    ]);
+    /** Under its grip, `by` meters below it and `off` meters out of the rifle's plane. */
+    const lower = (by: number, off = 0): Free => ({
+        ...under,
+        wrist: add(under.wrist, add([0, -by, 0], mul(aside, off))),
+    });
+    const side = SIDE_ARMS.left as Free;
+    /** The left hand `i` sixteenths into the figure. */
+    const left = (i: number): MoveKey["left"] => {
+        if (i === 0 || i === n) return holds;
+        // Out of the rifle's plane at once, ahead of the fore-end that
+        // comes down at it, and on out and down from there.
+        const [steps, clear] = [lower(0.004, 0.012), lower(0.03, 0.04)];
+        const free =
+            i <= 0.25
+                ? steps
+                : i <= 1
+                  ? evenly(steps, clear, (i - 0.25) / 0.75)
+                  : i <= FLOURISH_LEAVES
+                    ? between(clear, side, (i - 1) / (FLOURISH_LEAVES - 1))
+                    : i < n - FLOURISH_LEAVES
+                      ? side
+                      : i <= n - 1
+                        ? between(
+                              side,
+                              lower(0.03),
+                              (i - (n - FLOURISH_LEAVES)) /
+                                  (FLOURISH_LEAVES - 1),
+                          )
+                        : lower(0.004);
+        // turned as it is under the rifle all the way (`turned`)
+        return turned("left", free, holdsTurn);
+    };
+    const stops = [
+        0,
+        0.25,
+        ...Array.from({ length: n - 1 }, (_, i) => i + 1),
+        n - 0.25,
+        n,
+    ];
+    return stops.map((i) => ({ ...turning(i), left: left(i) }));
+}
+
+/**
+ * The flourish, a first take (2026-12-14) and an invented one: the
+ * reference pack names a rifle flourish and describes none, so the form
+ * here is the coordinator's call, not a move taken from a source or ruled
+ * by the owner. A figure eight in the right hand at the rifle's balance
+ * point, two counts a loop pair (`flourishKeys`), the sabre's flourish
+ * for a piece with two long ends. The performer takes half a count to
+ * change into its first key and half a count to change back (`enters`),
+ * so a three-count cue is one whole figure eight and a shorter one never
+ * turns: the cue value's `minLength` says so.
+ */
+const FLOURISH: GuardMove = {
+    id: "rifle.flourish",
+    family: "rifle",
+    kind: "spin",
+    lead: 0,
+    loop: 2,
+    // A label only (nothing reads it for a rifle): each loop is in an
+    // upright plane turned out from front-to-back, which the format has
+    // no name for.
+    plane: "toaster",
+    enters: FLOURISH_ENTERS,
+    keys: flourishKeys(),
+};
+
 export const RIFLE: GuardFamily = {
     positions: {
         "rifle.rightFlat": RIGHT_FLAT_HOLD,
@@ -1153,6 +1346,7 @@ export const RIFLE: GuardFamily = {
         "rifle.leftSpin": LEFT_SPIN,
         "rifle.doubleTime": DOUBLE_TIME,
         "rifle.leftDoubleTime": LEFT_DOUBLE_TIME,
+        "rifle.flourish": FLOURISH,
     },
     defaultPosition: "rifle.rightFlat",
 };

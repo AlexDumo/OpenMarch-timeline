@@ -11,8 +11,8 @@ Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
 `rifle.vertical`, `rifle.rightShoulder` and `rifle.overheadFlat`, the rifle toss, thrown by its
 number (`rifle.toss`), the rifle's drop spin and left spin and their
 double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
-`rifle.leftDoubleTime`; [rifle.md](rifle.md) has the rifle's
-own notes); the flag's ten positions (carry, the default, to slam), its
+`rifle.leftDoubleTime`) and its flourish (`rifle.flourish`, an invented
+form; [rifle.md](rifle.md) has the rifle's own notes); the flag's ten positions (carry, the default, to slam), its
 drop spin, its toss by number (`flag.toss`, 1 to 4), its pop
 (`flag.pop`), double time, cone, carve and 45 toss ([flag.md](flag.md)); and the sabre's right flat, left flat and
 vertical, its drop spin, left spin and flourish, its hilt toss by number
