@@ -17,6 +17,7 @@ import {
     positionAfter,
     positionAlready,
     splitByFit,
+    unpreparedCues,
 } from "../position";
 
 /**
@@ -521,5 +522,84 @@ describe("a start edge reads the least length where it lands", () => {
                 minLengthAt: () => 5,
             }),
         ).toEqual({ start: 12, length: 3, end: 15 });
+    });
+});
+
+describe("the rifle's parallel toss", () => {
+    const parallel = (count: number, who = [1], turns = 1) =>
+        stored(count, "rifle.parallelToss", who, {
+            length: 1,
+            settings: { turns },
+        });
+    const pieceOf = (cues: DatabaseCue[], cue: DatabaseCue) => {
+        const place = placeOf(cues);
+        return positionLane({ ...place, cues: place.cues })
+            .rows.flatMap((r) => r.pieces)
+            .find((p) => p.cueId === cue.id);
+    };
+
+    it("has a natural length for each of its numbers", () => {
+        const lengths = [1, 2, 3].map((turns) =>
+            naturalLengthAt(placeOf([]), {
+                beatId: beatOf(12),
+                marcherId: 1,
+                valueId: value("rifle.parallelToss"),
+                turns,
+            }),
+        );
+        for (const length of lengths) expect(length).toBeGreaterThanOrEqual(1);
+        expect(lengths[2]!).toBeGreaterThanOrEqual(lengths[0]!);
+    });
+
+    it("is caught in overhead flat, and they stay there", () => {
+        const toss = parallel(12);
+        const { compiled } = placeOf([stored(4, "rifle.leftFlat", [1]), toss]);
+        expect(unpreparedCues(compiled, 1).size).toBe(0);
+        expect(positionAfter(compiled, 1, 12)).toBe(value("rifle.leftFlat"));
+        expect(positionAfter(compiled, 1, 13)).toBe(
+            value("rifle.overheadFlat"),
+        );
+        expect(positionAfter(compiled, 1, 24)).toBe(
+            value("rifle.overheadFlat"),
+        );
+        expect(pieceOf([toss], toss)?.unfit).toBeUndefined();
+    });
+
+    it("right behind a catch it has no room to prepare: placed, flagged, and nothing plays", () => {
+        const first = stored(10, "rifle.toss", [1], {
+            length: 2,
+            settings: { turns: 2 },
+        });
+        const toss = parallel(12);
+        const { compiled } = placeOf([first, toss]);
+        expect([...unpreparedCues(compiled, 1)]).toEqual([[toss.id, 0.5]]);
+        expect(pieceOf([first, toss], toss)).toMatchObject({
+            from: 12,
+            to: 13,
+            unfit: true,
+            prep: 0.5,
+        });
+        // the hold underneath stays: where the first toss was caught, not overhead flat
+        expect(positionAfter(compiled, 1, 20)).toBe(
+            positionAfter(placeOf([first]).compiled, 1, 20),
+        );
+        // a count later there is room
+        const later = parallel(13);
+        expect(unpreparedCues(placeOf([first, later]).compiled, 1).size).toBe(
+            0,
+        );
+    });
+
+    it("is left out on the count they are handed the rifle, and plays a count after", () => {
+        const rifle = stored(12, "equipment.rifle", [2], { type: "equipment" });
+        const on = parallel(12, [2]);
+        expect([...unpreparedCues(placeOf([rifle, on]).compiled, 2)]).toEqual([
+            [on.id, 0.5],
+        ]);
+        expect(pieceOf([rifle, on], on)).toMatchObject({ prep: 0.5 });
+        const after = parallel(13, [2]);
+        expect(unpreparedCues(placeOf([rifle, after]).compiled, 2).size).toBe(
+            0,
+        );
     });
 });

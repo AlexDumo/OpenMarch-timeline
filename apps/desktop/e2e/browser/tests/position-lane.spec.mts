@@ -635,3 +635,57 @@ test("a flutter is placed at its two counts, and its menu won't take it under th
         "true",
     );
 });
+
+// A parallel toss needs half a count before it to prepare. Right behind a catch it has none:
+// it is placed all the same, and its bar says the 3D View doesn't play it
+test.describe("with a toss caught on beat 9", () => {
+    test.use({
+        seedSql: [
+            ...SHOW,
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label)
+             VALUES (900, 'position', 8, 'builtin:rifle.toss', '{"turns":1}', 1, NULL, 'Rifles')`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 1), (900, 2)",
+        ],
+    });
+
+    test("a parallel toss from the field menu is placed there, and flagged as having no room to prepare", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await selectRifles(page);
+        const r1 = (await drawnMarchers(page)).find(
+            (m) => m.drillNumber === "R1",
+        )!;
+        await page.mouse.click(r1.screen.x, r1.screen.y, { button: "right" });
+        await page.getByTestId("field-menu-position").click();
+        await page
+            .getByTestId("field-menu-position-content")
+            .getByTestId("field-menu-positionRifleParallelToss")
+            .click();
+        const bar = page.getByTestId("docked-command-bar");
+        await expect(bar).toContainText("Position: Rifle parallel toss");
+        await expect(bar.locator("label")).toHaveText(/^Toss number/);
+        await page.getByTestId("docked-command-input").fill("2");
+        await page.keyboard.press("Enter");
+        await expect
+            .poll(async () => (await positionCues(show))[1])
+            .toEqual(
+                expect.objectContaining({
+                    beat_id: 9,
+                    value: "builtin:rifle.parallelToss",
+                    settings_json: '{"turns":2}',
+                    who: "1,2",
+                }),
+            );
+        const flagged = page.locator(
+            '[data-testid="position-lane-cue"][data-unprepared]',
+        );
+        await expect(flagged).toHaveCount(1);
+        await expect(flagged).toHaveAttribute(
+            "title",
+            /Not played: it needs half a count before it to prepare/,
+        );
+    });
+});

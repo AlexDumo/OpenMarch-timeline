@@ -345,6 +345,7 @@ export const POSITION_KEYS = [
     "rifle.leftDoubleTime",
     "rifle.overheadFlat",
     "rifle.flourish",
+    "rifle.parallelToss",
     "sabre.rightFlat",
     "sabre.leftFlat",
     "sabre.vertical",
@@ -364,6 +365,7 @@ export const POSITION_TOSS_MAX: Partial<Record<PositionKey, number>> = {
     "flag.toss": 4,
     "flag.toss45": 4,
     "rifle.toss": 10,
+    "rifle.parallelToss": 3,
     "sabre.toss": 10,
     "sabre.bladeToss": 3,
 };

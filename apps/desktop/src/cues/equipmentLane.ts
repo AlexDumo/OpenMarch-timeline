@@ -26,7 +26,12 @@ import {
     type SegmentKind,
 } from "@openmarch/core";
 import type { DatabaseCue } from "@/db-functions/cues";
-import { isFigure, leastLengthFor, positionAfter } from "./position";
+import {
+    isFigure,
+    leastLengthFor,
+    positionAfter,
+    unpreparedCues,
+} from "./position";
 
 const lookup = cueValueLookup();
 
@@ -63,6 +68,12 @@ export interface LanePiece {
      * it is drawn as a cue that doesn't fit (`unfit`), saying so.
      */
     readonly short?: number;
+    /**
+     * The Position lane: a cue the 3D View leaves out because its move has no room to prepare
+     * (`unpreparedCues`: a parallel toss right behind a catch): the counts it needs before it.
+     * It is placed all the same, and drawn as a cue that doesn't fit (`unfit`), saying so.
+     */
+    readonly prep?: number;
 }
 
 export interface LaneRow {
@@ -156,7 +167,7 @@ function piecesOf(
 }
 
 const pieceKey = (p: LanePiece) =>
-    `${p.from}:${p.to}:${p.kind}:${p.value ?? ""}:${p.cueId ?? ""}:${p.short ?? ""}`;
+    `${p.from}:${p.to}:${p.kind}:${p.value ?? ""}:${p.cueId ?? ""}:${p.short ?? ""}:${p.prep ?? ""}`;
 
 /**
  * The lane for the show's Equipment cues: a row per group of performers sharing one history, in
@@ -274,6 +285,7 @@ function cueLane({
         if (leads) {
             caughtPieces(pieces, compiled, id, usual.get(id)!, toneOf);
             shortPieces(pieces, compiled, id, equipment, countOfBeat);
+            unpreparedPieces(pieces, compiled, id);
         }
         const key = pieces.map(pieceKey).join("|");
         const group = groups.get(key);
@@ -382,6 +394,21 @@ function caughtPieces(
             cueId: null,
             caught: true,
         };
+    });
+}
+
+/** The Position lane: a piece whose cue the 3D View leaves out for want of prep is flagged. */
+function unpreparedPieces(
+    pieces: LanePiece[],
+    compiled: CompiledCues,
+    marcherId: number,
+): void {
+    const left = unpreparedCues(compiled, marcherId);
+    if (left.size === 0) return;
+    pieces.forEach((piece, i) => {
+        const needs = piece.cueId === null ? undefined : left.get(piece.cueId);
+        if (needs !== undefined && piece.kind === "momentary")
+            pieces[i] = { ...piece, unfit: true, prep: needs };
     });
 }
 

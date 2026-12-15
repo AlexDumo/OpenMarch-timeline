@@ -4056,6 +4056,11 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "positionRifleParallelToss": {
+        "label": "Position: Rifle parallel toss",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "positionSabreRightFlat": {
         "label": "Position: Sabre right flat",
         "category": "batchEdit",

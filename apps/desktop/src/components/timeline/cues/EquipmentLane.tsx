@@ -1111,18 +1111,25 @@ function Piece({
             data-timeline-interactive={isCue ? "" : undefined}
             data-unfit={piece.unfit ? "" : undefined}
             data-caught={piece.caught ? "" : undefined}
+            data-unprepared={piece.prep !== undefined ? "" : undefined}
             title={
                 piece.short !== undefined
                     ? noted(t("cues.lane.tooShortHere", { count: piece.short }))
-                    : piece.unfit
-                      ? noted(t("cues.lane.unfit"))
-                      : piece.caught
-                        ? noted(t("cues.lane.caught"))
-                        : isCue && lockedReason
-                          ? lockedReason
-                          : shown !== name
-                            ? name
-                            : undefined
+                    : piece.prep !== undefined
+                      ? noted(
+                            piece.prep === 0.5
+                                ? t("cues.lane.noPrepHalf")
+                                : t("cues.lane.noPrep", { count: piece.prep }),
+                        )
+                      : piece.unfit
+                        ? noted(t("cues.lane.unfit"))
+                        : piece.caught
+                          ? noted(t("cues.lane.caught"))
+                          : isCue && lockedReason
+                            ? lockedReason
+                            : shown !== name
+                              ? name
+                              : undefined
             }
             className={clsx(
                 "text-micro absolute top-2 flex items-center leading-none whitespace-nowrap",

@@ -4974,7 +4974,9 @@
             "unfit": "This cue fits none of its performers here: they hold something else. Move it, or delete it.",
             "caught": "Where they stay after the catch, until their next position",
             "nameAndNote": "{name} · {note}",
-            "tooShortHere": "Too short here: it needs {count, plural, one {# count} other {# counts}} to play whole. Drag its end, or choose Natural length."
+            "tooShortHere": "Too short here: it needs {count, plural, one {# count} other {# counts}} to play whole. Drag its end, or choose Natural length.",
+            "noPrepHalf": "Not played: it needs half a count before it to prepare. Move it later, or move what is right before it.",
+            "noPrep": "Not played: it needs {count, plural, one {# count} other {# counts}} before it to prepare. Move it later, or move what is right before it."
         },
         "item": {
             "flag": "Flag",
@@ -5142,7 +5144,8 @@
                 "doubleTime": "Double time",
                 "leftDoubleTime": "Left double time",
                 "overheadFlat": "Overhead flat",
-                "flourish": "Flourish"
+                "flourish": "Flourish",
+                "parallelToss": "Parallel toss"
             },
             "sabre": {
                 "rightFlat": "Right flat",
@@ -5197,7 +5200,8 @@
                 "doubleTime": "Rifle double time",
                 "leftDoubleTime": "Rifle left double time",
                 "overheadFlat": "Rifle overhead flat",
-                "flourish": "Rifle flourish"
+                "flourish": "Rifle flourish",
+                "parallelToss": "Rifle parallel toss"
             },
             "sabre": {
                 "rightFlat": "Sabre right flat",
@@ -5258,7 +5262,8 @@
                 "doubleTime": "Double",
                 "leftDoubleTime": "L double",
                 "overheadFlat": "Overhead",
-                "flourish": "Flourish"
+                "flourish": "Flourish",
+                "parallelToss": "Parallel"
             },
             "sabre": {
                 "rightFlat": "R flat",

@@ -474,6 +474,20 @@ describe("the Position lane (fork #1297)", () => {
         );
     });
 
+    it("a parallel toss right behind a catch is drawn as not fitting, and says what it needs", () => {
+        const parallel = {
+            ...toss(3, 14, 1, 1),
+            value: "builtin:rifle.parallelToss",
+        };
+        const { container } = renderLane([toss(2, 12, 2, 2), parallel]);
+        expect(bar(container, 3).hasAttribute("data-unfit")).toBe(true);
+        expect(bar(container, 3).hasAttribute("data-unprepared")).toBe(true);
+        expect(bar(container, 3).title).toMatch(
+            /Not played: it needs half a count before it to prepare/,
+        );
+        expect(bar(container, 2).hasAttribute("data-unfit")).toBe(false);
+    });
+
     it("dragging a cone's end under one whole figure stops there and says why", async () => {
         const flag = {
             ...cue(9, 0, "x"),

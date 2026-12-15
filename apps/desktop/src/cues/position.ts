@@ -38,7 +38,9 @@ import {
 import { naturalSeconds, wholeLoopCounts } from "@/view3d/core/guard/sample";
 import {
     hornEventAt,
+    planHorn,
     planHornChannel,
+    type HornPlan,
     type HornEvent,
 } from "@/view3d/core/marchers/hornChannel";
 import {
@@ -175,7 +177,7 @@ export function splitByFit({
 }
 
 /** What the 3D View's planner makes of each performer's Position segments, kept per compile. */
-const PLANS = new WeakMap<CompiledCues, Map<number, readonly HornEvent[]>>();
+const PLANS = new WeakMap<CompiledCues, Map<number, HornPlan>>();
 
 /** The tempo only times a snap, which no answer here reads. */
 const PLAN_OPTIONS = {
@@ -262,12 +264,51 @@ function planOf(
             segmentsWithout(compiled, marcherId, withoutCueId, under),
             PLAN_OPTIONS,
         );
+    return wholePlanOf(compiled, marcherId).events;
+}
+
+/** The planner's whole answer for a performer's Position segments, kept per compile. */
+function wholePlanOf(compiled: CompiledCues, marcherId: number): HornPlan {
     let plans = PLANS.get(compiled);
     if (!plans) PLANS.set(compiled, (plans = new Map()));
     let plan = plans.get(marcherId);
     if (!plan)
-        plans.set(marcherId, (plan = planHornChannel(segments, PLAN_OPTIONS)));
+        plans.set(
+            marcherId,
+            (plan = planHorn(
+                compiled.segments(marcherId, "position"),
+                PLAN_OPTIONS,
+            )),
+        );
     return plan;
+}
+
+/**
+ * The cues of `marcherId`'s that the 3D View leaves out for want of room to prepare (a parallel
+ * toss needs half a count before its release, `GuardMove.minPrep`), each with the counts it
+ * needs: nothing plays for them and the position underneath stays. It is the planner's own list
+ * (`planHorn`'s `unplayed`), so the rule is written once. One case the planner can't see, since
+ * it doesn't know pieces, is added here: the piece came into their hands inside that prep (the
+ * 3D View drops the toss there too, `heldHornEvents`). The plan is made at one tempo, which only
+ * times a snap.
+ */
+export function unpreparedCues(
+    compiled: CompiledCues,
+    marcherId: number,
+): ReadonlyMap<number, number> {
+    const out = new Map<number, number>();
+    for (const left of wholePlanOf(compiled, marcherId).unplayed)
+        if (left.cueId !== null) out.set(left.cueId, left.needs);
+    const held = compiled.segments(marcherId, "equipment");
+    for (const seg of compiled.segments(marcherId, "position")) {
+        const needs = guardMoveOf(seg.value)?.minPrep ?? 0;
+        if (seg.cueId === null || !(needs > 0) || out.has(seg.cueId)) continue;
+        // the equipment they hold on its release: given to them how long before?
+        const piece = held.findLast((h) => h.from <= seg.from);
+        if (piece && piece.from > 0 && piece.from > seg.from - needs)
+            out.set(seg.cueId, needs);
+    }
+    return out;
 }
 
 /** The last lasting or default value at or before `count`: what the compile has underneath. */
