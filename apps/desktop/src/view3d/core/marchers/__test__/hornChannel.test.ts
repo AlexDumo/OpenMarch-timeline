@@ -1552,6 +1552,24 @@ describe("planHorn: a move with a least prep (coordinator, 2026-12-14: the paral
         ]);
     });
 
+    it("lists a one-count flutter out of flat right, which needs two, and not one out of carry", () => {
+        const flutter = (position: string, length: number) =>
+            planHorn(
+                [
+                    seg(0, 4, "default", "", null),
+                    seg(4, 6, "transition", position, 1),
+                    seg(6, 6 + length, "momentary", "builtin:flag.flutter", 2),
+                    seg(6 + length, 24, "lasting", position, 1),
+                ],
+                options,
+            ).short;
+        expect(flutter("builtin:flag.flatRight", 1)).toEqual([
+            { cueId: 2, move: "flag.flutter", release: 6, needs: 2, has: 1 },
+        ]);
+        expect(flutter("builtin:flag.flatRight", 2)).toEqual([]);
+        expect(flutter("builtin:flag.carry", 1)).toEqual([]);
+    });
+
     it("a spin of a count has nothing to give: the toss is left out and the spin plays whole", () => {
         const before = [
             seg(0, 7, "default", RIGHT_FLAT_VALUE, null),

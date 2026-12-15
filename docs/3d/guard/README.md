@@ -275,6 +275,12 @@ and is still on the catch grips on time.
   on its own: the other end, and the spin over any other two positions,
   blends over its quarter count as it always did. `wholeLoopCounts` adds
   those counts for each such end.
+- `wholeLoops`: optional, only without `enters`, for a spin that takes more
+  than one loop to show what it is out of some positions or into them (the
+  flag's flutter: two out of a flat). It maps a position's id to whole
+  loops, and the larger of the two ends' counts. It changes nothing a cue
+  plays, only `wholeLoopCounts`: a shorter cue plays as it did and is
+  listed as too short. An end with a way says it with the way's length.
 - `ways`: optional, for a spin that can turn its way in from another
   position and out to it (`SpinWays` in `move.ts`; the rifle's spins over
   its other flat). `positions` has an `in` and an `out` list of keys for
@@ -493,9 +499,9 @@ show, and one behind anything else with nothing to give. A toss left out
 plays nothing, the hold underneath stays, and `planHorn` lists it in
 `unplayed` (the cue's id, the move, the release's count, and the counts it
 needs and has) for the lane to show. `planHorn` also lists, in `short`,
-every spin that plays for less than one whole loop (its cue is shorter
+every spin that plays for less than `wholeLoopCounts` (its cue is shorter
 than that, or an event cuts it): it stands in its first key without
-turning. `checkMove` and the arms test play
+turning, or, from a position in `wholeLoops`, turns too little to show. `checkMove` and the arms test play
 such a toss with its preps no shorter than its least (`shortPreps`). A
 swap that leaves a toss less than its least prep plays nothing of it.
 
