@@ -27,19 +27,19 @@ performer's own: "right" is the performer's right.
 The model's pole is 6 ft. Its tab (the tape where the silk starts) is 37 in
 above the bottom cap, so the silk covers the top 35 in.
 
-| Position       | Id                   | The pole                                                                                  | The hands                                                                 |
-| -------------- | -------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Carry          | `flag.carry`         | Upright at the right side, the bottom cap 4 in off the ground                             | Right at the tab by the hip, arm hanging. Left arm down, off the pole     |
-| Right shoulder | `flag.rightShoulder` | Upright on the center line, the bottom cap at the belly button                            | Left on the cap. Right up the pole at mouth height                        |
-| Left shoulder  | `flag.leftShoulder`  | As right shoulder                                                                         | Traded: right on the cap, left at mouth height                            |
-| Front angle    | `flag.frontAngle`    | Tipped 45 degrees forward from the belly button                                           | Left just above the cap, right a forearm up the pole                      |
-| Back angle     | `flag.backAngle`     | Tipped 45 degrees back over the right shoulder, leaning further right than back           | In front of the chest, the right just under the tab                       |
-| Right angle    | `flag.rightAngle`    | Tipped 45 degrees to the right, in the plane across the body                              | In front of the chest, 10 in up from the cap, the left the lower          |
-| Left angle     | `flag.leftAngle`     | Right angle's mirror image                                                                | Right angle's, traded                                                     |
-| Flat right     | `flag.flatRight`     | Across the front of the body at the waist, the tip to the right and 4 degrees above level | Right at the tab in front of the right hip, left a shoulder's width along |
-| Flat left      | `flag.flatLeft`      | Flat right's mirror image                                                                 | Flat right's, traded                                                      |
-| Slam           | `flag.slam`          | Across the front of the body, the tip driven down to the right, 35 degrees below level    | Right at the tab by the hip, left higher, in front of the chest           |
-| Overhead flat  | `flag.overheadFlat`  | Over the head, 5 ft 11 in up and 8 in forward of straight up, the tip to the right        | Both up and bent, a shoulder's width apart, either side of the head       |
+| Position       | Id                   | The pole                                                                                     | The hands                                                                 |
+| -------------- | -------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Carry          | `flag.carry`         | Upright at the right side, the bottom cap 4 in off the ground                                | Right at the tab by the hip, arm hanging. Left arm down, off the pole     |
+| Right shoulder | `flag.rightShoulder` | Upright on the center line, the bottom cap at the belly button                               | Left on the cap. Right up the pole at mouth height                        |
+| Left shoulder  | `flag.leftShoulder`  | As right shoulder                                                                            | Traded: right on the cap, left at mouth height                            |
+| Front angle    | `flag.frontAngle`    | Tipped 45 degrees forward from the belly button                                              | Left just above the cap, right a forearm up the pole                      |
+| Back angle     | `flag.backAngle`     | Tipped 45 degrees back over the right shoulder, leaning further right than back              | In front of the chest, the right just under the tab                       |
+| Right angle    | `flag.rightAngle`    | Tipped 45 degrees to the right, in the plane across the body                                 | In front of the chest, 10 in up from the cap, the left the lower          |
+| Left angle     | `flag.leftAngle`     | Right angle's mirror image                                                                   | Right angle's, traded                                                     |
+| Flat right     | `flag.flatRight`     | Across the front of the body at elbow height, the tip to the right and 4 degrees above level | Right at the tab in front of the right hip, left a shoulder's width along |
+| Flat left      | `flag.flatLeft`      | Flat right's mirror image                                                                    | Flat right's, traded                                                      |
+| Slam           | `flag.slam`          | Across the front of the body, the tip driven down to the right, 35 degrees below level       | Right at the tab by the hip, left higher, in front of the chest           |
+| Overhead flat  | `flag.overheadFlat`  | Over the head, 5 ft 11 in up and 8 in forward of straight up, the tip to the right           | Both up and bent, a shoulder's width apart, either side of the head       |
 
 Rules every position follows:
 
@@ -47,6 +47,9 @@ Rules every position follows:
   it, fingers forward, when the pole stands or lies across the body. No hand
   turns over in a change between two positions.
 - The elbows go out to the side, down and a little back in every position.
+  In the two flats they go further down, so that with the pole at elbow
+  height the forearms are close to level: 7 degrees off it for the hand at
+  the tab, 13 for the other (23 and 29 at the waist).
 - The silk's face is toward the front, so the silk leaves an upright pole to
   the performer's right.
 
@@ -57,6 +60,17 @@ Where a position departs from the written technique, and why:
   this model those two points are 37 in apart, more than the arms allow. The
   cap stays at the belly button and the right hand is at mouth height, 17 in
   up from the cap.
+- **The flats sit at elbow height** (owner, 2026-12-15: "the flat should
+  always sit at elbow height"). The pole's line crosses the body's center
+  at 3 ft 11 in, the height of the elbow with the upper arm hanging:
+  `ELBOW_HEIGHT` in `core/instruments/arm.ts`, the shoulder joint less the
+  upper arm. With the tip 4 degrees up the hand at the tab is 0.6 in
+  higher. It was at the waist until then, 2.3 in under the elbow. Every
+  body has the same arm, and a performer of another height is drawn to
+  scale with the flag, so it holds for the shortest (nine tenths) and the
+  tallest (eleven tenths); `elbowHeight.test.ts` checks each body to half
+  an inch. The tosses lock and are caught there, and a pop leaves from
+  there.
 - **The flats are 4 degrees off level.** Exactly level, flat right and flat
   left would be half a turn apart, and nothing would say which way the pole
   goes between them. Tipped up, it goes over the top.
@@ -195,8 +209,8 @@ Built in box A; checked here against the written technique.
 - On the count before the release the pole is in flat left. The left hand
   lifts the tab, the tip goes over the top, and the pole lands in flat right
   a count later.
-- The tab peaks 1.6 m (5 ft 3 in) above the floor, half a meter over the
-  hands.
+- The tab peaks 18 in over the hands in a flat, 5 ft 5 in above the floor
+  (5 ft 3 in until the flats went up to the elbow, 2026-12-15).
 - The hands do not go up and down. They are the same shoulder's width apart
   in both flats, so they stay where they are and the pole turns over between
   them.
@@ -397,7 +411,7 @@ First take, 2026-12-14; the coordinator's call, not an owner ruling.
 - **It turns clockwise seen from above**: the tip, on the right, goes back
   first. Which way it really turns is the owner's to say.
 - **It needs three quarters of a count of prep** (`minPrep`). With none it
-  would leave from the position underneath, at the waist, and a level pole
+  would leave from the position underneath, at the elbows, and a level pole
   turning there goes through the body: a 2 out of left angle through the
   right side of the torso, a 3 out of flat left through the head. With half
   a count the right upper arm turns 47 to 52 degrees in a sample out of
@@ -456,6 +470,10 @@ flutter.
 - Carve: at the bottom of each swoop the silk sweeps past in front of the
   legs, clear of them. On the even counts it hangs from the level pole to
   the ground.
+- The flats (2026-12-15): the 54 in fly still reaches the turf, and 5 to 7
+  in of it lies there once it has settled (7 to 9 in when the flats were at
+  the waist). The owner, the same day: some silk on the ground in a flat is
+  fine.
 - 45 toss: the silk stays in front of the performer as the pole comes down.
   It stands above the pole at the catch and falls forward to its hang over
   the next count.
@@ -466,9 +484,7 @@ flutter.
   should the left hand be on the hip?
 - Which side a slam goes to, and how steep it should be.
 - Back angle, which reads as back and right.
-- Left angle and flat left: the silk now hangs from the pole toward the
-  ground. At flat left and flat right a 54 in fly reaches the turf and lies
-  flat along it; whether the flats should be held higher is open.
+- Left angle: the silk hangs from the pole toward the ground.
 - The toss starting from flat right with no dip.
 - The four toss heights.
 - Double time in one hand, the left arm by the side between counts.

@@ -413,6 +413,14 @@ per height class, loaded only for a show with percussion.
   right hand holds the wrist of the stock near the belly button and the
   left the fore-end at chest height, each wrapping the rifle from its own
   side. Not yet checked by the owner. Label "Vert".
+- **The flag's flats are at elbow height** (owner, 2026-12-15): "the flat
+  should always sit at elbow height." The pole of flat right and flat left
+  crosses the body's center at the height of the elbow with the upper arm
+  hanging (`ELBOW_HEIGHT` in `core/instruments/arm.ts`), for every body and
+  height of performer, and every toss that starts or is caught in a flat
+  does so there. The same day he confirmed that the pole is 6 ft in total
+  and that some silk lying on the ground in a flat is fine. Said of the
+  flag; the rifle's and sabre's flats are still at the waist.
 - A rifle toss trades the hands over and under (owner, 2026-12-11). It
   leaves the hands in left flat's grips and is caught in right flat's
   (`RIFLE_GRIPS` in `core/guard/rifle.ts`, one definition for both the
