@@ -169,26 +169,38 @@ ruled on any of it.
 - The drop spin at twice the rate: a whole turn a count in the plane across
   the body, the same way round, upright on every count and silk-down on
   every "and".
-- It starts from the choke: upright, both hands at the tab, in front of the
-  lower chest (6 in higher than the drop spin's). Out of a position the
-  performer changes to the choke over half a count and the pole turns from
-  there, and changes back over the cue's last half count. So a 2-count cue
-  turns once and a 4-count cue three times.
+- Its first key is the choke: upright, both hands at the tab, in front of
+  the lower chest (6 in higher than the drop spin's).
+- **It turns from its first click** (2026-12-14, after it was seen in the
+  app standing for half a count at each end of a 2-count cue and turning
+  once). Out of up, carry, the two shoulders, back angle and right angle
+  the pole comes out of the position over the first quarter count as it
+  turns, as the drop spin does, and goes back over the last quarter: a
+  2-count cue is two whole turns.
+- **Out of front angle, left angle, the two flats, a slam and the overhead
+  flat it still changes to the choke over half a count first**
+  (`entersFor`), and back over the last half count into one: a 2-count cue
+  over one of them turns once. Turning from the click out of those, at 240
+  bpm the pole turned 17 degrees in a sample out of flat right, the left
+  wrist went 0.087 to 0.101 m in one out of flat left and the overhead
+  flat, and no hand could keep the pole out of front angle, left angle and
+  a slam. They need a way in that turns, as the rifle's spins have, which
+  the player only gives a spin that changes into every position.
 - **The left arm is by the performer's side between counts** (builder's
   decision, 2026-12-14, on the owner's drop spin rule; not an owner
   ruling). The right hand keeps the pole, which turns in it. The left
   pushes it round on each count, is down by the side three eighths of a
-  count later, hangs there for three eighths, and is back on the pole on
-  the next count. This is how the rifle's double time has it.
+  count later, hangs there for a quarter, and takes three eighths to be
+  back on the pole on the next count. This is how the rifle's double time has it.
 - Why not a pass every half turn, as the drop spin has: a hand is then off
   the pole for half a count at most, and the trip to the side and back
-  takes five eighths (three eighths down, a quarter back; faster fails the
-  arms' limit, as the drop spin's notes say). Why not trade hands every
+  takes six eighths (three eighths down and three back; back in a quarter
+  count, the left forearm turned 40 to 52 degrees in a sample as the pole
+  went back to its position at the end of a cue). Why not trade hands every
   whole turn: the loop becomes two counts, a cue plays whole loops, and a
   2-count cue would not turn at all.
 - Until 2026-12-14 the hands passed the pole every half turn and the free
-  hand waited open just behind the tab. Worst arm turn now 37 degrees a
-  sample (limit 40).
+  hand waited open just behind the tab.
 
 ## Cone (`flag.cone`)
 
@@ -202,11 +214,13 @@ First take, 2026-12-14; the builder's call throughout.
 - Once round in 4 counts, counterclockwise seen from above: front on the
   first count, the performer's left on the second, back on the third, right
   on the fourth.
-- It starts and ends in front angle. Out of front angle it starts on its
-  click. Out of any other position the performer changes to front angle
-  over half a count first, and back over the last half count, so a whole
-  cone needs a 5-count cue there. A shorter cue only changes to front angle
-  and back.
+- Its first key is front angle. Out of front angle it starts on its click.
+  Out of any other position the pole comes out of the position over the
+  first quarter count as it starts round, and goes back over the last
+  quarter, so the default 4-count cue is one whole cone out of every
+  position. (Until 2026-12-14 it changed to front angle over half a count
+  first, and a 4-count cue out of anything but front angle only changed to
+  front angle and back.)
 - **The cone leans forward**: the pole is 45 degrees forward at the front and
   10 degrees back at the back, where it passes over the head. An even 45
   degrees all round takes the pole through the chest and head at the back.
@@ -223,8 +237,16 @@ down and then out", "heavy and light") and no counts.
   (the first count), comes back up over the top (the second), and does the
   same to the right (the third and fourth).
 - The hands go 3 in to each side with the swoop and keep their grip.
-- It starts from the choke as double time does, half a count in and half a
-  count out, so one carve needs a 5-count cue.
+- Its first key is the choke, as double time's is. The pole comes out of
+  the position over the first quarter count as it starts to fall, and goes
+  back over the last quarter, so the default 4-count cue is one whole
+  carve. (Until 2026-12-14 it changed to the choke over half a count first
+  and a 4-count cue did not carve at all.)
+- **Out of a slam or the overhead flat, or into one, it still takes half a
+  count to get to the choke** (`entersFor`): a 4-count cue there does not
+  carve. It needs 4 and a half counts with one such end and 5 with both.
+  Out of a slam in a quarter count the pole turned 17 degrees in a sample
+  at 240 bpm; out of the overhead flat the left wrist went 0.088 m in one.
 - The arms hardly move: the model has no wrists or fingers, and a real
   carve is worked from the shoulders with the elbows a little bent.
 
@@ -235,16 +257,23 @@ ruling. The reference pack says only that a flutter takes 4 counts.
 
 - The pole stands near upright in front of the body, both hands at the
   choke, and the lower hand (the right, under the tab) rocks it. The tip
-  draws a small figure eight once a count: out to the performer's left and
-  back, out to the right and back, 18 degrees each way, leaning up to 14
+  draws a figure eight once a count: out to the performer's left and
+  back, out to the right and back, 32 degrees each way, leaning up to 14
   degrees forward and coming back twice on the way.
-- Seen from the front it is a quick wag from side to side; the eight shows
-  from above and from the side.
+- **It snaps**: the tip crosses the middle half again as fast as an even
+  wag would and slows at each side. (Until 2026-12-14 it was an even 18
+  degrees each way; in the app that read as the silk billowing on its
+  own.)
+- Seen from the front it is a sharp wag from side to side, the tip 3 ft
+  across; the eight shows from above and from the side.
 - How it differs from the carve: the carve swoops to 40 degrees below
-  level over 4 counts; the flutter stays within 23 degrees of upright and
-  takes one count. The two sheets do not look alike.
-- It starts from the choke as double time does, half a count in and half a
-  count out. The default cue is 2 counts: one eight.
+  level over 4 counts; the flutter stays within 36 degrees of upright and
+  takes one count.
+- Its first key is the choke, as double time's is. It wags from its first
+  click, the pole coming out of the position over the first quarter count
+  and going back over the last: the default 2-count cue is two eights.
+  Out of the overhead flat it changes to the choke over half a count
+  first (`entersFor`), and a 2-count cue over it is one eight.
 - The hands do not move: the model has no wrists, and a real flutter is
   all wrist.
 
@@ -321,6 +350,19 @@ Looked at in the scrub page, 2026-12-14.
   forward: the left arm flips on the way into a slam (148 and 161 degrees
   in a sample). 1 in forward passes and changes nothing to the eye, so
   both are as they were.
+- Flutter at 32 degrees (2026-12-14): the silk swings out wide to the side
+  the tip leaves and is flung across as the pole snaps through the middle,
+  so it reads as the pole's move. It still crosses the face each time
+  through the middle.
+- Drop spin out of carry, its first quarter count (2026-12-14, looked at
+  because the silk goes thin from the front there). The pole stays in the
+  plane across the body: its tab goes 12 in toward the center line, 2 in
+  up and 3 in forward, mostly across the pole's length, and the silk's
+  face stays to the front. It does not slide along its own length. The
+  turn starts slow and then runs half again faster than the spin for an
+  eighth of a count (2, 10, 17 and 17 degrees in the first four sixteenths
+  of a count, 11 from there). The silk lying back over the head, edge on
+  to the front, is the cloth's.
 - Cone: clean. The silk streams behind the pole all the way round.
 - Carve: at the bottom of each swoop the silk drags across the front of the
   legs and, for a frame or two, through them. On the even counts it hangs

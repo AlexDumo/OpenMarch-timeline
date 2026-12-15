@@ -572,19 +572,38 @@ const doubleLowering = (
  * it round on each count and is by the performer's side between (the
  * owner's drop spin rule, 2026-12-12, applied here on 2026-12-14: the
  * builder's reading, and how the rifle's double time has it). The left
- * hand is down three eighths of a count after it lets go, hangs for three
- * eighths, and is back on the pole a quarter count later, on the count.
+ * hand is down three eighths of a count after it lets go, hangs for a
+ * quarter, and takes three eighths to be back on the pole, on the count
+ * (back in a quarter count, the left forearm turned 40 to 52 degrees in
+ * a sample as the pole went back to its position at a cue's end).
  * Passing the pole every half turn, as the drop spin does, leaves a hand
  * off it for half a count at most, and the trip to the side and back
- * takes five eighths. Trading hands every whole turn instead makes a loop
+ * takes six eighths. Trading hands every whole turn instead makes a loop
  * of two counts, and a cue plays whole loops: a 2-count cue would not
  * turn at all.
  *
- * It starts from the choke, upright at the belly: out of a position the
- * performer changes into the choke over half a count and the pole turns
- * from there (`enters`). A quarter-count blend, as the drop spin has,
- * can't catch a pole that is a quarter turn on by its end.
+ * It turns from its first click: the pole comes out of the position
+ * underneath over the first quarter count as it turns, as the drop spin
+ * does, and a 2-count cue is two whole turns. (Until 2026-12-14 it
+ * changed into the choke over half a count first, and back: in the app a
+ * 2-count cue stood for half of it and turned once.)
  */
+/**
+ * The positions double time can't leave or reach in a quarter count while
+ * it turns: half a count to the choke first, and the pole turns from
+ * there. At 240 bpm, turning from the click, the pole turned 17 degrees
+ * in a sample out of flat right, the left wrist went 0.087 to 0.101 m in
+ * one out of flat left and the overhead flat, and no hand could keep the
+ * pole out of front angle, left angle and a slam.
+ */
+const DOUBLE_FAR = {
+    "flag.frontAngle": 0.5,
+    "flag.leftAngle": 0.5,
+    "flag.flatRight": 0.5,
+    "flag.flatLeft": 0.5,
+    "flag.slam": 0.5,
+    "flag.overheadFlat": 0.5,
+};
 const DOUBLE_TIME: GuardMove = {
     id: "flag.doubleTime",
     family: "flag",
@@ -592,7 +611,7 @@ const DOUBLE_TIME: GuardMove = {
     lead: 0,
     loop: 1,
     plane: "toaster",
-    enters: 0.5,
+    entersFor: DOUBLE_FAR,
     keys: [
         // the left hand lets go on the count, is by the side for three eighths of a count, and is back on the next
         doubleTimeKey(0, DOUBLE_RIGHT, DOUBLE_LEFT),
@@ -601,7 +620,7 @@ const DOUBLE_TIME: GuardMove = {
         doubleTimeKey(0.375, DOUBLE_RIGHT, LEFT_WAITS),
         doubleTimeKey(0.5, DOUBLE_RIGHT, LEFT_WAITS),
         doubleTimeKey(0.625, DOUBLE_RIGHT, LEFT_WAITS),
-        doubleTimeKey(0.75, DOUBLE_RIGHT, LEFT_WAITS),
+        doubleTimeKey(0.75, DOUBLE_RIGHT, doubleLowering("left", 2 / 3)),
         doubleTimeKey(0.875, DOUBLE_RIGHT, doubleLowering("left", 1 / 3)),
         doubleTimeKey(1, DOUBLE_RIGHT, DOUBLE_LEFT),
     ],
@@ -649,9 +668,9 @@ function coneKey(at: number): MoveKey {
  * above the cap at the belly button: the pole sweeps a cone with that
  * hand as its point. Once round in four counts, counterclockwise seen
  * from above: front on the first count, the performer's left on the
- * second, back on the third, right on the fourth. It starts and ends in
- * front angle; out of another position the performer changes to front
- * angle over half a count first (`enters`).
+ * second, back on the third, right on the fourth. Its first key is front
+ * angle; out of another position the pole comes out of it over the first
+ * quarter count as it starts round.
  *
  * The cone leans forward: 45 degrees at the front and 10 at the back,
  * where the pole passes over the head. An even 45 all round would take
@@ -664,7 +683,6 @@ const CONE: GuardMove = {
     lead: 0,
     loop: CONE_COUNTS,
     plane: "parallel",
-    enters: 0.5,
     keys: Array.from({ length: CONE_COUNTS * 4 + 1 }, (_, i) => coneKey(i / 4)),
 };
 
@@ -709,7 +727,12 @@ function carveKey(at: number): MoveKey {
  * little to each side with it and keep their grip: the pole turns in
  * them. Heavy at the bottom of each swoop, light at the top.
  *
- * It starts from the choke, as double time does (`enters`).
+ * Its first key is the choke, as double time's is, and the pole comes out
+ * of the position underneath over the first quarter count as it starts
+ * to fall. Out of a slam or the overhead flat that is too far (the pole
+ * turned 17 degrees in a sample at 240 bpm, the left wrist went 0.088 m):
+ * half a count to the choke first (`entersFor`), so a 4-count cue over
+ * one of them does not carve.
  */
 const CARVE: GuardMove = {
     id: "flag.carve",
@@ -718,14 +741,14 @@ const CARVE: GuardMove = {
     lead: 0,
     loop: CARVE_COUNTS,
     plane: "toaster",
-    enters: 0.5,
+    entersFor: { "flag.slam": 0.5, "flag.overheadFlat": 0.5 },
     keys: Array.from({ length: CARVE_COUNTS * 4 + 1 }, (_, i) =>
         carveKey(i / 4),
     ),
 };
 
 /** How far the tip wags to each side in a flutter, and how far it leans forward at most and at least, degrees. */
-const FLUTTER_SIDE = 18;
+const FLUTTER_SIDE = 32;
 const FLUTTER_FORWARD = [14, -2] as const;
 /** Where the lower hand, the right, holds the pole through a flutter: under the tab at the choke. The point the pole rocks about. */
 const FLUTTER_PIVOT: Vec3 = [
@@ -738,7 +761,9 @@ function flutterKey(at: number): MoveKey {
     const [most, least] = FLUTTER_FORWARD;
     // the same pose on every count, exactly: a loop's last key is its first
     const round = 2 * Math.PI * (at % 1);
-    const side = (FLUTTER_SIDE * Math.sin(round) * Math.PI) / 180;
+    // quick through the middle and slow at each side: a snap, not a sway
+    const snap = Math.sin((Math.PI / 2) * Math.sin(round));
+    const side = (FLUTTER_SIDE * snap * Math.PI) / 180;
     // forward and back twice for each wag to the side and back: the tip draws an eight
     const forward =
         (((most + least) / 2 + ((most - least) / 2) * Math.sin(2 * round)) *
@@ -759,13 +784,17 @@ function flutterKey(at: number): MoveKey {
 /**
  * The flutter, a first take (2026-12-14): the pole stands near upright in
  * front of the body, both hands at the choke, and the lower hand rocks it
- * so the tip draws a small figure eight, once a count: out to the
+ * so the tip draws a figure eight, once a count: out to the
  * performer's left and back, out to the right and back, leaning a little
- * forward and coming back twice on the way. Where the carve is a slow
- * swoop to below level, the flutter stays within 18 degrees of upright
- * and takes a quarter of the time.
+ * forward and coming back twice on the way. It snaps: quick through the
+ * middle and slow at each side. Where the carve is a slow swoop to below
+ * level, the flutter stays within 36 degrees of upright and takes a
+ * quarter of the time. (Until 2026-12-14 it was an even 18 degrees each
+ * way, which read in the app as the silk billowing on its own.)
  *
- * It starts from the choke, as double time does (`enters`).
+ * Its first key is the choke, as double time's is, and it wags from its
+ * first click; out of the overhead flat it changes to the choke over half
+ * a count first (`entersFor`).
  */
 const FLUTTER: GuardMove = {
     id: "flag.flutter",
@@ -774,7 +803,7 @@ const FLUTTER: GuardMove = {
     lead: 0,
     loop: 1,
     plane: "toaster",
-    enters: 0.5,
+    entersFor: { "flag.overheadFlat": 0.5 },
     keys: Array.from({ length: 17 }, (_, i) => flutterKey(i / 16)),
 };
 
