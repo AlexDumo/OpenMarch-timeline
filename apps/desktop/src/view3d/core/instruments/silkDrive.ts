@@ -135,8 +135,10 @@ function pastPoint(inv: number[], past: Matrix, y: number, out: number[]) {
  * of them). Its performer travels at (`vx`, `vz`) m/s in their own space and
  * turns at `turn` rad/s, counterclockwise seen from above. `mirror` is −1
  * for a mirror image, and `height` how tall the performer stands in their
- * own space (m; 0 gives the silk no body to go around). Into `out`, which it
- * returns; the same object every call when none is given.
+ * own space (m; 0 gives the silk no body to go around). `travel` is how far
+ * the performer is traveling and not standing, 0 to 1 ({@link silkTravel} of
+ * the velocity when none is given). Into `out`, which it returns; the same
+ * object every call when none is given.
  *
  * Its hang is the mean of how it would hang from the pole as the pole stood
  * at each read and stands now: a pole that leans over past upright takes
@@ -155,6 +157,7 @@ export function silkDrive(
     turn = 0,
     mirror = 1,
     height = 0,
+    travel = silkTravel(Math.hypot(vx, vz), turn),
     out: SilkDriveInput = S.drive,
 ): SilkDriveInput {
     const body = (out.body ??= [0, 0, 0, 0]) as number[];
@@ -162,6 +165,7 @@ export function silkDrive(
     out.fan = 0;
     out.wag = 0;
     out.spun = 0;
+    out.travel = travel;
     const around = (out.around ??= [0, 1]) as number[];
     around[0] = 0;
     around[1] = mirror < 0 ? -1 : 1;
@@ -220,12 +224,9 @@ export function silkDrive(
     // read: but not at one in a fast spin, where it does not hang at all
     const { by, bySum, byNow } = S;
     const bias = SILK_PHYSICS.faceBias;
-    const on = silkAroundBy(now, header, height, mirror, 1, inv, byNow);
-    // and lets go of that side as they travel toward it
-    const into =
-        on * (byNow[0] * drift[0] + byNow[1] * drift[1] + byNow[2] * drift[2]);
-    const keep = 1 - ramp(SILK_PHYSICS.aroundTravel, into);
-    if (keep < 1) silkAroundBy(now, header, height, mirror, keep, inv, byNow);
+    // (a performer who travels leaves it the side of its own face)
+    const keep = 1 - travel;
+    silkAroundBy(now, header, height, mirror, keep, inv, byNow);
     for (let k = 0; k < 3; k++) bySum[k] = byNow[k];
     silkHang(down, bias, hang, AXIS_X, AXIS_Y, byNow);
     const [ax, ay] = S.axes;
@@ -256,9 +257,12 @@ export function silkDrive(
             bySum[k] += by[k];
         }
     }
-    for (let k = 0; k < 3; k++) bySum[k] /= n + 1;
+    // (a traveling performer's is the face of the pole's mean, at full length)
+    const bl = Math.hypot(bySum[0], bySum[1], bySum[2]);
+    const mean = keep / (n + 1) + travel / (bl || 1);
+    for (let k = 0; k < 3; k++) bySum[k] *= mean;
     // what comes around now goes mostly by the side the pole is on now
-    const late = SILK_PHYSICS.aroundMemory;
+    const late = keep * SILK_PHYSICS.aroundMemory;
     around[0] = byNow[0] + late * (bySum[0] - byNow[0]);
     around[1] = byNow[2] + late * (bySum[2] - byNow[2]);
     // A wagging pole passes upright faster than its silk can change sides:
@@ -275,7 +279,7 @@ export function silkDrive(
             MEAN[1][1] * down[1] +
             MEAN[1][2] * down[2]
         );
-        const flung = ramp(SILK_PHYSICS.wagUpright, up);
+        const flung = keep * ramp(SILK_PHYSICS.wagUpright, up);
         for (let k = 0; k < 3; k++)
             by[k] =
                 bySum[k] + (flung * SILK_PHYSICS.wagPull * MEAN[0][k]) / bias;
@@ -306,8 +310,8 @@ const TO_POLE = [0, 0, 0];
  * (`SILK_PHYSICS.aroundClear`). A pole over the body or through it, or a
  * performer with no height, is on no side: the way is then out of the
  * silk's own face (`mirror` −1: the other). A unit vector, or shorter
- * between the two. `keep` is the share of it left to a performer traveling
- * toward that side, the rest the face's (`SILK_PHYSICS.aroundTravel`).
+ * between the two. `keep` is the share of it left to the performer, the rest
+ * the face's: all of it standing, none traveling (`SILK_PHYSICS.travelSpeed`).
  * Returns how far the pole is on a side, 0 to 1, times `keep`.
  *
  * The nearest place is held toward the hoist's middle and that middle's own
@@ -343,7 +347,15 @@ function silkAroundBy(
         const [across, deep] = SILK_BODY.trunk;
         const clear =
             Math.hypot(q[0] / across, q[1] / deep, q[2] / deep) / height;
-        on = keep * ramp(SILK_PHYSICS.aroundClear, clear);
+        // a level pole over the head needs to be clearer of them
+        const y = m[13] - (m[5] * header) / 2 + along * c;
+        const over =
+            ramp(SILK_PHYSICS.overhead, y / height) *
+            (1 - ramp(SILK_PHYSICS.level, Math.abs(c)));
+        const under = SILK_PHYSICS.aroundClear;
+        const above = SILK_PHYSICS.aroundClearOver;
+        on = (1 - over) * ramp(under, clear) + over * ramp(above, clear);
+        on *= keep;
     }
     const toPole = on / (Math.hypot(q[0], q[1], q[2]) || 1);
     const own = (1 - on) * face;
@@ -363,6 +375,76 @@ function silkAroundBy(
 
 /** How firmly the pole's nearest place to the body is held to the hoist's middle: 0 is the nearest place itself. */
 const NEAR_HOLD = 0.15;
+
+/** How far in front of the performer's upright a turn is taken to carry the pole, m. */
+const TURN_REACH = 0.3;
+
+/**
+ * How far a performer at `speed` m/s over the ground, and turning at `turn`
+ * rad/s, is traveling: 1, or 0 for one who stands
+ * (`SILK_PHYSICS.travelSpeed`). A turn carries the pole through the air as
+ * a step does.
+ */
+export function silkTravel(speed: number, turn = 0): number {
+    const carried = Math.max(speed, Math.abs(turn) * TURN_REACH);
+    return carried > SILK_PHYSICS.travelSpeed ? 1 : 0;
+}
+
+/** The counts before a move, and after it, that a silk is taken to need to itself (`silkTravelCounts`). */
+const MOVE_ROOM = [1, 1.5];
+
+/**
+ * How far a performer is traveling over each count of a show, 0 to 1, for
+ * {@link silkTravelAt}, from how far they are by their ground speed and turn
+ * alone (`travels`, count by count) and what their hands play (`moves`: a
+ * hold ends where it starts, and is passed over).
+ *
+ * The silk has two ways to come around, a standing performer's and a
+ * traveling one's, and they can go around opposite sides of the body: one
+ * that changed over half way around would have to jump. So it changes only
+ * while the hands hold still. Through a move, and the counts beside it in
+ * which its silk comes away from one hang and into the next, it keeps one
+ * way: the traveling one if the performer travels at any time in it. Moves
+ * with no hold between them long enough count as one.
+ */
+export function silkTravelCounts(
+    travels: readonly number[],
+    moves: readonly { from: number; to: number }[],
+): Float64Array {
+    const K = travels.length;
+    const out = Float64Array.from(travels);
+    let first = 0;
+    let end = -1;
+    const close = () => {
+        let most = 0;
+        for (let k = first; k <= end; k++) most = Math.max(most, travels[k]);
+        for (let k = first; k <= end; k++) out[k] = most;
+    };
+    for (const { from, to } of moves) {
+        if (!(to > from)) continue;
+        const a = Math.max(Math.floor(from - MOVE_ROOM[0]), 0);
+        const b = Math.min(Math.ceil(to + MOVE_ROOM[1]) - 1, K - 1);
+        if (a <= end) {
+            end = Math.max(end, b);
+            continue;
+        }
+        close();
+        first = a;
+        end = b;
+    }
+    close();
+    return out;
+}
+
+/** The travel of {@link silkTravelCounts} at count clock `c`: each count's at its middle, eased from one to the next. */
+export function silkTravelAt(travels: Float64Array, c: number): number {
+    const K = travels.length;
+    if (K === 0) return 0;
+    const m = Math.min(Math.max(c - 0.5, 0), K - 1);
+    const k = Math.floor(m);
+    const next = Math.min(k + 1, K - 1);
+    return travels[k] + ramp([0, 1], m - k) * (travels[next] - travels[k]);
+}
 
 /** 0 up to the first of `between`, 1 from the second, smooth from one to the other. */
 function ramp([from, to]: readonly [number, number], x: number): number {
@@ -520,9 +602,9 @@ export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
  * body (where the feet stand, and the height in the fourth float; all 0 for
  * none), in texel 12 the way across the body (and how far the pole is or
  * was in a fast spin, `spun`), and in texel 13 the way around the body
- * (`around`, x and z; its other two floats are 0). `mirror` (−1 for a mirror image) is for a
- * drive with no hang of its own: it is given the one from its pole as it
- * stands.
+ * (`around`, x and z, then `travel`; its last float is 0). `mirror` (−1 for
+ * a mirror image) is for a drive with no hang of its own: it is given the
+ * one from its pole as it stands.
  */
 export function writeSilkDrive(
     data: Float32Array,
@@ -560,7 +642,8 @@ export function writeSilkDrive(
     const at = o + (2 * n + 3) * 4;
     data[at] = d.around?.[0] ?? 0;
     data[at + 1] = d.around?.[1] ?? (mirror < 0 ? -1 : 1);
-    data[at + 2] = data[at + 3] = 0;
+    data[at + 2] = d.travel ?? 0;
+    data[at + 3] = 0;
 }
 
 /** The drive and phases {@link writeSilkDrive} wrote at float `o` of `data`. */
@@ -589,6 +672,7 @@ export function readSilkDrive(
             wag: w(2 * n),
             spun: w(2 * n + 2),
             around: v(2 * n + 3).slice(0, 2),
+            travel: v(2 * n + 3)[2],
         },
         wavePhase: w(3),
         bellyPhase: w(4),
@@ -622,7 +706,9 @@ SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
   vec4 side = texelFetch(tex, at + ivec2(2 * READS + 2, 0), 0);
   d.side = side.xyz;
   d.spun = side.w;
-  d.around = texelFetch(tex, at + ivec2(2 * READS + 3, 0), 0).xy;
+  vec4 way = texelFetch(tex, at + ivec2(2 * READS + 3, 0), 0);
+  d.around = way.xy;
+  d.travel = way.z;
   phases = vec2(top[3], top[4]);
   return d;
 }

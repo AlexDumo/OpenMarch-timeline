@@ -609,6 +609,11 @@ export class MarcherMotion {
         return family ? hornPlay(e, family, this.bodies.bake.rows) : null;
     }
 
+    /** Every event of slot `slot`'s Horn/Equipment channel, in order (a hold's `to` is its `from`). */
+    hornEventsOf(slot: number): readonly { from: number; to: number }[] {
+        return this.horns[slot]?.events ?? [];
+    }
+
     /**
      * Switches each slot's Horn/Equipment channel where its event changes,
      * and the piece it draws where an Equipment cue changes it. Horn timing

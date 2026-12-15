@@ -462,6 +462,12 @@ export interface SilkMotionFrame {
     past: readonly number[];
     /** Per slot: ground velocity in the world, m/s (x, z interleaved). */
     velocity: Float32Array;
+    /**
+     * Per slot: how far the performer is traveling and not standing, 0 to
+     * 1, eased over the count they step off or halt in. Without it, by the
+     * velocity alone (`silkTravel`).
+     */
+    travel?: Float32Array;
     /** Per slot: turn rate (rad/s), distance covered (m). */
     turn: Float32Array;
     distance: Float64Array;
@@ -803,6 +809,7 @@ export class SilkSet {
                     frame.turn[s.slot] ?? 0,
                     s.values.aSilk[2],
                     this.bodyHeight,
+                    frame.travel?.[s.slot],
                 );
                 if (frame.spread) silkSpread(drive, header);
             }
