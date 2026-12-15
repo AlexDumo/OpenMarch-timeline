@@ -229,7 +229,15 @@ What to know about it:
 - **Double time's way in is at single speed**: one turn in its count,
   then two turns a count from the handover. At two turns a count the hand
   that takes the rifle has to chase its grip at 0.064 m a sample and the
-  take jumps; it was not forced.
+  take jumps; it was not forced. So a two-count double time over the
+  other flat is double for its second count only, and reads as a spin
+  that speeds up (app run 3, 2026-12-14). Speeding up only the part after
+  the take was looked at and left: the take is done at the half turn,
+  half a count in, and the handover has to be level, a whole number of
+  turns. In the half count left that is the half turn it has now or a
+  turn and a half, three turns a count. Ending the way in a quarter count
+  sooner would fit the speed but end the cue's turning a quarter count
+  before its last click.
 - **The turns in the other hand go about that hand's grip**, not the
   spin's: about the neck for the left spins, about the fore-end for the
   drop spins. So for that count the rifle turns a hand's reach to the
@@ -356,8 +364,17 @@ coordinator's, 2026-12-14, a first take and not an owner ruling.
     much sooner. One that would be left shorter than a snap moves sooner
     whole, if the performer was at rest that long before it;
   - a spin that settles inside the last half count settles that much
-    sooner: its length is shorter by it (never under a count) and its
-    first click stays;
+    sooner, its length shorter by it and its first click the same, but
+    only while it still turns one whole loop (`wholeLoopCounts`). A cue
+    exactly one loop long has nothing to give: a three-count flourish is
+    half a count in, the two-count figure and half a count out. Then the
+    spin plays whole and the toss is the one left out and listed. (The
+    first take shortened any spin down to a count, and a flourish cut to
+    two and a half counts changed in, stood and changed out with no
+    figure: found in app run 3, 2026-12-14.) Taking the room from the
+    spin's change out instead, so the prep starts from the spin's last
+    key, is not built: a move starts from a position, and a spin's last
+    key is not one;
   - behind a catch, the catch stays on its beat and the catch position is
     held for what is left. With less than half a count between the catch
     and the release the toss is **left out**: the catch position stays,
@@ -369,7 +386,7 @@ coordinator's, 2026-12-14, a first take and not an owner ruling.
     nobody cued.) From the "and" of the first count it plays;
   - the same goes for the cases with nothing to take from: a snap from a
     catch, a momentary position's way back, a spin that a position
-    arrives in, a spin of one count;
+    arrives in;
   - a rifle that comes into the hands inside the last half count
     (`heldHornEvents`): the toss plays nothing and the new piece's hold
     stays. This one is not in the planner's list, which doesn't know the
@@ -453,7 +470,8 @@ way up with no prep, which is what the least prep is for.
 - `core/marchers/hornChannel.ts`: `planHorn`, which returns the events and
   `unplayed`; `planHornChannel` is its events, as before. A move with
   `minPrep` gets its room from the change or spin before it (`restBy`) or
-  is left out. Moves without `minPrep` plan exactly as they did.
+  is left out. Moves without `minPrep` plan exactly as they did. Also
+  `short`, the spins that play for less than one whole loop.
 - `core/marchers/equipmentSpans.ts`: a move a swap leaves less than its
   `minPrep` plays nothing.
 - `core/guard/__test__/checkMove.ts`: `shortPreps`, the preps a toss is

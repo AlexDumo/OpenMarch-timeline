@@ -445,13 +445,19 @@ with less. With less time than that since the performer came to rest, the
 planner takes the room from what is before: a change of position ends that
 much sooner (one that would be left shorter than a snap moves sooner
 whole, as far back as the performer was at rest), and a spin settles that
-much sooner, its length shorter by it and a count at least. Behind a catch
+much sooner, its length shorter by it, as long as it still turns one whole
+loop (`wholeLoopCounts`, which counts a spin's changes in and out: a
+two-count flag double time or a three-count rifle flourish has nothing to
+give). A spin that can't give the room plays whole. Behind a catch
 the catch stays on its beat, and with less than the least prep between it
 and the release the toss is left out. So is one on the first count of the
 show, and one behind anything else with nothing to give. A toss left out
 plays nothing, the hold underneath stays, and `planHorn` lists it in
 `unplayed` (the cue's id, the move, the release's count, and the counts it
-needs and has) for the lane to show. `checkMove` and the arms test play
+needs and has) for the lane to show. `planHorn` also lists, in `short`,
+every spin that plays for less than one whole loop (its cue is shorter
+than that, or an event cuts it): it stands in its first key without
+turning. `checkMove` and the arms test play
 such a toss with its preps no shorter than its least (`shortPreps`). A
 swap that leaves a toss less than its least prep plays nothing of it.
 
