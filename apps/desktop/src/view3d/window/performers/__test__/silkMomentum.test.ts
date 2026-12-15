@@ -80,12 +80,14 @@ const AIR = 20;
 const OWN_BAR: Record<string, number> = { doubleTime: 22.5, cone: 20.5 };
 /**
  * Where the pole itself turns faster than a bar (up to 33 degrees a frame)
- * right over its own silk, and the cloth follows: what it takes there. The
- * pop out of a slam is the pole at its bar (15.2), its tip on the turf where
- * the silk was lying.
+ * right over its own silk, and the cloth follows: what it takes there. Out
+ * of a slam, marching, the silk lies back along the turf: a drop spin takes
+ * its pole away from it at 33 and a flutter at 31, and a pop swings the
+ * pole's tip over it at the bar itself (15.2).
  */
 const FAST_POLE: Record<string, number> = {
-    "slam dropSpin air": 24,
+    "slam dropSpin air": 35,
+    "slam flutter air": 22,
     "overheadFlat pop prep": 18,
     "slam pop prep": 24,
 };
@@ -94,7 +96,7 @@ const FAST_POLE: Record<string, number> = {
  * A toss comes down over the hand raised to catch it, and the cloth catches
  * on it: for how many frames its fingers are through the cloth.
  */
-const ON_ARM: Record<string, number> = { toss45: 12, triple: 1 };
+const ON_ARM: Record<string, number> = { toss45: 9, triple: 1 };
 
 /** Every part of `name` from `start` along `path` that turns faster than its bar, or has cloth in the body. */
 function faults(name: string, start: string, path: StageOptions["path"]) {
@@ -592,10 +594,65 @@ describe("a silk with momentum against its performer", () => {
                 expect(m.turn, `${name}: turn`).toBeLessThan(15);
                 // neither cut short nor drawn out
                 expect(m.longest, `${name}: length`).toBeLessThan(1.12);
-                expect(m.area, `${name}: cloth shown`).toBeGreaterThan(0.6);
+                // (a still silk falls down its pole, as narrow as it is steep)
+                expect(m.area, `${name}: cloth open`).toBeGreaterThan(
+                    name === "marching into it" ? 0.5 : 0.6,
+                );
             }
         },
     );
+
+    /** How far ahead of its pole the fly is, m, over the counts `from` to `to`: the most. */
+    const ahead = (stage: SilkStage, from: number, to: number) => {
+        let most = -Infinity;
+        for (let c = from; c < to; c += 4 * FRAME) {
+            stage.set(c);
+            const s = stage.silk();
+            most = Math.max(most, s.point(1, 0.5).z - s.point(0, 0.5).z);
+        }
+        return most;
+    };
+    /** Stepping off at count 8 and halting at 14, at `pace` m/s at 120. */
+    const stepOff = (pace: number) => (k: number) =>
+        [0, (pace / 2) * (Math.min(Math.max(k, 8), 14) - 8)] as const;
+
+    it.each([0.3, 0.57, 1.143])(
+        "is laid back against them by the air as they march into it at %d m/s, all on one side",
+        (pace) => {
+            const { pole } = forced(1)["marching into it"];
+            const stage = stageOf({ pole, path: stepOff(pace) });
+            const rest = ahead(stage, 5, 6);
+            const marching = ahead(stage, 10, 13);
+            expect(rest).toBeGreaterThan(0.5);
+            expect(marching).toBeLessThan(pace > 0.5 ? -0.1 : 0.15);
+            // and the swing back as they halt ends where it hung
+            expect(ahead(stage, 17, 18)).toBeCloseTo(rest, 1);
+            const m = measure(stage, 6, 18);
+            expect(m.inside).toBe(0);
+            expect(m.arm).toBe(0);
+            expect(m.turn).toBeLessThan(8);
+            for (let c = 6; c < 18; c += 4 * FRAME) {
+                stage.set(c);
+                const s = stage.silk();
+                expect(s.point(1, 0.5).x - s.point(0, 0.5).x).toBeLessThan(
+                    -0.1,
+                );
+            }
+        },
+    );
+
+    it("never flies farther ahead of a pole held still the faster they march", () => {
+        for (const start of [undefined, ...POSITIONS]) {
+            // (the front angle leans its pole ahead, and its silk off it)
+            if (start === "frontAngle") continue;
+            const far = [0, 0.3, 0.57, 1.143].map((pace) =>
+                ahead(stageOf({ start, path: stepOff(pace) }), 10.5, 13),
+            );
+            for (let i = 1; i < far.length; i++)
+                expect(far[i], `${start} ${i}`).toBeLessThan(far[i - 1] + 0.02);
+            expect(far[3], `${start}`).toBeLessThan(0);
+        }
+    });
 });
 
 describe("a silk with momentum over the ground", () => {
