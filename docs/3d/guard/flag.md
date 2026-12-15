@@ -76,16 +76,22 @@ Where a position departs from the written technique, and why:
   hand goes out of reach and the right arm flips on the way to and from
   front angle. The fingers are forward, as everywhere: with the hands
   under the pole, the parallel toss wrings them.
-- **A drop spin out of the overhead flat, or into it, takes half a count to
-  get there**, not the quarter count every other position takes
-  (`entersFor`, [README.md](README.md)): in a quarter count an arm bone
-  turns 57 degrees in a sample from overhead to the choke. Both hands stay
-  on for that half count. One whole turn out of the overhead flat is 2 and
-  a half counts, and out of it and back into it 3. **A 2-count drop spin
-  cue out of the overhead flat, or into it, does not turn**: the pole comes
-  to the choke, waits there upright, and goes on to the position after.
-  The rifle's flourish does the same in a cue too short for it. Cue it half
-  a count longer.
+- **A drop spin turns its way out of the overhead flat and back into it**
+  (`ways`, [README.md](README.md); 2026-12-14). The quarter count every
+  other position takes is too short: an arm bone turns 57 degrees in a
+  sample from overhead to the choke. Out of it the pole comes down to the
+  choke over a whole count, turning a quarter turn the spin's way, both
+  hands on. Into it the pole goes from the choke round by the performer's
+  left and the bottom and up over the head in a count, three quarters of
+  a turn, the left hand leaving for its place half a count before the
+  end. So a 2-count drop spin over the overhead flat turns once, from the
+  first click to the last, slow for a count and quick for one. A longer
+  cue plays the spin's own loops between.
+- With the overhead flat at one end only, a 2-count drop spin plays that
+  one way and stands for the other count: the player plays whole loops
+  beside a way, and the loop is 2 counts. Three counts plays whole. A cue
+  under 2 counts over the overhead flat changes to the choke over half a
+  count and back (`entersFor`), without turning.
 
 ## Drop spin (`flag.dropSpin`)
 
@@ -178,14 +184,24 @@ ruled on any of it.
   turns, as the drop spin does, and goes back over the last quarter: a
   2-count cue is two whole turns.
 - **Out of front angle, left angle, the two flats, a slam and the overhead
-  flat it still changes to the choke over half a count first**
-  (`entersFor`), and back over the last half count into one: a 2-count cue
-  over one of them turns once. Turning from the click out of those, at 240
-  bpm the pole turned 17 degrees in a sample out of flat right, the left
-  wrist went 0.087 to 0.101 m in one out of flat left and the overhead
-  flat, and no hand could keep the pole out of front angle, left angle and
-  a slam. They need a way in that turns, as the rifle's spins have, which
-  the player only gives a spin that changes into every position.
+  flat it turns its way in over the first count, and into one its way out
+  over the last** (`ways`). The quarter-count blend is too short for
+  those: at 240 bpm the pole turned 17 degrees in a sample out of flat
+  right, the left wrist went 0.087 to 0.101 m in one out of flat left and
+  the overhead flat, and no hand could keep the pole out of front angle,
+  left angle and a slam. On a way the right hand keeps the pole and
+  carries it to the choke, sliding along it to its place under the tab,
+  the pole turning about that hand from a slow start up to the spin's
+  rate; the left lets go on the click and goes by the side, as it does in
+  the spin. A way out is the same backward and ends still.
+- A way in turns the short way round from the position's line to upright
+  and once more: 1.24 turns out of flat right and the overhead flat, 1.35
+  out of a slam, 1 out of front angle, 0.88 out of left angle, 0.76 out of
+  flat left. A way out turns what is left of two: out of a position and
+  back into it, a 2-count cue is two whole turns. Between two different
+  positions it is 1.4 turns at least (flat left into a slam) and 2.6 at
+  most. A cue under a count out of or into one of these changes to the
+  choke over half a count (`entersFor`).
 - **The left arm is by the performer's side between counts** (builder's
   decision, 2026-12-14, on the owner's drop spin rule; not an owner
   ruling). The right hand keeps the pole, which turns in it. The left
@@ -242,11 +258,21 @@ down and then out", "heavy and light") and no counts.
   back over the last quarter, so the default 4-count cue is one whole
   carve. (Until 2026-12-14 it changed to the choke over half a count first
   and a 4-count cue did not carve at all.)
-- **Out of a slam or the overhead flat, or into one, it still takes half a
-  count to get to the choke** (`entersFor`): a 4-count cue there does not
-  carve. It needs 4 and a half counts with one such end and 5 with both.
-  Out of a slam in a quarter count the pole turned 17 degrees in a sample
-  at 240 bpm; out of the overhead flat the left wrist went 0.088 m in one.
+- **Out of a slam or the overhead flat it carves its way in, and into one
+  its way out** (`ways`), two counts each: in a quarter count out of a
+  slam the pole turned 17 degrees in a sample at 240 bpm, and out of the
+  overhead flat the left wrist went 0.088 m in one. The way in is the
+  swoop to the right, started from the position: out of a slam, which is
+  already at the bottom of that swoop, the pole lifts to level and drops
+  back in the first count and comes up to the choke in the second. The
+  way out is the swoop to the left, and from its bottom the pole goes on
+  over the top and down into the position. So a 4-count carve over a
+  slam or over the overhead flat is one whole carve, right then left.
+- With a slam or the overhead flat at one end only, a 4-count carve plays
+  that one swoop and stands for the other two counts: the player plays
+  whole loops beside a way, and the loop is 4 counts. Six counts plays
+  whole. A cue under 2 counts changes to the choke over half a count
+  (`entersFor`).
 - The arms hardly move: the model has no wrists or fingers, and a real
   carve is worked from the shoulders with the elbows a little bent.
 
@@ -391,5 +417,9 @@ Looked at in the scrub page, 2026-12-14.
   right's, the fingers forward.
 - The parallel toss: which way it turns, its three heights, whether there
   is a 4, and the prep from the lower chest.
-- A drop spin out of the overhead flat taking half a count to come down,
-  so the default 2-count cue there has no turn in it.
+- A drop spin over the overhead flat: a slow quarter turn down in the
+  first count and a quick three quarters back up in the second.
+- A carve out of a slam: the first count is a small lift and drop at the
+  bottom of the swoop.
+- A 4-count carve or a 2-count drop spin with a slam or the overhead flat
+  at one end only plays half and stands for the rest.
