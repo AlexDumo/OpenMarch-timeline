@@ -262,6 +262,19 @@ and is still on the catch grips on time.
   own position the spin turns from its first click to its last, with no
   blend. Use it when a quarter-count blend can't get the hands there: when
   they trade faces of the piece ([rifle.md](rifle.md)).
+- `ways`: optional, only with `enters`, for a spin that can turn its way
+  in from another position and out to it (`SpinWays` in `move.ts`; the
+  rifle's spins over its other flat). `positions` has an `in` and an
+  `out` list of keys for each such position: `in` starts at that
+  position's own pose (the player knows the position by it) and ends at
+  the handover, a pose of the move's own with the piece as the loop's
+  first key has it; `out` runs the other way. `fromHandover`,
+  `toHandover` and `betweenHandovers` are the loop written to start or
+  end at the handover, for the loop next to a way. Every list runs from 0. Cued over a position with a way, the spin plays `in` instead of the
+  change, loops, and plays `out`; a cue with no room for its ways changes
+  in and out over `enters` as a spin without them. `wholeLoopCounts`
+  (`sample.ts`) gives the counts one whole turn takes out of a position
+  and into another, ways counted.
 
 **At the ends.** A toss leaves the position before through its prep keys
 (from `-lead`) and ends at its catch, in its catch position: there is no

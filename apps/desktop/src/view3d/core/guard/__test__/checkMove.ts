@@ -232,6 +232,65 @@ function checkSpinKeys(move: GuardMove, fail: (m: string) => never): void {
         fail("the loop's last key is not its first");
 }
 
+/**
+ * A spin's ways in and out (`GuardMove.ways`): each list of keys runs from
+ * 0, the loops beside a way are the loop's length, and one list starts
+ * with the piece where the list before it left it.
+ */
+function checkWays(
+    move: GuardMove,
+    ways: NonNullable<GuardMove["ways"]>,
+    checkTrack: (track: readonly MoveKey[], name: string) => void,
+    fail: (m: string) => never,
+): void {
+    if (move.kind !== "spin" || move.enters === undefined)
+        fail("only a spin that enters has ways in and out");
+    const loop = move.loop ?? 0;
+    const ends = (track: readonly MoveKey[]) => [
+        frameOf(track[0].piece),
+        frameOf(track[track.length - 1].piece),
+    ];
+    const meets = (a: Frame, b: Frame) =>
+        dist(a.o, b.o) <= 1e-6 && angleBetween(a.q, b.q) <= 1e-6;
+    const whole = (track: readonly MoveKey[], name: string) => {
+        if (track.length < 2) fail(`${name} needs two keys at least`);
+        if (track[0].at !== 0) fail(`${name}'s keys must run from 0`);
+        checkTrack(track, `${name} `);
+    };
+    const loops = [
+        ["the loop from the handover", ways.fromHandover],
+        ["the loop to the handover", ways.toHandover],
+        ["the loop between handovers", ways.betweenHandovers],
+    ] as const;
+    for (const [name, track] of loops) {
+        whole(track, name);
+        if (Math.abs(track[track.length - 1].at - loop) > 1e-9)
+            fail(`${name} must be the loop's length, ${loop}`);
+    }
+    const [own, handover] = [
+        frameOf(move.keys[0].piece),
+        ends(ways.fromHandover)[0],
+    ];
+    const [fromStart, fromEnd] = ends(ways.fromHandover);
+    const [toStart, toEnd] = ends(ways.toHandover);
+    const [betweenStart, betweenEnd] = ends(ways.betweenHandovers);
+    if (!meets(fromStart, handover) || !meets(fromEnd, own))
+        fail("the loop from the handover must end as the loop's own keys do");
+    if (!meets(toStart, own) || !meets(toEnd, handover))
+        fail("the loop to the handover must start as the loop's own keys do");
+    if (!meets(betweenStart, handover) || !meets(betweenEnd, handover))
+        fail("the loop between handovers must start and end at the handover");
+    if (ways.positions.length === 0) fail("ways with no position");
+    ways.positions.forEach((way, i) => {
+        whole(way.in, `way in ${i}`);
+        whole(way.out, `way out ${i}`);
+        if (!meets(ends(way.in)[1], handover))
+            fail(`way in ${i} does not end at the handover`);
+        if (!meets(ends(way.out)[0], handover))
+            fail(`way out ${i} does not start at the handover`);
+    });
+}
+
 /** What can be told from the keys alone. */
 function checkKeys(move: GuardMove): void {
     const fail = (message: string): never => {
@@ -246,19 +305,24 @@ function checkKeys(move: GuardMove): void {
         fail(
             `its lead is ${move.lead}: a lead is a number of counts, 0 or more`,
         );
-    keys.forEach((k, i) => {
-        if (!hasHandOn(k)) fail(`key ${i} has no hand on the piece`);
-        if (i === 0) return;
-        if (!(k.at > keys[i - 1].at))
-            fail(`key ${i} is not after key ${i - 1}`);
-        const turn =
-            angleBetween(frameOf(keys[i - 1].piece).q, frameOf(k.piece).q) *
-            DEG;
-        if (turn > 170)
-            fail(
-                `keys ${i - 1} and ${i} are half a turn apart; add a key between them to say which way it turns`,
-            );
-    });
+    const checkTrack = (track: readonly MoveKey[], name: string) =>
+        track.forEach((k, i) => {
+            if (!hasHandOn(k)) fail(`${name}key ${i} has no hand on the piece`);
+            if (i === 0) return;
+            if (!(k.at > track[i - 1].at))
+                fail(`${name}key ${i} is not after key ${i - 1}`);
+            const turn =
+                angleBetween(
+                    frameOf(track[i - 1].piece).q,
+                    frameOf(k.piece).q,
+                ) * DEG;
+            if (turn > 170)
+                fail(
+                    `${name}keys ${i - 1} and ${i} are half a turn apart; add a key between them to say which way it turns`,
+                );
+        });
+    checkTrack(keys, "");
+    if (move.ways) checkWays(move, move.ways, checkTrack, fail);
     if (move.kind === "toss") checkTossKeys(move, fail);
     else checkSpinKeys(move, fail);
 }

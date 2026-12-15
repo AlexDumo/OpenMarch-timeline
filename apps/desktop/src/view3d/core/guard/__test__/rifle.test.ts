@@ -25,6 +25,7 @@ import {
     nudgeOf,
     sampleChange,
     sampleMove,
+    wholeLoopCounts,
     type MoveContext,
 } from "../sample";
 import { checkMove } from "./checkMove";
@@ -826,19 +827,15 @@ describe.each([
         } else expect(palm(1.5)[1]).toBeGreaterThan(0.9);
     });
 
-    it("out of another position it changes into its own flat's grips over half a count, then turns; into another after, the same", () => {
-        const other = spin.flat === RIGHT_FLAT ? LEFT_FLAT : RIGHT_FLAT;
+    it("out of a position it has no way from it changes into its own flat's grips over half a count, then turns; into it after, the same", () => {
         const s = (t: number) =>
-            sampleMove(move, { length: 3, from: other, to: other }, t);
+            sampleMove(move, { length: 3, from: VERTICAL, to: VERTICAL }, t);
         expect(move.enters).toBe(0.5);
-        expect(s(0).hold).toEqual(other);
-        // not turning while the hands trade, one at a time
+        expect(s(0).hold).toEqual(VERTICAL);
+        // not turning while the hands change
         for (const t of [0.1, 0.25, 0.4]) {
             expect(s(t).turnRate).toBe(0);
             expect(s(t).on.right || s(t).on.left).toBe(true);
-            expect(Math.abs(s(t).hold.instrument.bellAxis[1])).toBeLessThan(
-                0.01,
-            );
         }
         // in its own flat's grips at the half count, and two whole turns from there
         for (const side of ["right", "left"] as const)
@@ -853,10 +850,56 @@ describe.each([
         expect(s(2.5).turnRate).toBe(0);
         // and back to the position after over the last half count
         expect(s(2.75).turnRate).toBe(0);
-        expect(s(3).hold).toEqual(other);
+        expect(s(3).hold).toEqual(VERTICAL);
         // over its own flat it turns from the first click to the last
         expect(at(0.05).turnRate).toBeCloseTo(spin.sign, 2);
         expect(at(1.95).turnRate).toBeCloseTo(spin.sign, 2);
+        expect(wholeLoopCounts(move, { from: VERTICAL, to: VERTICAL })).toBe(2);
+        expect(wholeLoopCounts(move, { from: spin.flat, to: spin.flat })).toBe(
+            1,
+        );
+    });
+
+    it("over the other flat it turns from the first click in the hand that has the rifle, and its own hand takes over as the rifle comes level (2026-12-14)", () => {
+        const other = spin.flat === RIGHT_FLAT ? LEFT_FLAT : RIGHT_FLAT;
+        const s = (t: number, length = 2, to = other) =>
+            sampleMove(move, { length, from: other, to }, t);
+        expect(move.ways).toBeDefined();
+        expect(s(0).hold).toEqual(other);
+        // the way in: a turn in the hand that brought it, the spin's own hand off its end
+        for (const t of [0.05, 0.15, 0.25]) {
+            expect(s(t).turnRate, `t=${t}`).toBeCloseTo(spin.sign, 2);
+            expect(s(t).on[spin.pushes], `t=${t}`).toBe(true);
+        }
+        expect(s(0.15).on[spin.spins]).toBe(false);
+        // the spin's own hand has it before the half turn, and the other lets go
+        expect(s(0.4).on[spin.spins]).toBe(true);
+        expect(s(0.4).on[spin.pushes]).toBe(false);
+        // level on the count, both hands under it, and turning on
+        const level = s(1);
+        expect(level.hold.instrument.bellAxis[0]).toBeGreaterThan(0.99);
+        expect(level.on).toMatchObject({ right: true, left: true });
+        expect(Math.sign(level.turnRate)).toBe(spin.sign);
+        // the way out: a turn in the other hand, into the other flat on the last click
+        for (const t of [1.25, 1.5, 1.95])
+            expect(s(t).turnRate, `t=${t}`).toBeCloseTo(spin.sign, 2);
+        expect(s(1.5).on[spin.pushes]).toBe(true);
+        expect(s(2).hold).toEqual(other);
+        // a longer cue loops between the two, still turning
+        for (const t of [0.5, 1.5, 2.5])
+            expect(s(t, 3).turnRate, `t=${t}`).toBeCloseTo(spin.sign, 2);
+        // out of the other flat into its own: the way in and a loop
+        for (const t of [0.5, 1.5, 1.95])
+            expect(s(t, 2, spin.flat).turnRate, `t=${t}`).toBeCloseTo(
+                spin.sign,
+                2,
+            );
+        // a cue with no room for the ways changes in and out, as before them
+        expect(s(0.25, 1).turnRate).toBe(0);
+        // and the counts one whole turn takes say so
+        expect(wholeLoopCounts(move, { from: other, to: other })).toBe(2);
+        expect(wholeLoopCounts(move, { from: other, to: spin.flat })).toBe(2);
+        expect(wholeLoopCounts(move, { from: other, to: VERTICAL })).toBe(1.5);
     });
 
     it("keeps the spinning hand under the grip as the rifle rolls over it, and off the rifle's top face", () => {
@@ -989,5 +1032,63 @@ describe.each([
                     move,
                     from === to ? { from, to } : { from, to, lengths: [2] },
                 );
+    });
+});
+
+/**
+ * Every spin reads as a spin whatever it is cued over (2026-12-14): at the
+ * library's two counts, over each rifle position and back into it, the
+ * rifle turns a whole turn at least and is moving for four fifths of the
+ * cue at least. Over the other flat, where the hands have to trade faces,
+ * it turns from the first click in the hand that already has it.
+ */
+describe.each([
+    "rifle.dropSpin",
+    "rifle.leftSpin",
+    "rifle.doubleTime",
+    "rifle.leftDoubleTime",
+] as const)("%s at its library length over every position", (id) => {
+    const move = guardMoveOf(`builtin:${id}`)!;
+    const LENGTH = 2;
+    const N = 120;
+    /** The share of the cue the rifle is moving for, and the turns it makes in the plane across the body. */
+    function played(over: Hold) {
+        let [moving, turned] = [0, 0];
+        let last: Hold["instrument"] | null = null;
+        for (let i = 0; i <= LENGTH * N; i++) {
+            const { instrument } = spinAt(move, i / N, LENGTH, over).hold;
+            if (last) {
+                const [a, b] = [last.bellAxis, instrument.bellAxis];
+                const turn = Math.atan2(
+                    a[0] * b[1] - a[1] * b[0],
+                    a[0] * b[0] + a[1] * b[1],
+                );
+                turned += turn / (2 * Math.PI);
+                const went = Math.hypot(...sub(instrument.origin, last.origin));
+                if (Math.abs(turn) > 1e-4 || went > 1e-5) moving++;
+            }
+            last = instrument;
+        }
+        return { moving: moving / (LENGTH * N), turned: Math.abs(turned) };
+    }
+
+    it.each(POSITIONS.map((p) => [p.state, p] as const))(
+        "over %s it turns a whole turn at least and moves for four fifths of the cue",
+        (_, over) => {
+            const { moving, turned } = played(over);
+            expect(turned).toBeGreaterThanOrEqual(1 - 1e-6);
+            expect(moving).toBeGreaterThanOrEqual(0.8);
+        },
+    );
+
+    it("over the other flat it turns from the first click to the last, the way it turns over its own and no slower than a turn a count", () => {
+        const own = id.startsWith("rifle.left") ? LEFT_FLAT : RIGHT_FLAT;
+        const other = own === RIGHT_FLAT ? LEFT_FLAT : RIGHT_FLAT;
+        const way = Math.sign(spinAt(move, 0.5, LENGTH, own).turnRate);
+        for (const t of [0.05, 0.5, 1, 1.5, 1.95]) {
+            const rate = spinAt(move, t, LENGTH, other).turnRate;
+            expect(Math.sign(rate), `t=${t}`).toBe(way);
+            expect(Math.abs(rate), `t=${t}`).toBeGreaterThan(0.99);
+        }
     });
 });

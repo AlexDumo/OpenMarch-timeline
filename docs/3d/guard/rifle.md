@@ -166,67 +166,81 @@ out of the same flats, about the same grips, the same way round.
 
 ## A spin out of another position
 
-Both spins start in their own flat's grips (`GuardMove.enters`, half a
+Every spin starts in its own flat's grips (`GuardMove.enters`, half a
 count). Cued over that flat, a spin turns from its first click to its last.
-Cued over any other position, the performer first changes into the flat's
-grips over half a count, as a change of position goes (the hands going
-round the rifle one at a time when they trade faces), the spin turns for
-the whole turns that fit, and the last half count changes into the position
-after. So a two-count drop spin cued over left flat turns once, and a
-one-count one does not turn at all.
+Cued over vertical or right shoulder, the performer first changes into the
+flat's grips over half a count, as a change of position goes, the spin
+turns for the whole turns that fit, and the last half count changes into
+the position after.
 
-Why: a spin's usual quarter-count blend cannot do it. Out of the other
+Why a change and not a spin's usual quarter-count blend: out of the other
 flat both hands trade faces, and that takes two trips round the wood with
 the other hand holding. In a quarter count the hand turns 47 to 54 degrees
 a sample (the limit is 40), and the pushing hand is off the rifle then, so
 nobody would be holding it.
 
-### The rifle waits when a spin is cued over the other flat (open, 2026-12-14)
+### Over the other flat: in and out through a turn in the other hand (first take, 2026-12-14)
 
-Seen in the app: at the library's two counts, a left spin or left double
-time over right flat (the default) has the rifle still for half the cue.
-Measured, the share of the cue the rifle is moving and its turns, out of
-each position and back to it:
+The coordinator's call of 2026-12-14, a first take and not an owner
+ruling. Before it, a left spin or left double time cued over right flat
+(the default), or a drop spin or double time over left flat, held the
+rifle still for half of a two-count cue while the hands traded.
+
+Now the spin has a way in and a way out (`GuardMove.ways`), each a count
+long, and the rifle turns from the first click to the last:
+
+- **In.** The hand that already has the rifle under it keeps it and
+  turns it about its own grip, the way the spin turns, a turn a count.
+  The spin's own hand, which was on top of its end, steps back off it,
+  goes low across the front of the body and comes up under its grip, and
+  takes the rifle on its under face 5/16 of a count in. It brings its
+  grip to its own place by the half turn and turns the rifle from there
+  as the spin does. The first hand lets go as the other takes it, goes
+  down to the side, and is back under its grip as the rifle comes level
+  on the count. That pose, the rifle level and both hands under it, is
+  the handover.
+- **Out.** From the handover, one turn about the other hand's grip, the
+  spin's own hand letting go and coming down on top of its end for the
+  last click: the other flat.
+- **Between**, the spin's own loops. The loop after the way in starts
+  from the handover (the pushing hand under its end, not on top) and the
+  loop before the way out ends there.
+
+At two counts over the other flat that is the way in and the way out, two
+turns in all. A cue from the other flat into the spin's own flat is the
+way in and one loop. A cue too short for the ways (under two counts over
+the other flat) changes in and out over half a count as before.
+
+Share of a two-count cue the rifle is moving, and its turns, out of each
+position and back to it:
 
 | Spin, 2 counts   | right flat | left flat | vertical  | right shoulder |
 | ---------------- | ---------- | --------- | --------- | -------------- |
-| drop spin        | 100%, 2    | 50%, 1    | 100%, 1.7 | 100%, 1.7      |
-| double time      | 100%, 4    | 50%, 2    | 100%, 2.7 | 100%, 2.7      |
-| left spin        | 50%, 1     | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
-| left double time | 50%, 2     | 100%, 4   | 100%, 2.7 | 100%, 2.7      |
+| drop spin        | 100%, 2    | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
+| double time      | 100%, 4    | 100%, 3   | 100%, 2.7 | 100%, 2.7      |
+| left spin        | 100%, 2    | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
+| left double time | 100%, 3    | 100%, 4   | 100%, 2.7 | 100%, 2.7      |
 
-At three counts the 50% is 67%, at four 75%. The two flats share one
-line, so the half count of hands trading shows as a still rifle.
+What to know about it:
 
-Not fixed, and why none of the three ways out passes without loosening a
-limit:
-
-- **Turning during the change.** Both hands have to trade faces, one at a
-  time, the other holding. While a hand goes round a turning rifle it is
-  carried in the rifle's frame and swings out of reach; and the hand that
-  will spin can only take over where its grip point stands still, which
-  is when the rifle is level again, a whole turn later.
-- **A shorter change.** The trade passes the arms' limit of 40 degrees a
-  sample down to 0.4 of a count (31 and 37 degrees, the two ways); at a
-  third of a count it is 38 and 42. A spin turns whole turns only, so at
-  two counts 0.4 either side still leaves one turn and a still rifle for
-  the other count.
-- **The left spins out of right flat's grips**, as the sabre's now are.
-  In right flat the rifle's left hand is on top of the tip's edge, so a
-  spin in the left hand from there turns the rifle about its muzzle, the
-  butt sweeping from 9 inches off the ground to over 6 ft: not a left
-  spin. Turned in the right hand at the neck instead it is a drop spin
-  backward, not a left spin, and the left hand on top of the tip is in
-  the way of a tip that comes up. And either way the wait only moves to
-  left flat: whichever flat a spin's grips are, the other flat needs the
-  trade.
-
-What would fix it is in shared code or is the owner's call: a way in
-through a turn in the other hand (the first turn in the hand that already
-has the rifle while the other goes round, the spin's own hand taking over
-as the rifle comes level), which the move format can't say today; or the
-rule that a left spin is cued from left flat, with the lane offering left
-flat before it. `enters` is unchanged at half a count.
+- **Double time's way in is at single speed**: one turn in its count,
+  then two turns a count from the handover. At two turns a count the hand
+  that takes the rifle has to chase its grip at 0.064 m a sample and the
+  take jumps; it was not forced.
+- **The turns in the other hand go about that hand's grip**, not the
+  spin's: about the neck for the left spins, about the fore-end for the
+  drop spins. So for that count the rifle turns a hand's reach to the
+  side of where the spin turns it, and the long end sweeps wider (the
+  left spin's muzzle comes down to about 2 ft on the way out).
+- **Tried and dropped**: a quarter-turn handover on the way out (the
+  hand that holds is sunk in the wood's edge there, and the check for a
+  hand passing through the piece refuses the other hand's trade); taking
+  the rifle under a rising fore-end at the end of the turn (out of the
+  left arm's reach); the taking hand going straight after its grip (it
+  passes a hand's width in front of its own shoulder and the forearm
+  turns 40 degrees in a sample, the limit; the low road is 35 at most).
+- Vertical and right shoulder have no way; they still change over half
+  a count.
 
 ## Not built
 
@@ -242,14 +256,12 @@ flat before it. `enters` is unchanged at half a count.
   says: the right hand comes up from underneath to the neck, the left down
   from on top to the tip, both on the grips a quarter count before the
   rifle lands.
-- **The drop spin's hand trade** (second look, 2026-12-14). Nothing
-  changed. What reads wrong is the same two things: a hand trading faces
-  on the way into a spin from the other flat turns over beside the wood
-  (above), and the spinning hand sinks into the wood's edge as the rifle
-  rolls over it, because a key can place a hand over or under the rifle
-  but not beside it. The first has no room under the arms' limit; the
-  second needs the move format to place a hand beside the piece, which is
-  shared code the rifle should not change alone.
+- **The drop spin's hand trade** (third look, 2026-12-14). Nothing
+  changed in the plain drop spin. What reads wrong is the same: the
+  spinning hand sinks into the wood's edge as the rifle rolls over it,
+  because a key can place a hand over or under the rifle but not beside
+  it. The ways in and out (above) did not need a hand beside the piece,
+  so no such key was added and the trade is as it was.
 - **Parallel toss.** Tried twice, still not built. Both calls below are
   first takes (2026-12-14), not owner-ruled.
   - _First call: a catch position of its own, the rifle's height table._
@@ -305,7 +317,9 @@ flat before it. `enters` is unchanged at half a count.
 3. The drop spin: where it turns (right hip, not the center line), the
    right hand staying on the neck, the left arm down by the side.
 4. The left spin: whether "left spin" is this, and its flat left palm.
-5. A spin cued over another position spending half a count changing first.
+5. A spin over the other flat: in and out through a turn in the other hand
+   (double time's way in at single speed). Over vertical and right shoulder
+   it still spends half a count changing first.
 6. Double time: whether it is two turns a count (and the drop spin one),
    and the right palm standing in for the alternating grips.
 7. Parallel toss: whether it may require half a count of prep, or should
@@ -314,9 +328,12 @@ flat before it. `enters` is unchanged at half a count.
 
 ## Shared files this box touched
 
-- `core/guard/move.ts`: `GuardMove.enters` (optional, spins only).
+- `core/guard/move.ts`: `GuardMove.enters` (optional, spins only), and
+  `GuardMove.ways` with `SpinWays` (optional, only with `enters`).
 - `core/guard/sample.ts`: `sampleEnteredSpin`, used only when a spin sets
-  `enters`.
+  `enters`. It plays a way in or out where the spin has one for that end's
+  position (`spinPlan`), and `wholeLoopCounts` counts a way's length in
+  place of `enters` there. A spin without `ways` samples as before.
 - `core/guard/pose.ts`: in `changePose`, a hand that is on the piece at one
   end and away from it at the other goes straight through body space
   instead of being carried in the piece's frame. Carried, an arm hanging at

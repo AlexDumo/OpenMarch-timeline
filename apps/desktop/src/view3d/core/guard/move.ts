@@ -47,6 +47,36 @@ export interface MoveKey {
     left: HandKey;
     head?: Hold["head"];
 }
+/**
+ * A spin's ways in and out (`GuardMove.ways`): turns of its own that take
+ * the performer from another position's grips into the spin and back out
+ * with the piece turning all the way, where a change of position
+ * (`GuardMove.enters`) would hold it still while the hands trade.
+ *
+ * They meet the loop at the handover: a pose of the move's own, the piece
+ * as the loop's first key has it, in which the hand that brought the piece
+ * in and the hand that spins it both have it. Every list of keys here runs
+ * from 0, as a loop's do, and one always follows another whose last key is
+ * its first.
+ */
+export interface SpinWays {
+    /**
+     * One entry for each position the spin has a way from and to. `in`
+     * runs from that position's own pose (its first key: the player knows
+     * the position by it) to the handover; `out` from the handover to that
+     * position's pose (its last key). Each may be any length.
+     */
+    positions: readonly {
+        in: readonly MoveKey[];
+        out: readonly MoveKey[];
+    }[];
+    /** One loop that starts at the handover and ends as the loop's own keys do, 0 to `loop`. */
+    fromHandover: readonly MoveKey[];
+    /** One loop that starts as the loop's own keys do and ends at the handover. */
+    toHandover: readonly MoveKey[];
+    /** One loop from the handover to the handover. */
+    betweenHandovers: readonly MoveKey[];
+}
 export interface GuardMove {
     /** The cue value it plays, without the "builtin:" prefix: "rifle.toss". */
     id: string;
@@ -97,6 +127,20 @@ export interface GuardMove {
      * quarter count.
      */
     enters?: number;
+    /**
+     * spin only, and only with `enters`: turns that take the performer in
+     * from another position and out to it with the piece turning from the
+     * first click to the last (`SpinWays`; the rifle's spins over its
+     * other flat). Cued over a position one of them starts from, the spin
+     * plays that way's `in` in place of the change `enters` gives; ending
+     * in one, its `out`. Between them it loops as it does anywhere, the
+     * loop next to a way being the one that starts or ends at the
+     * handover. A cue with no room for its ways (their lengths, and a loop
+     * where only one end has a way and the other is the first key's own
+     * position) changes in and out as a spin without them. Any other
+     * position is still changed into over `enters` counts.
+     */
+    ways?: SpinWays;
     /** toss only */
     air?: {
         /**
