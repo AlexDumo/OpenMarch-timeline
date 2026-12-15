@@ -1376,6 +1376,145 @@ describe("planHorn: a move with a least prep (coordinator, 2026-12-14: the paral
         expectNoPop(stepsOver(events, 3.5, 9.5), "behind a spin");
     });
 
+    /** Whether the piece turns anywhere in the events' moves named `move`, through the real sampler. */
+    const turnsIn = (
+        events: readonly HornEvent[],
+        move: string,
+        family: "rifle" | "flag",
+    ) => {
+        const e = events.find((x) => x.work?.move === move)!;
+        const ctx = {
+            ...e.work!,
+            from: holdOf(family, e.fromState ?? e.state),
+            to: holdOf(family, e.state),
+        };
+        for (let c = e.from; c < e.to; c += 1 / 16)
+            if (
+                sampleMove(guardMoveById(move)!, ctx, c - e.work!.release)
+                    .turnRate !== 0
+            )
+                return true;
+        return false;
+    };
+
+    it.each([
+        // half a count in, one loop, half a count out: exactly its cue, nothing to spare
+        ["flag", "flag.doubleTime", 2, "flag.parallelToss", 0.75],
+        ["rifle", "rifle.flourish", 3, "rifle.parallelToss", 0.5],
+    ] as const)(
+        "%s: a %s cue of one whole loop (%i counts) ending on the release plays whole, and the toss is the one left out (app run 3)",
+        (family, spin, length, tossed, needs) => {
+            const before = [
+                seg(0, 10, "default", RIGHT_FLAT_VALUE, null),
+                seg(10, 10 + length, "momentary", `builtin:${spin}`, 1),
+            ];
+            const { events, unplayed, short } = plan([
+                ...before,
+                seg(
+                    10 + length,
+                    11 + length,
+                    "momentary",
+                    `builtin:${tossed}`,
+                    9,
+                    {
+                        turns: 1,
+                    },
+                ),
+                seg(11 + length, 24, "default", RIGHT_FLAT_VALUE, null),
+            ]);
+            expect(guardMoveById(tossed)!.minPrep).toBe(needs);
+            expect(unplayed).toEqual([
+                {
+                    cueId: 9,
+                    move: tossed,
+                    release: 10 + length,
+                    reason: "prep",
+                    needs,
+                    has: 0,
+                },
+            ]);
+            expect(short).toEqual([]);
+            // the move before is as it is with no toss behind it, and it turns
+            const alone = planHornChannel(
+                [
+                    ...before,
+                    seg(10 + length, 24, "default", RIGHT_FLAT_VALUE, null),
+                ],
+                options,
+            );
+            expect(works(events)).toEqual(works(alone));
+            expect(works(events)[0].work).toMatchObject({ move: spin, length });
+            expect(turnsIn(events, spin, family)).toBe(true);
+        },
+    );
+
+    it.each([
+        ["flag", "flag.doubleTime", 3, "flag.parallelToss", 0.75],
+        ["rifle", "rifle.flourish", 5, "rifle.parallelToss", 0.5],
+    ] as const)(
+        "%s: a %s cue with a loop to spare (%i counts) gives the room and still turns",
+        (family, spin, length, tossed, needs) => {
+            const { events, unplayed, short } = plan([
+                seg(0, 10, "default", RIGHT_FLAT_VALUE, null),
+                seg(10, 10 + length, "momentary", `builtin:${spin}`, 1),
+                seg(
+                    10 + length,
+                    11 + length,
+                    "momentary",
+                    `builtin:${tossed}`,
+                    9,
+                    {
+                        turns: 1,
+                    },
+                ),
+                seg(11 + length, 24, "default", RIGHT_FLAT_VALUE, null),
+            ]);
+            expect(unplayed).toEqual([]);
+            expect(short).toEqual([]);
+            const [first, second] = works(events);
+            expect(first.work).toMatchObject({
+                move: spin,
+                release: 10,
+                length: length - needs,
+            });
+            expect(second.work).toMatchObject({ move: tossed, prep: needs });
+            expect(turnsIn(events, spin, family)).toBe(true);
+            wellFormed(events);
+        },
+    );
+
+    it("lists a spin that plays for less than one whole loop, by its cue: one cued too short, and one an event cuts", () => {
+        // a flourish needs three counts; cued for two it changes in and out and never turns
+        const cued = plan([
+            seg(0, 10, "default", RIGHT_FLAT_VALUE, null),
+            seg(10, 12, "momentary", "builtin:rifle.flourish", 4),
+            seg(12, 24, "default", RIGHT_FLAT_VALUE, null),
+        ]);
+        expect(cued.short).toEqual([
+            { cueId: 4, move: "rifle.flourish", release: 10, needs: 3, has: 2 },
+        ]);
+        expect(turnsIn(cued.events, "rifle.flourish", "rifle")).toBe(false);
+        // a whole one is not listed
+        expect(
+            plan([
+                seg(0, 10, "default", RIGHT_FLAT_VALUE, null),
+                seg(10, 13, "momentary", "builtin:rifle.flourish", 4),
+                seg(13, 24, "default", RIGHT_FLAT_VALUE, null),
+            ]).short,
+        ).toEqual([]);
+        // a toss released two counts into it cuts it there
+        const cut = plan([
+            seg(0, 10, "default", RIGHT_FLAT_VALUE, null),
+            seg(10, 13, "momentary", "builtin:rifle.flourish", 4),
+            seg(12, 13, "momentary", TOSS_VALUE, 5, { turns: 1 }),
+            seg(13, 24, "default", RIGHT_FLAT_VALUE, null),
+        ]);
+        expect(cut.short).toMatchObject([
+            { cueId: 4, move: "rifle.flourish", needs: 3 },
+        ]);
+        expect(cut.short[0].has).toBeLessThan(3);
+    });
+
     it("a spin of a count has nothing to give: the toss is left out and the spin plays whole", () => {
         const before = [
             seg(0, 7, "default", RIGHT_FLAT_VALUE, null),

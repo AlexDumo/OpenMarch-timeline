@@ -33,10 +33,17 @@
  *   (and, where that would leave it shorter than a snap, starts sooner
  *   too, as far back as the performer was at rest), and a move without an
  *   end position (a spin) settles that much sooner, its length shorter by
- *   it and a count at least. Behind a catch, a position that arrived from a catch, a momentary
- *   position's way back, a spin a position arrives in, or the start of the
- *   show there is nothing to take: the move is left out, the hold
- *   underneath stays, and the plan lists it (`HornPlan.unplayed`);
+ *   it, as long as it still turns one whole loop (`wholeLoopCounts`: a
+ *   spin that changes into and out of its first key needs those counts
+ *   too, so a cue exactly one loop long has nothing to give). Behind a catch, a position that arrived from a catch, a momentary
+ *   position's way back, a spin a position arrives in, a spin with no
+ *   loop to spare, or the start of the show there is nothing to take: the
+ *   move before plays whole, the move with the least prep is left out,
+ *   the hold underneath stays, and the plan lists it
+ *   (`HornPlan.unplayed`);
+ * - a spin that plays for less than one whole loop, whatever the reason
+ *   (its cue is shorter than that, or an event cuts it), stands in its
+ *   first key without turning: the plan lists it (`HornPlan.short`);
  * - a move with an end position (`GuardMove.ends`, a toss's catch position)
  *   is caught in it: the event's `state` is that position, `fromState` the
  *   one the performer was in, and from the catch the performer stays in it
@@ -122,6 +129,7 @@ import {
     nudgeOf,
     playedLength,
     tossNumberOf,
+    wholeLoopCounts,
 } from "../guard/sample";
 
 /**
@@ -264,10 +272,25 @@ export interface UnplayedMove {
     has: number;
 }
 
-/** A channel's events, and the moves that didn't fit. */
+/** A spin the plan plays for less than one whole loop: it changes into its first key and out again without turning. */
+export interface ShortMove {
+    /** The cue that asked for it; null for none. */
+    cueId: number | null;
+    /** The move's id: its cue value without "builtin:". */
+    move: string;
+    /** Count clock of its first click. */
+    release: number;
+    /** The counts one whole loop takes between its two positions (`wholeLoopCounts`). */
+    needs: number;
+    /** The counts it plays for: its cue's, or fewer where an event cuts it. */
+    has: number;
+}
+
+/** A channel's events, the moves that didn't fit, and the spins too short to turn. */
 export interface HornPlan {
     events: HornEvent[];
     unplayed: UnplayedMove[];
+    short: ShortMove[];
 }
 
 /**
@@ -363,6 +386,9 @@ export function planHorn(
         { from: 0, to: 0, state: defaultState, fromState: null },
     ];
     const unplayed: UnplayedMove[] = [];
+    /** Each spin's event, with its move and cue, for `short`. */
+    const spins: { event: HornEvent; move: GuardMove; cueId: number | null }[] =
+        [];
     /** Whether the last event is the hold a move settles into, at the move's end. */
     let settling = false;
     /**
@@ -468,6 +494,12 @@ export function planHorn(
         }
         current = v.before;
     };
+    /** The counts `move` needs to turn one whole loop between `event`'s two positions (`wholeLoopCounts`). */
+    const wholeOf = (move: GuardMove, event: HornEvent) =>
+        wholeLoopCounts(move, {
+            from: holdOf(move.family, event.fromState ?? event.state),
+            to: holdOf(move.family, event.state),
+        });
     /**
      * Makes the performer come to rest by count clock `by`, out of what
      * is before (the header has what gives way): whether there was room.
@@ -479,8 +511,10 @@ export function planHorn(
         if (spin && spin.settled === rest) {
             const { event, move } = spin;
             const length = event.work!.length - (rest - by);
-            // a spin gives way down to a count, no shorter
-            if (length < 1) return false;
+            // It gives way only while it still turns a whole loop: below
+            // that it would change in, stand, and change out. Then it
+            // plays whole and the move behind it is the one left out.
+            if (length < wholeOf(move, event) - 1e-9) return false;
             event.work = { ...event.work!, length };
             event.to =
                 event.from + moveSpan(move, length, event.work.prep).total;
@@ -547,6 +581,8 @@ export function planHorn(
                 work,
             });
             const event = out[out.length - 1];
+            if (move.kind === "spin")
+                spins.push({ event, move, cueId: seg.cueId });
             rest = seg.from + length;
             if (move.ends !== undefined) {
                 // caught in its own position, where the performer stays
@@ -646,7 +682,19 @@ export function planHorn(
         lead = { cueId: seg.cueId, took, before };
         if (seg.kind === "momentary") visitFrom(seg, before);
     }
-    return { events: out, unplayed };
+    const short = spins.flatMap(({ event, move, cueId }): ShortMove[] => {
+        const work = event.work;
+        if (!work) return [];
+        const needs = wholeOf(move, event);
+        // an event that starts where it does replaced it: nothing of it plays
+        const has = out.includes(event)
+            ? Math.min(work.length, event.to - work.release)
+            : 0;
+        return has < needs - 1e-9
+            ? [{ cueId, move: move.id, release: work.release, needs, has }]
+            : [];
+    });
+    return { events: out, unplayed, short };
 }
 
 /**
