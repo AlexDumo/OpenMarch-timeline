@@ -321,6 +321,15 @@ const POSITION_ENTRIES = POSITION_KEYS.map((key) => ({
     momentary: isMomentaryOnly(positionValueId(key)),
 }));
 
+/**
+ * The entries that say why they're ticked when their handler gives a reason (a position a toss was
+ * caught in, which no cue set). The other ticked entries only show the tick: their handlers'
+ * reasons say no more than that (a hold style in effect)
+ */
+const TICK_EXPLAINED: ReadonlySet<ActionId> = new Set(
+    POSITION_ENTRIES.map((e) => e.id),
+);
+
 /** The Equipment, Position and Facing actions: set what the selection holds, how, or faces. */
 const EQUIPMENT_ACTIONS: readonly ActionId[] = [
     USUAL,
@@ -610,7 +619,31 @@ export default function FieldContextMenu({
         const ModeIcon = actions ? MODE_ICONS[id] : null;
         const note = NOTES[id];
         const testId = `field-menu-${keyPrefix}${id}`;
-        if (isActionChecked(id))
+        const checked = isActionChecked(id);
+        const tickReason =
+            checked && TICK_EXPLAINED.has(id)
+                ? actionDisabledReason(id)
+                : undefined;
+        // In effect, and worth a word on why: ticked, with the reason behind a ?
+        if (tickReason)
+            return (
+                <MenuItemWithReason
+                    key={keyPrefix + id}
+                    testId={testId}
+                    reason={tickReason}
+                    reasonTestId={`${testId}-reason`}
+                    checked
+                    checkRole="menuitemcheckbox"
+                    onSelect={() => {}}
+                    className={MENU_ITEM_CLASS}
+                >
+                    <span className={CHECK_SLOT_CLASS}>
+                        <CheckIcon size={14} />
+                    </span>
+                    {label}
+                </MenuItemWithReason>
+            );
+        if (checked)
             return (
                 <DropdownMenu.CheckboxItem
                     key={keyPrefix + id}
