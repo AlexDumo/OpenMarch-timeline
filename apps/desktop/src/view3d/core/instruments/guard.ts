@@ -375,6 +375,13 @@ function curve(points: Vec3[], samples: number): Vec3[] {
  */
 function bendX(p: Piece, base: number, k: number): Piece {
     const out: Piece = { ...p, positions: [], normals: [] };
+    if (p.spine) {
+        out.spine = [...p.spine];
+        for (let i = 0; i < out.spine.length; i += 3) {
+            const d = Math.max(0, out.spine[i + 2] - base);
+            out.spine[i] -= k * d * d;
+        }
+    }
     for (let i = 0; i < p.positions.length; i += 3) {
         const [x, y, z] = [
             p.positions[i],
@@ -393,6 +400,17 @@ function bendX(p: Piece, base: number, k: number): Piece {
         out.normals.push(nx / l, ny / l, nz / l);
     }
     return out;
+}
+
+/**
+ * Marks a piece built around the Z axis as long and thin: each vertex's
+ * point of the center line is the axis at its own height (`Piece.spine`).
+ */
+function spinedZ(p: Piece): Piece {
+    const spine: number[] = [];
+    for (let i = 0; i < p.positions.length; i += 3)
+        spine.push(0, 0, p.positions[i + 2]);
+    return { ...p, spine };
 }
 
 /** A capped chrome pole along Z from `from` to `to`. */
@@ -807,7 +825,8 @@ function sabreBlade(s: SegmentCounts): Piece[] {
         1,
         0.55,
     );
-    return [bendX(blade, base, k), bendX(tipCap, base, k)];
+    // long and thin: 4 mm through its flat, so it is kept wide enough to draw
+    return [bendX(spinedZ(blade), base, k), bendX(spinedZ(tipCap), base, k)];
 }
 
 /**
