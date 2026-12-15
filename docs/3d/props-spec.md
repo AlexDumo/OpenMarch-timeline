@@ -965,9 +965,18 @@ builds have the switch; it is not saved and changes nothing in a show
   leaves a slow swing alone.
 - **At rest.** In still air the sleeve lets the cloth fall down its pole: in carry it
   hangs 55 degrees below level in soft folds. Air across the sleeve opens it, as the
-  square of its speed, so a walk lifts it a little (45 degrees at 2.6 ft/s, 22 marching
+  square of its speed, so a walk lifts it (42 degrees at 1.3 ft/s, 31 at 2.6, 22 marching
   8 to 5 at 120) and a move fills it. How far it falls is one constant,
   `SILK_SPRINGS.limp`; .25 hangs at 30 degrees.
+- **The air they march through.** The two pulls that are made up, to the fly's own side
+  and away from the performer, never hold cloth up into the air the performer travels
+  through: cloth ahead of them is laid back, and goes past on the side it is on. With
+  the pole straight ahead and the fly toward the front, the silk is 2 ft ahead of its pole
+  standing, level with it at 1 ft/s, and back along the performer and a raised arm at 8 to 5,
+  4 ft past their right side. Where the pole sweeps faster than they walk, the sweep is
+  the wind and the walk has only its share (`ahead`, `back`, `sweep`, `calm`, `gust`),
+  so in a carve, a drop spin, double time or a flutter the silk still flies ahead of its
+  pole as it turns, a little less the faster they march.
 - **The same at every count.** The springs are replayed over the last 2 to 4 seconds of
   the show, through its tempo, in 1/40 s steps at fixed moments. The past is read from
   the plan (the Feet, the Horn/Equipment channel, the heading, the travel), never from
@@ -991,50 +1000,51 @@ builds have the switch; it is not saved and changes nothing in a show
   performer stays on its pole.
 - **The ground.** The cloth lies out along the ground at its whole length, the way it
   was going, loses its speed there and drags. The surface bends up from it and stays
-  0.9 in above, so nothing is cut off at a floor. The 6 ft flag's pole is 3 ft 10 in up
-  at flat right and 3 ft 11 in at flat left, and its fly is 4 ft 6 in, so 7 to 8 in of it
-  lie on the turf.
+  0.9 in above, so nothing is cut off at a floor. The 6 ft flag's pole is 3 ft 11 in up
+  at flat right and flat left, and its fly is 4 ft 6 in, so 7 in of it lie on the turf.
 - **Measured** at 120 bpm and 60 frames a second (`silkMomentum.test.ts` holds it to
   most of this). Moves and flats out of ten positions, standing and marching twelve
-  ways, 5,733 preps, works and catches in all: 8 turn faster than the bars above,
-  where today's has 2,036. In all of them the pole turns over its own silk: a drop spin
-  out of a slam (24 degrees a frame, its pole 33), and the prep of a pop out of a slam
-  (22, its pole 15, its tip on the turf where the silk was lying) and out of flat right
-  (15.4). No point is in the body, where today's has about 94,000, and no silk is drawn
-  out more than 10%. From the front a flutter always shows at least 39% of its silk out
-  of carry. At 160 bpm 50 of 5,694 are over: mostly a 45 toss's silk coming off the
-  raised hand (26) and the pop out of a slam (29). Standing, out of carry:
+  ways, 5,733 preps, works and catches in all: 19 turn faster than the bars above. In
+  ten the pole itself turns over the silk or drops it on the turf: out of a slam, a drop
+  spin (34 degrees a frame, its pole 33), a flutter (21, its pole 31) and the prep of a
+  pop (20, its pole 15). The others are a 45 toss marching sideways, as its silk comes
+  off the raised hand (21), and five single cases. No point is in the body, where today's
+  has about 94,000, and no silk is drawn out more than 11%. From the front a flutter
+  always shows at least 38% of its silk out of carry. At 160 bpm 64 are over, mostly the
+  45 toss and the pop out of a slam. Standing, out of carry:
 
   | Move                 | Most turn, today → trial (degrees a frame) |
   | -------------------- | ------------------------------------------ |
-  | Into flat right      | 8.7 → 4.4                                  |
-  | Into flat left       | 9.8 → 9.1                                  |
+  | Into flat right      | 7.6 → 4.5                                  |
+  | Into flat left       | 9.4 → 10.5                                 |
   | Into a slam          | 23.1 → 8.1                                 |
   | Drop spin            | 14.3 → 9.1                                 |
   | Double time          | 21.7 → 14.9                                |
   | Cone                 | 20.3 → 15.1                                |
   | Carve                | 15.9 → 9.3                                 |
   | Flutter              | 15.0 → 12.1                                |
-  | Pop                  | 14.9 → 10.6                                |
-  | Toss, a 1 to a 4     | 16.5 to 41.9 → 7.4 to 10.9                 |
-  | 45 and parallel toss | 12.7 and 19.4 → 10.7 and 17.2              |
+  | Pop                  | 14.3 → 10.5                                |
+  | Toss, a 1 to a 4     | 16.5 to 42.5 → 7.4 to 10.6                 |
+  | 45 and parallel toss | 11.6 and 19.4 → 15.6 and 12.2              |
 
   As a drop spin stops, the cloth is carried about 30 degrees above its rest, the
   sleeve first and the fly last, and falls back into it in three quarters of a second.
 
 - **Cost:** 40 flags take 1.2 ms of CPU a frame where today's take 0.3 (0.8 at `low`),
-  on an M1 Pro. A jump replays them all: 46 ms once (31 at `low`). In the app, 40 flags
+  on an M1 Pro. A jump replays them all: 49 ms once (32 at `low`). In the app, 40 flags
   play at 108 to 114 frames a second where today's play at 100 to 111.
 - **Constants:** `SILK_SPRINGS` and `SILK_CLOTH`. All are first takes, tuned by eye.
 - **Known gaps:**
   - At flat right the swing dies in the turf: no swing past shows.
   - A 45 toss comes down over the hand raised to catch it, and its fingers show through
-    the cloth for up to 12 frames. (33 without the arms.)
+    the cloth for up to 9 frames.
   - A flutter out of the front angle narrows to 26% from the front for a moment.
   - The cloth is pushed away from the performer well before it reaches them, so it
     seldom drapes over them unless the pole brings it there.
   - In double time out of the back angle, cloth that has folded over lies across the
     bare pole below the sleeve.
+  - On double swing flags the second pole passes through the performer in a drop spin and in
+    double time, and up to 1 in of its sleeve with it. That is the poles' path.
   - At `low`, with fewer strips, a move into a slam or a pop passes its bar by up to 7
     degrees.
   - Cloth over the edge of a platform lies at the deck's height past the edge.
