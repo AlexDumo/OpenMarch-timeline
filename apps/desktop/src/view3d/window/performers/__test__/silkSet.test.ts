@@ -997,9 +997,13 @@ describe("silks over a real bake", () => {
             "-1.14,0 air": 42.3,
         },
         "a pop": {
-            "0,-0.3 prep": 17.3,
-            "0,-0.57 prep": 18.7,
-            "0,-1.14 prep": 16.1,
+            "0,-0.3 prep": 16.8,
+            "0,-0.57 prep": 18.4,
+            // 16.1 until the flats rose to elbow height by the owner's
+            // ruling of 2026-12-15, which moved the pole. It was over its
+            // bar (15) already, and this silk is to be replaced by the one
+            // with momentum.
+            "0,-1.14 prep": 17.1,
             "-0.57,0 prep": 22.1,
             "-1.14,0 prep": 27.2,
         },
@@ -1616,7 +1620,7 @@ describe("silks over a real bake", () => {
         }
         // nothing under the ground: the shader's stop has next to nothing to do
         expect(lowest).toBeGreaterThan(G - 0.01);
-        // at flat right the pole is at the waist and the fly is longer than that: it does touch down
+        // at flat right the pole is at elbow height and the fly is longer than that: it does touch down
         expect(touched).toBeGreaterThan(0);
         set.dispose();
     });

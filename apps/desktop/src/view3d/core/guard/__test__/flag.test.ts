@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+    ELBOW_HEIGHT,
     FOREARM,
     SHOULDER_L,
     SHOULDER_R,
@@ -159,7 +160,7 @@ describe("the flag's positions", () => {
         ]);
     });
 
-    it("the flats hold the pole across the body at the waist, the tip to the performer's right and left, a few degrees above level so they are not half a turn apart", () => {
+    it("the flats hold the pole across the body at elbow height (owner, 2026-12-15), the tip to the performer's right and left, a few degrees above level so they are not half a turn apart", () => {
         const [r, l] = [position("flatRight"), position("flatLeft")];
         expect(r.instrument.bellAxis[0]).toBeLessThan(-0.99);
         expect(l.instrument.bellAxis[0]).toBeGreaterThan(0.99);
@@ -167,8 +168,11 @@ describe("the flag's positions", () => {
             expect(90 - lean(h)).toBeGreaterThan(2);
             expect(90 - lean(h)).toBeLessThan(6);
             expect(h.instrument.bellAxis[2]).toBeCloseTo(0, 6);
-            expect(along(h, TAB)[1]).toBeGreaterThan(1.05);
-            expect(along(h, TAB)[1]).toBeLessThan(1.25);
+            // where the pole crosses the body's center; against the real bodies in `elbowHeight.test.ts`
+            const { origin, bellAxis } = h.instrument;
+            expect(
+                origin[1] - (bellAxis[1] * origin[0]) / bellAxis[0],
+            ).toBeCloseTo(ELBOW_HEIGHT, 2);
             expect(poseOfHold(h).on).toEqual({ right: true, left: true });
         }
         // the hand at the tab is the one on the tip's side
@@ -582,8 +586,11 @@ describe("the flag pop", () => {
         expect(sampleMove(POP, pop(), 1).hold).toEqual(FLAT_RIGHT);
     });
 
-    it("barely leaves the hands: the tab peaks 1.6 m up, and both hands stay within 0.2 m of where they catch it", () => {
-        expect(peakOf(POP, pop())).toBeCloseTo(1.6, 1);
+    it("barely leaves the hands: the tab peaks 18 in over the hands, and both hands stay within 0.2 m of where they catch it", () => {
+        expect(peakOf(POP, pop()) - along(FLAT_RIGHT, TAB)[1]).toBeCloseTo(
+            0.45,
+            1,
+        );
         for (let t = 0; t <= 1; t += 1 / 30) {
             const { hold: h, inAir } = sampleMove(POP, pop(), t);
             if (t > 0.01 && t < 0.99) expect(inAir).toBe(true);

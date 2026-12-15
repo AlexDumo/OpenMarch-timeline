@@ -6,6 +6,7 @@
  * these follow, and what is a first take, is in docs/3d/guard/flag.md.
  */
 import {
+    ELBOW_HEIGHT,
     SHOULDER_L,
     SHOULDER_R,
     add,
@@ -87,13 +88,26 @@ function poleThrough(point: Vec3, on: number, toTip: Vec3): Hold["instrument"] {
 }
 
 /**
- * Where the elbows go in every position: out to the side, down and a
- * little back. The same in all of them, so no elbow swings round to its
- * other side in a change from one position to another.
+ * Where the elbows go in every position but the two flats: out to the
+ * side, down and a little back. The same in all of them, so no elbow
+ * swings round to its other side in a change from one position to another.
  */
 const ELBOW = {
     right: [-1, -0.6, -0.3],
     left: [1, -0.6, -0.3],
+} as const satisfies Record<string, Vec3>;
+
+/**
+ * Where the elbows go in a flat: more down than in the other positions
+ * (`ELBOW`). The pole is at elbow height, so the nearer the upper arms hang
+ * the nearer level the forearms are: 7 and 13 degrees off it here, 13 and
+ * 18 with the others' elbows. Hanging as far as the rifle's do (3 and 9
+ * degrees) a pop out of the overhead flat turned the left upper arm 44
+ * degrees in a sample (the limit is 40); it is 38 with these.
+ */
+const FLAT_ELBOW = {
+    right: [-0.95, -1, -0.3],
+    left: [0.95, -1, -0.3],
 } as const satisfies Record<string, Vec3>;
 
 /** The left arm hanging at the side, the hand off the pole. */
@@ -218,8 +232,7 @@ const LEFT_ANGLE = flagHold(
     { on: ON.sideLower },
     { on: ON.sideUpper },
 );
-/** How high the two flats hold the pole, and how far in front of the body. */
-const FLAT_HEIGHT = 1.15;
+/** How far in front of the body the two flats hold the pole. */
 const FLAT_PLANE = 0.3;
 /**
  * How far above level a flat's tip is, degrees. Not level: flat right and
@@ -228,32 +241,43 @@ const FLAT_PLANE = 0.3;
  * the top, in the plane across the body.
  */
 const FLAT_TILT = 4;
+/** How far to its side of the center line the hand at the tab is in a flat: in front of the hip. */
+const FLAT_SIDE = 0.22;
 /**
- * Flat right, a first take: the pole level across the front of the body at
- * the waist, the tip to the performer's right. The right hand at the tab in
+ * How high the hand at the tab is in a flat. The pole's line crosses the
+ * body's center at elbow height (owner, 2026-12-15: "the flat should
+ * always sit at elbow height"), and the hand is out toward the tip, so the
+ * tilt has it 0.6 in higher. It was 1.15 m until then, the pole 2.3 in
+ * under the elbow.
+ */
+const FLAT_HEIGHT =
+    ELBOW_HEIGHT + FLAT_SIDE * Math.tan((FLAT_TILT * Math.PI) / 180);
+/**
+ * Flat right: the pole level across the front of the body at elbow
+ * height, the tip to the performer's right. The right hand at the tab in
  * front of the right hip, the left a shoulder's width toward the cap. The
  * silk hangs under the pole on the performer's right.
  */
 const FLAT_RIGHT = flagHold(
     "flag.flatRight",
     poleThrough(
-        [-0.22, FLAT_HEIGHT, FLAT_PLANE],
+        [-FLAT_SIDE, FLAT_HEIGHT, FLAT_PLANE],
         ON.belowTab,
         acrossBody(FLAT_TILT - 90),
     ),
-    { on: ON.belowTab },
-    { on: ON.flat },
+    { on: ON.belowTab, out: FLAT_ELBOW.right },
+    { on: ON.flat, out: FLAT_ELBOW.left },
 );
-/** Flat left, a first take: flat right's mirror image, the tip to the performer's left and the left hand at the tab. */
+/** Flat left: flat right's mirror image, the tip to the performer's left and the left hand at the tab. */
 const FLAT_LEFT = flagHold(
     "flag.flatLeft",
     poleThrough(
-        [0.22, FLAT_HEIGHT, FLAT_PLANE],
+        [FLAT_SIDE, FLAT_HEIGHT, FLAT_PLANE],
         ON.belowTab,
         acrossBody(90 - FLAT_TILT),
     ),
-    { on: ON.flat },
-    { on: ON.belowTab },
+    { on: ON.flat, out: FLAT_ELBOW.right },
+    { on: ON.belowTab, out: FLAT_ELBOW.left },
 );
 /**
  * How high the overhead flat holds the pole, 1.5 in over the top of the
@@ -596,6 +620,7 @@ function wayKeys(plan: FlagWay): MoveKey[] {
     const other = pivot === "right" ? "left" : "right";
     const posed = POSITION_KEYS.get(position);
     if (!posed) throw new Error("flag way: not a flag position");
+    const elbowAt = (side: "right" | "left") => posed[side].out ?? ELBOW[side];
     const starts = (way === "in") === !plan.alone ? loop - counts : 0;
     const covered = keys.filter(
         (k) => k.at >= starts - 1e-9 && k.at <= starts + counts + 1e-9,
@@ -653,7 +678,7 @@ function wayKeys(plan: FlagWay): MoveKey[] {
                 [other]: {
                     wrist: position[other].wrist,
                     fingers: position[other].fingers,
-                    out: ELBOW[other],
+                    out: elbowAt(other),
                 },
             };
         const [wTurn, wMove, wHand] = [
@@ -707,7 +732,7 @@ function wayKeys(plan: FlagWay): MoveKey[] {
             { family: "flag", state: "up" },
         );
         const elbow = (side: "right" | "left", w: number): Vec3 =>
-            mixVec(k[side].out ?? KEY_ELBOW[side], ELBOW[side], w);
+            mixVec(k[side].out ?? KEY_ELBOW[side], elbowAt(side), w);
         const keeps: MoveKey["right"] =
             wMove === 0 && wSlide === 0
                 ? k[pivot]
@@ -1366,12 +1391,12 @@ const tossPole = (deg: number, [side, height]: [number, number]) =>
  * in every position.
  */
 const TOSS_GRIPS = {
-    right: { on: ON.belowTab, fingers: SILK_FACE, out: ELBOW.right },
-    left: { on: ON.flat, fingers: SILK_FACE, out: ELBOW.left },
+    right: { on: ON.belowTab, fingers: SILK_FACE, out: FLAT_ELBOW.right },
+    left: { on: ON.flat, fingers: SILK_FACE, out: FLAT_ELBOW.left },
 } as const satisfies Pick<MoveKey, "right" | "left">;
 
 /** Where the right hand's grip is in flat right, and when a toss leaves the hands: in front of the right of the chest. */
-const FLAT_GRIP: [number, number] = [-0.22, FLAT_HEIGHT];
+const FLAT_GRIP: [number, number] = [-FLAT_SIDE, FLAT_HEIGHT];
 const RELEASE_GRIP: [number, number] = [-0.12, 1.38];
 /** How far above level the tip is when a toss leaves the hands, degrees. */
 const RELEASE_TILT = 35;
@@ -1379,7 +1404,7 @@ const RELEASE_TILT = 35;
 /**
  * The prep of the toss: its keys from the count before the release to the
  * release. On that count the pole is in flat right: level across the
- * front of the body at the waist, the tip to the performer's right. Over
+ * front of the body at elbow height, the tip to the performer's right. Over
  * the count from there the left hand pushes the cap end down and the
  * right lifts the tab: the tip swings up on the performer's right, and
  * the pole leaves the hands on the click with the tip `RELEASE_TILT`
@@ -1582,7 +1607,7 @@ function lockAndPush(): MoveKey[] {
  *
  * It is never thrown with less than three quarters of a count of prep
  * (`minPrep`; the planner makes the room or leaves the toss out). With
- * none it would leave from the position underneath, at the waist, and a
+ * none it would leave from the position underneath, at the elbows, and a
  * level pole turning there goes through the body.
  */
 const TOSS_PARALLEL: GuardMove = {
@@ -1605,13 +1630,15 @@ const TOSS_PARALLEL: GuardMove = {
 
 /** Flat left's grips, which a pop leaves from: flat right's with the hands traded. */
 const POP_GRIPS = {
-    right: { on: ON.flat, fingers: SILK_FACE, out: ELBOW.right },
-    left: { on: ON.belowTab, fingers: SILK_FACE, out: ELBOW.left },
+    right: { on: ON.flat, fingers: SILK_FACE, out: FLAT_ELBOW.right },
+    left: { on: ON.belowTab, fingers: SILK_FACE, out: FLAT_ELBOW.left },
 } as const satisfies Pick<MoveKey, "right" | "left">;
 /** How far above level the tip is when a pop leaves the hands, degrees. */
 const POP_TILT = 20;
 /** Where the left hand's grip is when a pop leaves the hands: lifted in front of the left of the chest. */
-const POP_GRIP: [number, number] = [0.18, 1.3];
+const POP_GRIP: [number, number] = [0.18, FLAT_HEIGHT + 0.15];
+/** How high the tab goes in a pop: 18 in over the hands in a flat. */
+const POP_PEAK = FLAT_HEIGHT + 0.45;
 
 /** The pop's prep: from flat left on the count before the release, the left hand lifts the tab and the tip with it. */
 function lockAndPop(): MoveKey[] {
@@ -1622,7 +1649,7 @@ function lockAndPop(): MoveKey[] {
             at,
             piece: poleThrough(
                 [
-                    mix(0.22, POP_GRIP[0]),
+                    mix(FLAT_SIDE, POP_GRIP[0]),
                     mix(FLAT_HEIGHT, POP_GRIP[1]),
                     TOSS_PLANE,
                 ],
@@ -1642,7 +1669,7 @@ function lockAndPop(): MoveKey[] {
  * performer stays. The hands are the same shoulder's width apart in both
  * flats, so they stay where they are and the pole turns over between
  * them: they do not go up and down as a numbered toss's do. The tab peaks
- * 1.6 m above the floor, half a meter over the hands.
+ * 18 in over the hands (`POP_PEAK`), 5 ft 5 in above the floor.
  */
 const POP: GuardMove = {
     id: "flag.pop",
@@ -1656,17 +1683,17 @@ const POP: GuardMove = {
         turns: 0,
         plane: "toaster",
         balance: BALANCE,
-        peaks: [1.6],
+        peaks: [POP_PEAK],
         ready: {
             right: {
                 wrist: FLAT_RIGHT.right.wrist,
                 fingers: FLAT_RIGHT.right.fingers,
-                out: ELBOW.right,
+                out: FLAT_ELBOW.right,
             },
             left: {
                 wrist: FLAT_RIGHT.left.wrist,
                 fingers: FLAT_RIGHT.left.fingers,
-                out: ELBOW.left,
+                out: FLAT_ELBOW.left,
             },
         },
     },
