@@ -449,6 +449,29 @@ export class Composer {
         horn?: ChannelPlay | null,
         feet?: FeetPlay,
     ): void {
+        this.some(slot, count, bone, out, horn, feet);
+    }
+
+    /** {@link boneInto} for several bones at once: their matrices in `out` one after another. */
+    bonesInto(
+        slot: number,
+        count: number,
+        bones: readonly number[],
+        out: Float32Array,
+        horn?: ChannelPlay | null,
+        feet?: FeetPlay,
+    ): void {
+        this.some(slot, count, bones, out, horn, feet);
+    }
+
+    private some(
+        slot: number,
+        count: number,
+        only: number | readonly number[],
+        out: Float32Array,
+        horn?: ChannelPlay | null,
+        feet?: FeetPlay,
+    ): void {
         let state = this.state;
         let at = slot;
         if (horn !== undefined || feet) {
@@ -467,7 +490,7 @@ export class Composer {
             count,
             out,
             0,
-            bone,
+            only,
         );
     }
 
