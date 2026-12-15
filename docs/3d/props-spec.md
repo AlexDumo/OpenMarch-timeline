@@ -891,7 +891,7 @@ coupling and droop) it is **pending the ADR owner's agreement**._
     - Forward: pop 15.3 in its prep at 0.45; drop spin 21.0 at 0.7; double time 22.7 at
       0.1 and 0.8, 26.2 at 0.85 and 26.0 at 0.9; flutter 21.2 at 0.1.
     - Backward, the worst of 0.3, 0.57 and 1.14: carve 64.4, drop spin 37.3, cone 32.7,
-      double time 26.8, toss 21.9 (19.4 in its prep), pop 18.7 in its prep.
+      double time 26.8, toss 21.9 (19.4 in its prep), pop 18.4 in its prep.
     - To the performer's left, the worst of 0.57 and 1.14: double time 36.5, carve 20.7,
       toss 15.7 at its catch.
     - To their right: double time 56.3, cone 49.7, toss 42.3, drop spin 38.8, pop 27.2 in

@@ -45,6 +45,14 @@ export const SHOULDER_L: Vec3 = [0.185, 1.397, -0.005];
 export const SHOULDER_R: Vec3 = [-0.185, 1.397, -0.005];
 export const UPPER_ARM = 0.205;
 export const FOREARM = 0.264;
+/**
+ * How high the elbow is with the upper arm hanging, 3 ft 11 in: the
+ * shoulder less the upper arm. The same on every body (they differ in
+ * width, not in their bones), and a performer of another height is drawn
+ * to scale with what they hold. `elbowHeight.test.ts` checks it against
+ * the bodies.
+ */
+export const ELBOW_HEIGHT = SHOULDER_L[1] - UPPER_ARM;
 
 /**
  * The elbow for a wrist target: the point the upper arm's length from the
