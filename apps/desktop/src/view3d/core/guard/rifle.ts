@@ -453,6 +453,124 @@ const TOSS: GuardMove = {
     },
 };
 
+/** The least prep a parallel toss is thrown with, counts (coordinator, 2026-12-14, a first take). */
+const PARALLEL_MIN_PREP = 0.5;
+/** How far a parallel toss is wound back on the count before its release, degrees: the muzzle away from the performer, the butt in. */
+const PARALLEL_WIND = 25;
+/** Where the bolt is on that count, its height and how far in front of the body: at the chest, under the release and further out. */
+const PARALLEL_LOW: readonly [height: number, plane: number] = [1.2, 0.32];
+/** Where the bolt is in overhead flat, and when a parallel toss leaves the hands and lands in them. */
+const OVERHEAD_BOLT: Vec3 = add(OVERHEAD_LINE.origin, [ON.bolt, 0, 0]);
+/**
+ * The rifle level, top up, its bolt at `bolt`, `yawDeg` round from muzzle
+ * to the performer's left, counterclockwise seen from above (the muzzle
+ * comes in toward the performer; negative: it goes away).
+ */
+function rifleLevel(bolt: Vec3, yawDeg: number): Hold["instrument"] {
+    const a = (yawDeg * Math.PI) / 180;
+    const toMuzzle: Vec3 = [Math.cos(a), 0, -Math.sin(a)];
+    return {
+        origin: sub(bolt, mul(toMuzzle, ON.bolt)),
+        bellAxis: toMuzzle,
+        capsAxis: [0, 1, 0],
+    };
+}
+/**
+ * A parallel toss's prep from the count before its release: level at the
+ * chest and wound back on that count, both hands under the rifle
+ * (overhead flat's grips), then pushed up over the head and turned round
+ * to square across the body, gathering speed as the numbered toss's swing
+ * does (the square of the time since that count). It leaves the hands on
+ * overhead flat's own line.
+ */
+function windAndPush(): MoveKey[] {
+    return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map((at) => {
+        const through = (1 + at) ** 2;
+        const mix = (from: number, to: number) => from + (to - from) * through;
+        const elbow = (from: Vec3, to: Vec3): Vec3 =>
+            add(mul(from, 1 - through), mul(to, through));
+        return {
+            at,
+            piece:
+                at === 0
+                    ? OVERHEAD_LINE
+                    : rifleLevel(
+                          [
+                              OVERHEAD_BOLT[0],
+                              mix(PARALLEL_LOW[0], OVERHEAD_BOLT[1]),
+                              mix(PARALLEL_LOW[1], OVERHEAD_BOLT[2]),
+                          ],
+                          -PARALLEL_WIND * (1 - through),
+                      ),
+            right: {
+                ...OVERHEAD_GRIPS.right,
+                out: elbow(FLAT_ELBOW_RIGHT, OVERHEAD_ELBOWS.right),
+            },
+            left: {
+                ...OVERHEAD_GRIPS.left,
+                out: elbow(FLAT_ELBOW_LEFT, OVERHEAD_ELBOWS.left),
+            },
+        };
+    });
+}
+
+const FOOT = 0.3048;
+/**
+ * The parallel toss, a first take (2026-12-14): the rifle thrown flat and
+ * turning level over the head, a helicopter, by its number. It leaves the
+ * hands on overhead flat's line, both hands under it, turns
+ * counterclockwise seen from above (the right hand pushes the butt away
+ * and the left draws the muzzle in), and is caught in overhead flat, where
+ * the performer stays.
+ *
+ * It is never thrown with less than half a count of prep (`minPrep`; the
+ * coordinator's decision, 2026-12-14, a first take, not an owner ruling).
+ * A level rifle that starts turning at the waist is inside the body after
+ * a twelfth of a turn, so the hands have to get it over the head before
+ * the click, and half a count is the least they do that in. The planner
+ * makes that room or leaves the toss out (`planHorn`).
+ *
+ * Its heights are its own (the coordinator's call, not an owner ruling):
+ * it leaves from 5.9 ft, over the head, where the rifle table's 1 and 2
+ * peak at 5 ft and 6 ft. 7.25 ft for a 1, 8.75 ft for a 2, 10.5 ft for a
+ * 3, and no higher number: a triple is as far as the technique takes it.
+ *
+ * The prep keeps the numbered toss's timing: half a count for the hands to
+ * come under the rifle, and the wind-back hit on the count before the
+ * release. What the wind-back is (the rifle level at the chest, turned 25
+ * degrees against the spin) has no written source.
+ */
+const PARALLEL_TOSS: GuardMove = {
+    id: "rifle.parallelToss",
+    family: "rifle",
+    kind: "toss",
+    lead: 1.5,
+    minPrep: PARALLEL_MIN_PREP,
+    keys: windAndPush(),
+    ends: "rifle.overheadFlat",
+    air: {
+        turns: "setting",
+        turnSign: 1,
+        plane: "parallel",
+        balance: ON.bolt,
+        peaks: [7.25, 8.75, 10.5].map((feet) => feet * FOOT),
+        // the arms wait up where they catch, the eyes on the rifle
+        ready: {
+            right: {
+                wrist: OVERHEAD_FLAT_HOLD.right.wrist,
+                fingers: OVERHEAD_FLAT_HOLD.right.fingers,
+                out: OVERHEAD_ELBOWS.right,
+            },
+            left: {
+                wrist: OVERHEAD_FLAT_HOLD.left.wrist,
+                fingers: OVERHEAD_FLAT_HOLD.left.fingers,
+                out: OVERHEAD_ELBOWS.left,
+            },
+            head: { pitch: 25, roll: 0 },
+        },
+    },
+};
+
 /**
  * Counts a spin takes to change into its own flat's grips out of another
  * position, and out of them into another after: the half count a toss's
@@ -1347,6 +1465,7 @@ export const RIFLE: GuardFamily = {
         "rifle.doubleTime": DOUBLE_TIME,
         "rifle.leftDoubleTime": LEFT_DOUBLE_TIME,
         "rifle.flourish": FLOURISH,
+        "rifle.parallelToss": PARALLEL_TOSS,
     },
     defaultPosition: "rifle.rightFlat",
 };

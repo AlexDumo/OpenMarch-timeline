@@ -10,6 +10,7 @@ import type { Hold } from "../../instruments/holds";
 import {
     hornEventAt,
     hornHoldOf,
+    planHorn,
     planHornChannel,
     sectionCueCarry,
     type HornEvent,
@@ -1201,5 +1202,331 @@ describe("planHornChannel: a move with no end position (a spin)", () => {
             [10.5, 10.5, "rifle.vertical"],
         ]);
         wellFormed(events);
+    });
+});
+
+describe("planHorn: a move with a least prep (coordinator, 2026-12-14: the parallel toss always has half a count)", () => {
+    const PARALLEL_VALUE = "builtin:rifle.parallelToss";
+    const VERTICAL_VALUE = "builtin:rifle.vertical";
+    const DROP_SPIN_VALUE = "builtin:rifle.dropSpin";
+    const options = { defaultState: "up" as const, secondsPerCount: () => 0.5 };
+    const plan = (segments: CueSegment[]) => planHorn(segments, options);
+    /** A parallel toss released on `count`, a count in the air, as cue 9, and what is underneath going on after it: the default, or cue 1's vertical. */
+    const parallel = (
+        count: number,
+        under: "default" | "vertical" = "default",
+    ) => [
+        seg(count, count + 1, "momentary", PARALLEL_VALUE, 9, { turns: 1 }),
+        under === "default"
+            ? seg(count + 1, 24, "default", RIGHT_FLAT_VALUE, null)
+            : seg(count + 1, 24, "lasting", VERTICAL_VALUE, 1),
+    ];
+    const tossOf = (events: readonly HornEvent[]) =>
+        events.find((e) => e.work?.move === "rifle.parallelToss");
+
+    it("declares half a count, the only move that declares any", () => {
+        expect(guardMoveById("rifle.parallelToss")!.minPrep).toBe(0.5);
+    });
+
+    it("plays its whole prep with room for it, and lists nothing", () => {
+        const { events, unplayed } = plan([
+            seg(0, 8, "default", RIGHT_FLAT_VALUE, null),
+            ...parallel(8),
+        ]);
+        expect(unplayed).toEqual([]);
+        expect(tossOf(events)).toMatchObject({
+            from: 6.5,
+            to: 9,
+            fromState: "up",
+            state: "rifle.overheadFlat",
+        });
+        expect(tossOf(events)!.work).not.toHaveProperty("prep");
+        expect(
+            planHornChannel(
+                [seg(0, 8, "default", RIGHT_FLAT_VALUE, null), ...parallel(8)],
+                options,
+            ),
+        ).toEqual(events);
+    });
+
+    it("behind a change of position that lands on its release, the change ends half a count sooner", () => {
+        const { events, unplayed } = plan([
+            seg(0, 6, "default", RIGHT_FLAT_VALUE, null),
+            seg(6, 8, "transition", VERTICAL_VALUE, 1),
+            ...parallel(8, "vertical"),
+        ]);
+        expect(unplayed).toEqual([]);
+        expect(events).toEqual([
+            { from: 0, to: 0, state: "up", fromState: null },
+            { from: 6, to: 7.5, state: "rifle.vertical", fromState: "up" },
+            {
+                from: 7.5,
+                to: 9,
+                state: "rifle.overheadFlat",
+                fromState: "rifle.vertical",
+                work: {
+                    move: "rifle.parallelToss",
+                    release: 8,
+                    length: 1,
+                    nudge: expect.any(Number),
+                    turns: 1,
+                    prep: 0.5,
+                },
+            },
+            { from: 9, to: 9, state: "rifle.overheadFlat", fromState: null },
+        ]);
+        wellFormed(events);
+        expectNoPop(stepsOver(events, 5.5, 9.5), "behind a change");
+    });
+
+    it("a change that ends with room to spare is left alone", () => {
+        const { events } = plan([
+            seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+            seg(5, 7, "transition", VERTICAL_VALUE, 1),
+            seg(7, 8, "lasting", VERTICAL_VALUE, 1),
+            ...parallel(8, "vertical"),
+        ]);
+        expect(events[1]).toMatchObject({ from: 5, to: 7 });
+        // a count since the change: a count of prep
+        expect(tossOf(events)).toMatchObject({ from: 7, work: { prep: 1 } });
+    });
+
+    it("a snap that lands on its release keeps its length and moves half a count sooner", () => {
+        // 0.2 s at half a second a count: 0.4 of a count, from 7.6 to 8
+        const snap = {
+            ...seg(8, 8, "transition", VERTICAL_VALUE, 1),
+            snap: true,
+        };
+        const { events, unplayed } = plan([
+            seg(0, 8, "default", RIGHT_FLAT_VALUE, null),
+            snap,
+            ...parallel(8, "vertical"),
+        ]);
+        expect(unplayed).toEqual([]);
+        expect(events[1].from).toBeCloseTo(7.1, 9);
+        expect(events[1]).toMatchObject({ to: 7.5, state: "rifle.vertical" });
+        expect(tossOf(events)).toMatchObject({
+            from: 7.5,
+            work: { prep: 0.5 },
+        });
+        wellFormed(events);
+    });
+
+    it("a snap with a catch right before it has nowhere to go: the toss is left out", () => {
+        const snap = {
+            ...seg(8, 8, "transition", VERTICAL_VALUE, 1),
+            snap: true,
+        };
+        const before = [
+            seg(0, 5.75, "default", RIGHT_FLAT_VALUE, null),
+            // caught on 7.75: the snap runs from there to 8
+            seg(5.75, 7.75, "momentary", TOSS_VALUE, 2, { turns: 2 }),
+            snap,
+        ];
+        const { events, unplayed } = plan([
+            ...before,
+            ...parallel(8, "vertical"),
+        ]);
+        expect(unplayed).toEqual([
+            {
+                cueId: 9,
+                move: "rifle.parallelToss",
+                release: 8,
+                reason: "prep",
+                needs: 0.5,
+                has: 0,
+            },
+        ]);
+        expect(tossOf(events)).toBeUndefined();
+        // the position underneath stays, as without the cue
+        expect(events).toEqual(planHornChannel(before, options));
+        expect(events[events.length - 1]).toMatchObject({
+            from: 8,
+            state: "rifle.vertical",
+        });
+    });
+
+    it("behind a spin that settles on its release, the spin settles half a count sooner", () => {
+        const spinThen = (rest: CueSegment[]) =>
+            plan([
+                seg(0, 4, "default", RIGHT_FLAT_VALUE, null),
+                seg(4, 8, "momentary", DROP_SPIN_VALUE, 1),
+                ...rest,
+            ]);
+        const alone = works(
+            spinThen([seg(8, 24, "default", RIGHT_FLAT_VALUE, null)]).events,
+        )[0];
+        expect(alone).toMatchObject({ from: 4, to: 9, work: { length: 4 } });
+        const { events, unplayed } = spinThen(parallel(8));
+        expect(unplayed).toEqual([]);
+        const [spin, toss] = works(events);
+        // its first click stays; three and a half counts, cut where the prep starts
+        expect(spin).toMatchObject({
+            from: 4,
+            to: 7.5,
+            work: { release: 4, length: 3.5 },
+        });
+        expect(toss).toMatchObject({
+            from: 7.5,
+            to: 9,
+            fromState: "up",
+            work: { release: 8, prep: 0.5 },
+        });
+        wellFormed(events);
+        expectNoPop(stepsOver(events, 3.5, 9.5), "behind a spin");
+    });
+
+    it("a spin of a count has nothing to give: the toss is left out and the spin plays whole", () => {
+        const before = [
+            seg(0, 7, "default", RIGHT_FLAT_VALUE, null),
+            seg(7, 8, "momentary", DROP_SPIN_VALUE, 1),
+        ];
+        const { events, unplayed } = plan([...before, ...parallel(8)]);
+        expect(unplayed).toMatchObject([{ cueId: 9, release: 8, has: 0 }]);
+        expect(works(events)).toHaveLength(1);
+        expect(works(events)[0].work).toMatchObject({ length: 1 });
+    });
+
+    it("behind a catch the catch stays on its beat: a count later it has a count of prep", () => {
+        const { events, unplayed } = plan([
+            seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+            seg(5, 7, "momentary", TOSS_VALUE, 1, { turns: 2 }),
+            seg(7, 8, "default", RIGHT_FLAT_VALUE, null),
+            ...parallel(8),
+        ]);
+        expect(unplayed).toEqual([]);
+        const [first, second] = works(events);
+        expect(first).toMatchObject({ to: 7, state: "rifle.rightFlat" });
+        expect(second).toMatchObject({
+            from: 7,
+            fromState: "rifle.rightFlat",
+            work: { release: 8, prep: 1 },
+        });
+        expectNoPop(stepsOver(events, 6.5, 9.5), "a count behind a catch");
+    });
+
+    it("half a count behind a catch is the least: it plays, and the catch is held until the prep", () => {
+        const { events, unplayed } = plan([
+            seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+            seg(5, 7, "momentary", TOSS_VALUE, 1, { turns: 2 }),
+            seg(7, 7.5, "default", RIGHT_FLAT_VALUE, null),
+            ...parallel(7.5),
+        ]);
+        expect(unplayed).toEqual([]);
+        expect(works(events)[0].to).toBe(7);
+        expect(works(events)[1]).toMatchObject({
+            from: 7,
+            work: { release: 7.5, prep: 0.5 },
+        });
+        expectNoPop(stepsOver(events, 6.5, 9), "half a count behind a catch");
+    });
+
+    it("with less than half a count since a catch it cannot play: the catch position stays and the plan says so", () => {
+        for (const gap of [0, 0.25, 0.4]) {
+            const before = [
+                seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+                seg(5, 7, "momentary", TOSS_VALUE, 1, { turns: 2 }),
+                ...(gap > 0
+                    ? [seg(7, 7 + gap, "default", RIGHT_FLAT_VALUE, null)]
+                    : []),
+            ];
+            const { events, unplayed } = plan([
+                ...before,
+                ...parallel(7 + gap),
+            ]);
+            expect(unplayed).toHaveLength(1);
+            expect(unplayed[0]).toMatchObject({
+                cueId: 9,
+                move: "rifle.parallelToss",
+                release: 7 + gap,
+                reason: "prep",
+                needs: 0.5,
+            });
+            expect(unplayed[0].has).toBeCloseTo(gap, 9);
+            expect(works(events)).toHaveLength(1);
+            expect(events[events.length - 1]).toEqual({
+                from: 7,
+                to: 7,
+                state: "rifle.rightFlat",
+                fromState: null,
+            });
+        }
+    });
+
+    it("on the first count of the show there is no time before it: left out, the default hold stays", () => {
+        const { events, unplayed } = plan(parallel(0));
+        expect(unplayed).toEqual([
+            {
+                cueId: 9,
+                move: "rifle.parallelToss",
+                release: 0,
+                reason: "prep",
+                needs: 0.5,
+                has: 0,
+            },
+        ]);
+        expect(events).toEqual([
+            { from: 0, to: 0, state: "up", fromState: null },
+        ]);
+        // from the "and" of the first count it has its least
+        const later = plan([
+            seg(0, 0.5, "default", RIGHT_FLAT_VALUE, null),
+            ...parallel(0.5),
+        ]);
+        expect(later.unplayed).toEqual([]);
+        expect(tossOf(later.events)).toMatchObject({
+            from: 0,
+            work: { prep: 0.5 },
+        });
+    });
+
+    it("comes through the compile as any toss does: its number from the cue, no higher than a 3", () => {
+        const planned = (turns: number, count = 8) =>
+            planHorn(
+                segmentsOf("Rifle", [
+                    toss(1, 4),
+                    cue(2, count, PARALLEL_VALUE, {
+                        length: 2,
+                        settings: { turns },
+                    }),
+                ]),
+                options,
+            );
+        expect(works(planned(2).events)[1]).toMatchObject({
+            from: 6.5,
+            to: 10,
+            fromState: "rifle.rightFlat",
+            state: "rifle.overheadFlat",
+            work: { release: 8, length: 2, turns: 2 },
+        });
+        expect(works(planned(9).events)[1].work!.turns).toBe(3);
+        // on the count of the catch before it: left out, by its cue's id
+        expect(planned(1, 6).unplayed).toMatchObject([
+            { cueId: 2, release: 6, has: 0 },
+        ]);
+        expect(works(planned(1, 6).events)).toHaveLength(1);
+    });
+
+    it("never plans it with less than its least prep, and a move without one is never listed", () => {
+        for (let gap = 0; gap <= 2; gap += 0.125) {
+            const { events, unplayed } = plan([
+                seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+                seg(5, 7, "momentary", TOSS_VALUE, 1, { turns: 2 }),
+                ...(gap > 0
+                    ? [seg(7, 7 + gap, "default", RIGHT_FLAT_VALUE, null)]
+                    : []),
+                ...parallel(7 + gap),
+                seg(8 + gap, 10 + gap, "momentary", TOSS_VALUE, 3, {
+                    turns: 1,
+                }),
+            ]);
+            const toss = tossOf(events);
+            expect(toss === undefined, `gap ${gap}`).toBe(gap < 0.5);
+            expect(unplayed.length, `gap ${gap}`).toBe(gap < 0.5 ? 1 : 0);
+            for (const u of unplayed) expect(u.move).toBe("rifle.parallelToss");
+            if (toss?.work?.prep !== undefined)
+                expect(toss.work.prep).toBeGreaterThanOrEqual(0.5);
+            wellFormed(events);
+        }
     });
 });
