@@ -154,22 +154,27 @@ const FLAT_LINE: Hold["instrument"] = {
 const FLAT_ELBOW_RIGHT: Vec3 = [-0.6, -1, -0.25];
 const FLAT_ELBOW_LEFT: Vec3 = [0.6, -1, -0.25];
 
-/** The rifle on the flat line in `grips`, as a hold of `state`. */
+/** The rifle on `line` (absent: the flat line) in `grips`, the elbows bent to `elbows` (absent: a flat's), as a hold of `state`. */
 const flatHold = (
     state: HoldRef,
     { right, left }: Pick<MoveKey, "right" | "left">,
+    line: Hold["instrument"] = FLAT_LINE,
+    elbows: { right: Vec3; left: Vec3 } = {
+        right: FLAT_ELBOW_RIGHT,
+        left: FLAT_ELBOW_LEFT,
+    },
 ): Hold => ({
     ...holdOfPose(
         poseOfKey({
             at: 0,
-            piece: FLAT_LINE,
-            right: { ...right, out: FLAT_ELBOW_RIGHT },
-            left: { ...left, out: FLAT_ELBOW_LEFT },
+            piece: line,
+            right: { ...right, out: elbows.right },
+            left: { ...left, out: elbows.left },
         }),
         { family: "rifle", state },
     ),
     // the line as written, not as it comes back through the piece's frame
-    instrument: FLAT_LINE,
+    instrument: line,
 });
 
 /**
@@ -277,6 +282,56 @@ const RIGHT_SHOULDER: Hold = {
     ),
     instrument: SHOULDER_PIECE,
 };
+
+/**
+ * Overhead flat's grips: both hands under the rifle, palms up, the right
+ * under the neck as right flat has it and the left under the fore-end as
+ * left flat has it. The arms come up under a rifle held over the head, so
+ * a hand on top of it would be bent a quarter turn forward off its
+ * forearm; and from here only one hand trades faces on the way to either
+ * flat.
+ */
+const OVERHEAD_GRIPS = {
+    right: RIGHT_FLAT.right,
+    left: LEFT_FLAT.left,
+} as const;
+/**
+ * The line overhead flat holds the rifle on: level across over the head,
+ * top up, the tip to the performer's left, the two grips as far to each
+ * side of the center line. Its line is 1.5 inches over the top of the head
+ * and 8 inches in front of the body's center: forward of straight up, so
+ * the arms stay bent and the wrists pass in front of the shoulders, not
+ * through them, on the way down to a flat. Straight over the head (0.14 m
+ * forward at the same height) the upper arms turn 40 degrees in a sample
+ * in a spin's half-count change, the limit.
+ */
+const OVERHEAD_LINE: Hold["instrument"] = {
+    origin: [-ON.thirdFromTip / 2, 1.8, 0.2],
+    bellAxis: [1, 0, 0],
+    capsAxis: [0, 1, 0],
+};
+/**
+ * Where the elbows go overhead: out to the sides and down, the right a
+ * little back. This sets the plane each arm bends in, and with it how the
+ * hands are turned on their forearms; these keep the arms under the limits
+ * through every move out of the position (measured: 35 degrees a sample at
+ * most).
+ */
+const OVERHEAD_ELBOWS = {
+    right: [-1, -0.5, -0.2] as Vec3,
+    left: [1, -0.5, 0] as Vec3,
+};
+/**
+ * Overhead flat, a first take (2026-12-14; the coordinator's call, not an
+ * owner ruling): the rifle flat and level over the head, both hands under
+ * it, the arms up and bent.
+ */
+const OVERHEAD_FLAT_HOLD = flatHold(
+    "rifle.overheadFlat",
+    OVERHEAD_GRIPS,
+    OVERHEAD_LINE,
+    OVERHEAD_ELBOWS,
+);
 
 /**
  * Where the bolt is at the dip. Higher than the flats' line: the approved
@@ -1090,6 +1145,7 @@ export const RIFLE: GuardFamily = {
         "rifle.leftFlat": LEFT_FLAT_HOLD,
         "rifle.vertical": RIFLE_VERTICAL,
         "rifle.rightShoulder": RIGHT_SHOULDER,
+        "rifle.overheadFlat": OVERHEAD_FLAT_HOLD,
     },
     moves: {
         "rifle.toss": TOSS,

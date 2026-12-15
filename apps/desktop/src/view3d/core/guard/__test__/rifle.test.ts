@@ -28,13 +28,20 @@ import {
     wholeLoopCounts,
     type MoveContext,
 } from "../sample";
-import { checkMove } from "./checkMove";
+import { checkChange, checkMove } from "./checkMove";
 
 const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
 const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
 const VERTICAL = holdOf("rifle", "rifle.vertical");
 const RIGHT_SHOULDER = holdOf("rifle", "rifle.rightShoulder");
-const POSITIONS = [RIGHT_FLAT, LEFT_FLAT, VERTICAL, RIGHT_SHOULDER];
+const OVERHEAD_FLAT = holdOf("rifle", "rifle.overheadFlat");
+const POSITIONS = [
+    RIGHT_FLAT,
+    LEFT_FLAT,
+    VERTICAL,
+    RIGHT_SHOULDER,
+    OVERHEAD_FLAT,
+];
 const TOSS = guardMoveOf("builtin:rifle.toss")!;
 const AIR = TOSS.air!;
 
@@ -1089,6 +1096,63 @@ describe.each([
             const rate = spinAt(move, t, LENGTH, other).turnRate;
             expect(Math.sign(rate), `t=${t}`).toBe(way);
             expect(Math.abs(rate), `t=${t}`).toBeGreaterThan(0.99);
+        }
+    });
+});
+
+describe("overhead flat (first take, 2026-12-14)", () => {
+    const section = sectionOf("rifle")!;
+    const face = (side: "right" | "left") => {
+        const arm = OVERHEAD_FLAT[side];
+        return faceOf(
+            toFrame(
+                frameOf(OVERHEAD_FLAT.instrument),
+                add(arm.wrist, mul(arm.fingers, 0.075)),
+            ),
+            section,
+        );
+    };
+
+    it("is a rifle position of its own", () => {
+        expect(GUARD_FAMILIES.rifle.positions["rifle.overheadFlat"]).toBe(
+            OVERHEAD_FLAT,
+        );
+        expect(OVERHEAD_FLAT.state).toBe("rifle.overheadFlat");
+    });
+
+    it("holds the rifle level over the head, top up, the tip to the performer's left", () => {
+        const { origin, bellAxis, capsAxis } = OVERHEAD_FLAT.instrument;
+        expect(bellAxis).toEqual([1, 0, 0]);
+        expect(capsAxis).toEqual([0, 1, 0]);
+        // over the top of the head (1.76 m), and in front of the body's center
+        expect(origin[1]).toBeGreaterThan(1.76 + 0.03);
+        expect(origin[2]).toBeGreaterThan(0.14);
+        expect(origin[2]).toBeLessThan(0.25);
+    });
+
+    it("has both hands under it, palms up, as far to each side of the center line, the arms up and bent", () => {
+        for (const side of ["right", "left"] as const) {
+            const arm = OVERHEAD_FLAT[side];
+            expect(face(side)).toBe("under");
+            expect(palmOf(side, arm)[1]).toBeGreaterThan(0.9);
+            const shoulder = side === "left" ? SHOULDER_L : SHOULDER_R;
+            expect(arm.wrist[1]).toBeGreaterThan(shoulder[1] + 0.3);
+            // bent: the wrist well inside the arm's length
+            expect(Math.hypot(...sub(arm.wrist, shoulder))).toBeLessThan(
+                0.9 * (UPPER_ARM + FOREARM),
+            );
+        }
+        const middle = (side: "right" | "left") =>
+            OVERHEAD_FLAT[side].wrist[0] +
+            OVERHEAD_FLAT[side].fingers[0] * 0.075;
+        expect(middle("right")).toBeCloseTo(-middle("left"), 3);
+    });
+
+    it("is changed into and out of every other rifle position inside the checks", () => {
+        for (const other of POSITIONS) {
+            if (other === OVERHEAD_FLAT) continue;
+            checkChange(other, OVERHEAD_FLAT);
+            checkChange(OVERHEAD_FLAT, other);
         }
     });
 });

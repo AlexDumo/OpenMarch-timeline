@@ -23,12 +23,14 @@ The code is `apps/desktop/src/view3d/core/guard/rifle.ts`, its tests
 | `rifle.leftSpin`       | spin     | box C      | first take                                         |
 | `rifle.doubleTime`     | spin     | 2026-12-14 | first take; two turns a count                      |
 | `rifle.leftDoubleTime` | spin     | 2026-12-14 | first take; the left spin at twice its speed       |
+| `rifle.overheadFlat`   | position | 2026-12-14 | first take; both hands under, over the head        |
 | flourish               | spin     | not built  | see "Not built"                                    |
 | parallel toss          | toss     | not built  | see "Not built"                                    |
 
 New cue values go last in the rifle's list (`rifle.rightShoulder`, label
 "Shoulder", `rifle.leftSpin`, label "L spin", then `rifle.doubleTime`,
-"Double", and `rifle.leftDoubleTime`, "L double"): shows store the ids, so
+"Double", `rifle.leftDoubleTime`, "L double", and `rifle.overheadFlat`,
+"Overhead"): shows store the ids, so
 the list is in the order values were added, not grouped by kind.
 
 ## Right shoulder (first take, 2026-12-12)
@@ -241,6 +243,31 @@ What to know about it:
   turns 40 degrees in a sample, the limit; the low road is 35 at most).
 - Vertical and right shoulder have no way; they still change over half
   a count.
+
+## Overhead flat (first take, 2026-12-14)
+
+The coordinator's call of 2026-12-14, a first take and not an owner
+ruling: a position of its own, placeable like any other, and where a
+parallel toss would be caught.
+
+- The rifle is flat and level over the head, top up, the tip to the
+  performer's left. Its line is at 5 ft 11 in, 1.5 inches over the top of
+  the head, and 8 inches in front of the body's center.
+- **Both hands are under it, palms up**: the right under the neck as in
+  right flat, the left under the fore-end as in left flat, each as far
+  from the center line. The call asked for the owner's catch grips (right
+  flat's, the left on top of the tip). Over the head the arms come up
+  under the rifle, and a hand laid on top of it is bent a quarter turn
+  forward off its forearm; hooked over from behind instead, the trade to
+  the toss's release grips turned the hand 53 degrees in a sample (limit
+  40). With both under, one hand trades faces on the way to either flat.
+- It is forward of straight up on purpose. Straight over the head (0.14 m
+  forward) the upper arms turn 40 degrees in a sample in a spin's
+  half-count change down to a flat; at 0.2 m forward the most any move out
+  of the position turns an arm is 35.
+- Every rifle move plays out of it and passes the move and arm checks: the
+  toss with every prep, and the four spins (they change into their flat
+  over half a count; there is no way in from here).
 
 ## Not built
 

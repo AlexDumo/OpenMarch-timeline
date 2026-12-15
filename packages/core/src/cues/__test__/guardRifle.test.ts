@@ -31,6 +31,7 @@ const IDS = [
     "builtin:rifle.leftSpin",
     "builtin:rifle.doubleTime",
     "builtin:rifle.leftDoubleTime",
+    "builtin:rifle.overheadFlat",
 ];
 
 describe("the rifle's cue values", () => {
@@ -48,6 +49,7 @@ describe("the rifle's cue values", () => {
             ["builtin:rifle.leftFlat", "Left flat", "L flat"],
             ["builtin:rifle.vertical", "Vertical", "Vert"],
             ["builtin:rifle.rightShoulder", "Right shoulder", "Shoulder"],
+            ["builtin:rifle.overheadFlat", "Overhead flat", "Overhead"],
         ]);
     });
 });

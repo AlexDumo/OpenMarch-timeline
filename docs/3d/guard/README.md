@@ -8,7 +8,7 @@ the design in [plans/2026-12-10-guard-moves.md](../plans/2026-12-10-guard-moves.
 says more, the code wins.
 
 Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
-`rifle.vertical` and `rifle.rightShoulder`, the rifle toss, thrown by its
+`rifle.vertical`, `rifle.rightShoulder` and `rifle.overheadFlat`, the rifle toss, thrown by its
 number (`rifle.toss`), the rifle's drop spin and left spin and their
 double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
 `rifle.leftDoubleTime`; [rifle.md](rifle.md) has the rifle's
