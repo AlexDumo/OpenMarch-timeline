@@ -689,3 +689,75 @@ test.describe("with a toss caught on beat 9", () => {
         );
     });
 });
+
+// Two flags, two looks: a spin too short to turn still plays something and keeps its bar, with a
+// warning's edge; a toss with no room to prepare isn't played, and is hollow and struck through
+test.describe("with a flourish a count short, and a parallel toss on the first count", () => {
+    test.use({
+        seedSql: [
+            ...SHOW,
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label) VALUES
+             (900, 'position', 1, 'builtin:rifle.parallelToss', '{"turns":1}', 1, NULL, NULL),
+             (901, 'position', 5, 'builtin:rifle.flourish', '{}', 2, NULL, NULL)`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 1), (901, 1)",
+        ],
+    });
+
+    test("the short one keeps its bar with a warning edge, the unplayed one is hollow, and the count-1 bar is clear of the row's name", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        const cueBar = (id: number) =>
+            page.locator(
+                `[data-testid="position-lane-cue"][data-cue-id="${id}"]`,
+            );
+        const look = (id: number) =>
+            cueBar(id).evaluate((el) => {
+                const style = getComputedStyle(el);
+                return {
+                    hollow: style.backgroundColor === "rgba(0, 0, 0, 0)",
+                    struck: style.textDecorationLine.includes("line-through"),
+                    edge: style.borderTopStyle,
+                    edgeWidth: style.borderTopWidth,
+                };
+            });
+        await expect(cueBar(901)).toHaveAttribute(
+            "title",
+            /Too short here: it needs 3 counts to play whole/,
+        );
+        expect(await look(901)).toEqual({
+            hollow: false,
+            struck: false,
+            edge: "solid",
+            edgeWidth: "2px",
+        });
+        await expect(cueBar(900)).toHaveAttribute(
+            "title",
+            /Not played: it needs half a count before it to prepare\. Move it later, or lengthen the move before it\./,
+        );
+        expect(await look(900)).toMatchObject({
+            hollow: true,
+            struck: true,
+            edge: "dashed",
+        });
+        // nothing over the count-1 bar: its middle is its own, so its tooltip can be reached
+        const box = (await cueBar(900).boundingBox())!;
+        const name = (await page
+            .getByTestId("position-lane-row-name")
+            .first()
+            .boundingBox())!;
+        expect(name.x).toBeGreaterThanOrEqual(box.x + box.width - 1);
+        expect(
+            await page.evaluate(
+                ([x, y]) =>
+                    document
+                        .elementFromPoint(x!, y!)
+                        ?.closest("[data-cue-id]")
+                        ?.getAttribute("data-cue-id"),
+                [box.x + box.width / 2, box.y + box.height / 2],
+            ),
+        ).toBe("900");
+    });
+});

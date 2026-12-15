@@ -16,6 +16,7 @@ import {
     planPositionValue,
     positionAfter,
     positionAlready,
+    positionCaught,
     splitByFit,
     unpreparedCues,
 } from "../position";
@@ -403,14 +404,10 @@ describe("a figure's least length is one whole figure from the position undernea
                 .find((p) => p.cueId === cone.id);
         };
         expect(lane([front, cone])).toMatchObject({ from: 12, to: 16 });
-        expect(lane([front, cone])?.unfit).toBeUndefined();
-        // front angle deleted: out of carry it needs five
-        expect(lane([cone])).toMatchObject({
-            from: 12,
-            to: 16,
-            unfit: true,
-            short: 5,
-        });
+        expect(lane([front, cone])?.short).toBeUndefined();
+        // front angle deleted: out of carry it needs five. It still plays: not `unfit`
+        expect(lane([cone])).toMatchObject({ from: 12, to: 16, short: 5 });
+        expect(lane([cone])?.unfit).toBeUndefined();
     });
 });
 
@@ -639,16 +636,14 @@ describe("the flag's overhead flat and parallel toss", () => {
 
     it("at two counts over overhead flat it is flagged as too short, and not anywhere else", () => {
         const spin = stored(12, "flag.dropSpin", [2], { length: 2 });
-        expect(pieceOf([overhead, spin], spin)).toMatchObject({
-            unfit: true,
-            short: 3,
-        });
+        expect(pieceOf([overhead, spin], spin)).toMatchObject({ short: 3 });
+        expect(pieceOf([overhead, spin], spin)?.unfit).toBeUndefined();
         expect(
-            pieceOf([overhead, { ...spin, length: 3 }], spin)?.unfit,
+            pieceOf([overhead, { ...spin, length: 3 }], spin)?.short,
         ).toBeUndefined();
-        expect(pieceOf([spin], spin)?.unfit).toBeUndefined();
-        // a one-count drop spin over carry is still a drop spin: no flag
-        expect(pieceOf([{ ...spin, length: 1 }], spin)?.unfit).toBeUndefined();
+        expect(pieceOf([spin], spin)?.short).toBeUndefined();
+        // one count of a two-count loop over carry doesn't turn either: the planner says so
+        expect(pieceOf([{ ...spin, length: 1 }], spin)?.short).toBe(2);
     });
 
     it("stays free to drag and set there: it is no figure", () => {
@@ -679,5 +674,115 @@ describe("the flag's overhead flat and parallel toss", () => {
         expect(positionAfter(placeOf([toss]).compiled, 2, 20)).toBe(
             value("flag.overheadFlat"),
         );
+    });
+});
+
+describe("the lane's too-short flag is the planner's, and agrees with the lane's own least length", () => {
+    // [value, performer, the position underneath (null: the piece's default)]
+    const CASES: [string, number, string | null][] = [
+        ["flag.cone", 2, null],
+        ["flag.cone", 2, "flag.frontAngle"],
+        ["flag.carve", 2, null],
+        ["flag.flutter", 2, null],
+        ["rifle.flourish", 1, null],
+        ["rifle.flourish", 1, "rifle.overheadFlat"],
+        ["sabre.flourish", 4, null],
+        ["flag.dropSpin", 2, "flag.overheadFlat"],
+    ];
+    const flagAt = (
+        key: string,
+        who: number,
+        under: string | null,
+        length: number,
+    ) => {
+        const cue = stored(12, key, [who], { length });
+        const cues = [...(under ? [stored(4, under, [who])] : []), cue];
+        const place = placeOf(cues);
+        return positionLane({ ...place, cues: place.cues })
+            .rows.flatMap((r) => r.pieces)
+            .find((p) => p.cueId === cue.id)?.short;
+    };
+
+    it.each(CASES)("%s for performer %i over %s", (key, who, under) => {
+        const whole = natural(
+            under ? [stored(4, under, [who])] : [],
+            key,
+            who,
+        )!;
+        // the natural length is the fewest whole counts that play a whole loop
+        expect(flagAt(key, who, under, whole)).toBeUndefined();
+        if (whole > 1) expect(flagAt(key, who, under, whole - 1)).toBe(whole);
+    });
+
+    it("a figure's drag limit is the same number", () => {
+        for (const [key, who, under] of CASES.filter(([k]) =>
+            isFigure(value(k)),
+        )) {
+            const cue = stored(12, key, [who], { length: 8 });
+            const cues = [...(under ? [stored(4, under, [who])] : []), cue];
+            const least = cueLeastLength(placeOf(cues), cue, cue.beatId);
+            expect(flagAt(key, who, under, least), key).toBeUndefined();
+            expect(flagAt(key, who, under, least - 1), key).toBe(least);
+        }
+    });
+
+    it("a parallel toss doesn't starve the figure before it: the figure plays whole and the toss is flagged", () => {
+        // a flutter of its two counts, and a parallel toss right behind it: the flutter plays
+        // whole and the toss is left out
+        const flutter = stored(10, "flag.flutter", [2], { length: 2 });
+        const toss = stored(12, "flag.parallelToss", [2], {
+            length: 1,
+            settings: { turns: 1 },
+        });
+        const place = placeOf([flutter, toss]);
+        const pieces = positionLane({
+            ...place,
+            cues: place.cues,
+        }).rows.flatMap((r) => r.pieces);
+        expect(
+            pieces.find((p) => p.cueId === flutter.id)?.short,
+        ).toBeUndefined();
+        expect(pieces.find((p) => p.cueId === toss.id)).toMatchObject({
+            unfit: true,
+            prep: 0.75,
+        });
+    });
+});
+
+describe("the Position lane's rows", () => {
+    it("are in the performers' own order, not by who got a cue first", () => {
+        const place = placeOf([
+            stored(20, "rifle.vertical", [1]),
+            stored(8, "flag.rightShoulder", [3]),
+            stored(2, "sabre.vertical", [4]),
+            stored(12, "flag.frontAngle", [2]),
+        ]);
+        expect(
+            positionLane({ ...place, cues: place.cues }).rows.map(
+                (r) => r.marcherIds,
+            ),
+        ).toEqual([[1], [2], [3], [4]]);
+    });
+});
+
+describe("already in a position because of a catch", () => {
+    it("is told apart from a cue having put them there", () => {
+        const toss = stored(12, "rifle.parallelToss", [1], {
+            length: 1,
+            settings: { turns: 1 },
+        });
+        const at = (cues: DatabaseCue[], count: number) => ({
+            compiled: placeOf(cues).compiled,
+            valueId: value("rifle.overheadFlat"),
+            marcherIds: [1],
+            count,
+        });
+        expect(positionCaught(at([toss], 20))).toBe(true);
+        // before the catch they aren't there at all
+        expect(positionCaught(at([toss], 8))).toBe(false);
+        // put there by a cue: ticked, with nothing to explain
+        const cue = stored(4, "rifle.overheadFlat", [1]);
+        expect(positionAlready(at([cue], 20))).toBe(true);
+        expect(positionCaught(at([cue], 20))).toBe(false);
     });
 });

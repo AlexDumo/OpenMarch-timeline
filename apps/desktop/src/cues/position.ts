@@ -460,32 +460,22 @@ export function leastLengthFor(
 }
 
 /**
- * The counts a cue of `valueId` for `marcherId` on `count` needs to play whole, for the lane's
- * too-short flag only: a figure's least length (`leastLengthFor`), and for a spin that changes
- * into its grips out of the position underneath (`GuardMove.entersFor`: the flag's drop spin over
- * overhead flat) one whole loop there, 3 counts where its usual 2 don't turn at all. That spin
- * stays free to drag and set: it is a drop spin, any length of it elsewhere is that many turns.
+ * The cues of `marcherId`'s that the 3D View plays for less than one whole loop, each with the
+ * whole counts one loop takes there: the spin changes into its grips and out again without
+ * turning. The planner's own list (`planHorn`'s `short`), so the lane's too-short flag is what
+ * the 3D View does: a figure under its least length, a drop spin over overhead flat at its usual
+ * two counts, and a spin a later event cuts. The lane's own least-length math (`leastLengthFor`)
+ * stays for what has to be answered before there is a plan: a drag's limit, a menu's lengths.
  */
-export function wholeLengthFor(
+export function shortCues(
     compiled: CompiledCues,
-    at: Parameters<typeof leastLengthFor>[1],
-): number {
-    const least = leastLengthFor(compiled, at);
-    if (isFigure(at.valueId) || at.count === undefined) return least;
-    const from = positionAfter(
-        compiled,
-        at.marcherId,
-        at.count,
-        at.withoutCueId,
-        at.under,
-    );
-    const key = positionKeyOf(from);
-    if (key === null || guardMoveOf(at.valueId)?.entersFor?.[key] === undefined)
-        return least;
-    return Math.max(
-        least,
-        naturalSpinLength({ valueId: at.valueId, from }) ?? least,
-    );
+    marcherId: number,
+): ReadonlyMap<number, number> {
+    const out = new Map<number, number>();
+    for (const spin of wholePlanOf(compiled, marcherId).short)
+        if (spin.cueId !== null)
+            out.set(spin.cueId, Math.ceil(spin.needs - 1e-9));
+    return out;
 }
 
 /**
@@ -942,6 +932,22 @@ export function positionAlready({
         marcherIds.every((id) => positionAfter(compiled, id, count) === valueId)
     );
 }
+
+/**
+ * Whether the performers are in the lasting position `valueId` on `count` (`positionAlready`)
+ * because a toss was caught in it, not because a cue put them there: the compile has another
+ * position underneath for one of them.
+ */
+export const positionCaught = (at: {
+    compiled: CompiledCues;
+    valueId: string;
+    marcherIds: readonly number[];
+    count: number;
+}): boolean =>
+    positionAlready(at) &&
+    at.marcherIds.some(
+        (id) => compiledUnder(at.compiled, id, at.count) !== at.valueId,
+    );
 
 /** A toss's natural length for a value and number, on the cue's count; null when it has none. */
 export type NaturalLength = (

@@ -83,6 +83,7 @@ import {
     TOUCH_HIT_SIZE,
 } from "@/components/timeline/touchTargets";
 import { cueEdgeDrag, cueNeighbours, turnCounts } from "@/cues/cueEdges";
+import { START_INK } from "@/components/timeline/startFlagInk";
 import {
     cueNaturalLength,
     isMomentaryOnly,
@@ -851,11 +852,13 @@ export function EquipmentLaneView({
                         key={row.key}
                         row={row}
                         name={rowName(row.marcherIds, row.label)}
+                        lead={rowNameLead(row, xOf)}
                     >
                         {(nameInset) =>
                             row.pieces.map((piece) => {
                                 const dragged =
                                     drag !== null && drag.cueId === piece.cueId;
+                                const lead = rowNameLead(row, xOf);
                                 return (
                                     <Piece
                                         testId={testId}
@@ -880,7 +883,8 @@ export function EquipmentLaneView({
                                             true,
                                         )}
                                         picture={flagOf(piece.value)}
-                                        nameInset={nameInset}
+                                        nameInset={nameInset + lead}
+                                        clear={xOf(piece.to) <= lead}
                                         // A start edge only where the cue starts (not a later row's
                                         // continuation of it)
                                         startsHere={
@@ -937,11 +941,14 @@ function EquipmentRow({
     testId,
     row,
     name,
+    lead,
     children,
 }: {
     testId: string;
     row: LaneRow;
     name: string;
+    /** How far in from the row's start its name sits before any scrolling (`rowNameLead`) */
+    lead: number;
     children: (nameInset: number) => ReactNode;
 }) {
     const { t } = useTranslate();
@@ -965,6 +972,7 @@ function EquipmentRow({
                     "bg-bg-1/80 text-micro text-text hover:text-accent touch:before:absolute touch:before:inset-x-0 touch:before:-inset-y-12 touch:before:content-[''] z-[5] flex h-full max-w-160 items-center gap-4 rounded-full px-6 whitespace-nowrap backdrop-blur-sm",
                     LANE_LABEL_STICKY_CLASS,
                 )}
+                style={lead > 0 ? { marginLeft: lead } : undefined}
                 onClick={() => activeFieldEditor()?.select(row.marcherIds)}
             >
                 <span className="truncate">{name}</span>
@@ -974,6 +982,26 @@ function EquipmentRow({
             </button>
         </div>
     );
+}
+
+/** The widest a cue at a row's start may be for the row's name to start after it, in px */
+const ROW_NAME_LEAD_MAX = 96;
+
+/**
+ * How far in a row's name starts: past the short cues at the very start of the row (a toss on
+ * count 1), which it would otherwise sit on, hiding the bar and taking its tooltip. Scrolled, it
+ * pins at the lane's edge as ever. 0 where the row starts with anything long enough to show
+ * beside the name.
+ */
+function rowNameLead(row: LaneRow, xOf: (count: number) => number): number {
+    let lead = 0;
+    for (const piece of row.pieces) {
+        const end = xOf(piece.to);
+        if (piece.cueId === null || piece.kind === "transition") break;
+        if (end - xOf(row.pieces[0]!.from) > ROW_NAME_LEAD_MAX) break;
+        lead = end;
+    }
+    return lead > 0 ? lead - xOf(0) : 0;
 }
 
 /** One piece of a row: a cue's bar or pill, or the dashed default. */
@@ -988,6 +1016,7 @@ function Piece({
     shortName,
     picture,
     nameInset,
+    clear = false,
     startsHere,
     lockedReason,
     picked,
@@ -1007,7 +1036,10 @@ function Piece({
     /** The show's flag it hands out, whose picture goes before its name */
     picture: ShowFlag | undefined;
     /** How wide the row's pinned name is: the bar's own name pins just past it */
+    /** Where the row's name ends when the row is at its start: this bar's own name goes past it */
     nameInset: number;
+    /** A short cue at the row's start, which the row's name starts after: its name isn't pushed */
+    clear?: boolean;
     /** Whether the cue starts at this bar's start, so its start edge can be dragged here */
     startsHere: boolean;
     /** Why it can't be dragged now (while playing), or undefined when it can */
@@ -1032,10 +1064,14 @@ function Piece({
     const edges = isCue && !lead && !lockedReason && handleWidth > 0;
     // A short bar shows the value's abbreviation, and its whole name in its tooltip
     // Under the row's pinned name there is less room for its own
+    // A bar the row's name starts after (`rowNameLead`) is clear of it: nothing to push
+    const push = clear
+        ? 0
+        : Math.max(0, nameInset + ROW_NAME_GAP - left - BAR_PADDING);
     const shown = barName(
         name,
         shortName,
-        drawnWidth - Math.max(0, nameInset + ROW_NAME_GAP - left - BAR_PADDING),
+        drawnWidth - push,
         // a catch piece too narrow for its abbreviation is bare; a cue's pill keeps what fits
         shortName === undefined ? false : piece.caught ? "bare" : "cut",
     );
@@ -1112,18 +1148,21 @@ function Piece({
             data-unfit={piece.unfit ? "" : undefined}
             data-caught={piece.caught ? "" : undefined}
             data-unprepared={piece.prep !== undefined ? "" : undefined}
+            data-short={piece.short !== undefined ? "" : undefined}
             title={
-                piece.short !== undefined
-                    ? noted(t("cues.lane.tooShortHere", { count: piece.short }))
-                    : piece.prep !== undefined
+                piece.prep !== undefined
+                    ? noted(
+                          piece.prep === 0.5
+                              ? t("cues.lane.noPrepHalf")
+                              : piece.prep === 0.75
+                                ? t("cues.lane.noPrepThreeQuarters")
+                                : t("cues.lane.noPrep", {
+                                      count: piece.prep,
+                                  }),
+                      )
+                    : piece.short !== undefined
                       ? noted(
-                            piece.prep === 0.5
-                                ? t("cues.lane.noPrepHalf")
-                                : piece.prep === 0.75
-                                  ? t("cues.lane.noPrepThreeQuarters")
-                                  : t("cues.lane.noPrep", {
-                                        count: piece.prep,
-                                    }),
+                            t("cues.lane.tooShortHere", { count: piece.short }),
                         )
                       : piece.unfit
                         ? noted(t("cues.lane.unfit"))
@@ -1141,14 +1180,20 @@ function Piece({
                 momentary ? "rounded-full" : "rounded-4",
                 isCue
                     ? clsx(
-                          FILL[piece.holds],
+                          // hollow where it does nothing (below): no fill to fight it
+                          !piece.unfit && FILL[piece.holds],
                           "text-text touch-none font-medium",
                           !lockedReason && "cursor-grab",
                       )
                     : "border-stroke text-text-subtitle border border-dashed",
-                // A cue that fits nobody does nothing: drawn hollow, with a warning's edge
+                // A cue that does nothing (it fits nobody, or it isn't played): drawn hollow,
+                // struck through, with an error's edge
                 piece.unfit &&
                     "border-red border border-dashed bg-transparent line-through",
+                // A spin too short to turn still plays something: its bar, with a warning's edge
+                piece.short !== undefined &&
+                    !piece.unfit &&
+                    clsx("border-2", START_INK.border),
                 // Where they stay after a catch: the position's color, faint, not a cue's bar
                 piece.caught && clsx(FILL[piece.holds], "opacity-50"),
                 picked && !lead && "ring-accent ring-2",
@@ -1186,10 +1231,7 @@ function Piece({
                 )}
                 style={{
                     left: `calc(${LANE_LABEL_INSET} + ${nameInset + ROW_NAME_GAP}px)`,
-                    marginLeft: Math.max(
-                        0,
-                        nameInset + ROW_NAME_GAP - left - BAR_PADDING,
-                    ),
+                    marginLeft: push,
                 }}
             >
                 {picture && (

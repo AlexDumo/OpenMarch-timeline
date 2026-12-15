@@ -57,6 +57,7 @@ import {
     planPositionValue,
     planTossNumber,
     positionAlready,
+    positionCaught,
     positionRoom,
     splitByFit,
     tossTurnsField,
@@ -218,6 +219,8 @@ export interface CueCommands {
     readonly positionFits: (valueId: string) => readonly number[];
     /** Whether everyone it fits is in that lasting position at the playhead already. */
     readonly positionAlready: (valueId: string) => boolean;
+    /** Whether they are in it already because a toss was caught there, not by a cue. */
+    readonly positionCaught: (valueId: string) => boolean;
     /**
      * Sets the Position value for the selected performers it fits, from the paused playhead, as
      * one undo step: a lasting cue for a position, a momentary one for a spin or a toss. `turns`
@@ -773,6 +776,15 @@ export function useCueCommands(): CueCommands {
                 show !== null &&
                 count !== null &&
                 positionAlready({
+                    compiled: show.compiled,
+                    valueId,
+                    marcherIds: positionFits(valueId),
+                    count,
+                }),
+            positionCaught: (valueId) =>
+                show !== null &&
+                count !== null &&
+                positionCaught({
                     compiled: show.compiled,
                     valueId,
                     marcherIds: positionFits(valueId),

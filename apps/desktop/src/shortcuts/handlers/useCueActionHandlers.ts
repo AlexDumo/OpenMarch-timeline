@@ -174,7 +174,12 @@ function useSetPosition(
         {
             enabled: !isPlaying && fits && !checked,
             checked,
-            disabledReason: checked ? undefined : why,
+            // In effect it shows ticked, with no reason, unless a catch is why (no cue says so)
+            disabledReason: checked
+                ? commands.positionCaught(valueId)
+                    ? tolgee.t("cues.reason.alreadyCaught")
+                    : undefined
+                : why,
         },
         // A value that fits nobody selected isn't offered at all
         fits || commands.selectedIds.length === 0 || commands.count === null,

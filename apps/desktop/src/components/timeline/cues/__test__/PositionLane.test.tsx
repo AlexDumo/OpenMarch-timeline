@@ -457,7 +457,7 @@ describe("the Position lane (fork #1297)", () => {
         );
     });
 
-    it("a cone too short for where it is is drawn as not fitting, and says what it needs", () => {
+    it("a cone too short for where it is keeps its bar with a warning edge, and says what it needs", () => {
         const flag = {
             ...cue(9, 0, "x"),
             type: "equipment",
@@ -468,7 +468,12 @@ describe("the Position lane (fork #1297)", () => {
             value: "builtin:flag.cone",
         };
         const { container } = renderLane([flag, cone]);
-        expect(bar(container, 2).hasAttribute("data-unfit")).toBe(true);
+        // it plays something: a solid bar with a warning's edge, not the struck-out hollow one
+        expect(bar(container, 2).hasAttribute("data-short")).toBe(true);
+        expect(bar(container, 2).hasAttribute("data-unfit")).toBe(false);
+        expect(bar(container, 2).className).not.toMatch(/line-through/);
+        expect(bar(container, 2).className).not.toMatch(/bg-transparent/);
+        expect(bar(container, 2).className).toMatch(/border-2/);
         expect(bar(container, 2).title).toMatch(
             /^Too short here: it needs 5 counts/,
         );
@@ -482,10 +487,37 @@ describe("the Position lane (fork #1297)", () => {
         const { container } = renderLane([toss(2, 12, 2, 2), parallel]);
         expect(bar(container, 3).hasAttribute("data-unfit")).toBe(true);
         expect(bar(container, 3).hasAttribute("data-unprepared")).toBe(true);
+        expect(bar(container, 3).className).toMatch(/line-through/);
+        // hollow: a rifle's fill would otherwise win over the transparent one
+        expect(bar(container, 3).className).not.toMatch(/bg-yellow/);
+        expect(bar(container, 3).hasAttribute("data-short")).toBe(false);
         expect(bar(container, 3).title).toMatch(
-            /Not played: it needs half a count before it to prepare/,
+            /Not played: it needs half a count before it to prepare\. Move it later, or lengthen the move before it\./,
         );
         expect(bar(container, 2).hasAttribute("data-unfit")).toBe(false);
+    });
+
+    it("a toss on the first count is clear of the row's name, which starts after it", () => {
+        const parallel = {
+            ...toss(2, 0, 1, 1),
+            value: "builtin:rifle.parallelToss",
+        };
+        const { container, getAllByTestId } = renderLane([parallel]);
+        const first = bar(container, 2);
+        expect(first.style.left).toBe("0px");
+        const name = getAllByTestId("position-lane-row-name")[0]!;
+        expect(name.style.marginLeft).toBe(`${PPB}px`);
+        // its own name isn't pushed past the row's
+        expect(
+            first.querySelector<HTMLElement>(
+                '[data-testid="position-lane-cue-name"]',
+            )!.style.marginLeft,
+        ).toBe("0px");
+        // a row that starts with a long bar keeps its name at the start
+        const { getAllByTestId: others } = renderLane([cue(1, 0, "leftFlat")]);
+        expect(others("position-lane-row-name").at(-1)!.style.marginLeft).toBe(
+            "",
+        );
     });
 
     it("a flag parallel toss right behind a catch says it needs three quarters of a count", () => {

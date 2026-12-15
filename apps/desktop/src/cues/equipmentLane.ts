@@ -26,7 +26,7 @@ import {
     type SegmentKind,
 } from "@openmarch/core";
 import type { DatabaseCue } from "@/db-functions/cues";
-import { wholeLengthFor, positionAfter, unpreparedCues } from "./position";
+import { positionAfter, shortCues, unpreparedCues } from "./position";
 
 const lookup = cueValueLookup();
 
@@ -58,9 +58,10 @@ export interface LanePiece {
      */
     readonly unfit?: true;
     /**
-     * The Position lane: a figure's cue (a cone, a carve, a flourish) shorter than one whole
-     * figure takes from the position now underneath: the counts it needs. It is not resized;
-     * it is drawn as a cue that doesn't fit (`unfit`), saying so.
+     * The Position lane: a spin or figure the 3D View plays for less than one whole loop
+     * (`shortCues`): the whole counts a loop takes there. It still plays, changing into its grips
+     * and out without turning, so it is not `unfit`: a solid bar with a warning's edge. It is
+     * not resized.
      */
     readonly short?: number;
     /**
@@ -279,7 +280,7 @@ function cueLane({
         if (leads && pieces.every((p) => p.cueId === null)) continue;
         if (leads) {
             caughtPieces(pieces, compiled, id, usual.get(id)!, toneOf);
-            shortPieces(pieces, compiled, id, equipment, countOfBeat);
+            shortPieces(pieces, compiled, id);
             unpreparedPieces(pieces, compiled, id);
         }
         const key = pieces.map(pieceKey).join("|");
@@ -317,6 +318,7 @@ function cueLane({
             summary: summaryOf(rows, order),
             marks: marksOf(equipment, rows),
         };
+    const listed = new Map([...usual.keys()].map((id, i) => [id, i]));
     // A Position cue that fits none of its performers shows nowhere above: a row of its own
     const shown = new Set(
         rows.flatMap((r) => r.pieces.flatMap((p) => p.cueId ?? [])),
@@ -347,9 +349,13 @@ function cueLane({
                 : [];
         }),
     ].sort(
+        // In the performers' own order, as the performer list has them, not the Equipment
+        // lane's by first cue: most of the guard has a row here, and by first cue the rows
+        // would trade places as cues go in. A cue that fits nobody comes after their row
         (a, b) =>
-            firstCue(a.pieces) - firstCue(b.pieces) ||
-            a.marcherIds[0] - b.marcherIds[0],
+            listed.get(a.marcherIds[0])! - listed.get(b.marcherIds[0])! ||
+            Number(a.unfit ?? false) - Number(b.unfit ?? false) ||
+            firstCue(a.pieces) - firstCue(b.pieces),
     );
     return {
         rows: all,
@@ -408,29 +414,20 @@ function unpreparedPieces(
 }
 
 /**
- * The Position lane: a figure's piece whose cue is shorter than the figure takes from where this
- * performer is (`leastLengthFor`) is flagged, with the counts it needs. Changed in place.
+ * The Position lane: a spin's piece that plays for less than one whole loop (`shortCues`, the
+ * planner's own list) is flagged, with the counts it needs. Changed in place.
  */
 function shortPieces(
     pieces: LanePiece[],
     compiled: CompiledCues,
     marcherId: number,
-    cues: readonly DatabaseCue[],
-    countOfBeat: ReadonlyMap<number, number>,
 ): void {
+    const short = shortCues(compiled, marcherId);
+    if (short.size === 0) return;
     pieces.forEach((piece, i) => {
-        if (piece.kind !== "momentary" || piece.cueId === null) return;
-        const cue = cues.find((c) => c.id === piece.cueId);
-        if (!cue || cue.length === null) return;
-        const least = wholeLengthFor(compiled, {
-            valueId: cue.value,
-            marcherId,
-            count: piece.from,
-            withoutCueId: cue.id,
-            under: { cues, countOfBeat },
-        });
-        if (cue.length < least)
-            pieces[i] = { ...piece, unfit: true, short: least };
+        const needs = piece.cueId === null ? undefined : short.get(piece.cueId);
+        if (needs !== undefined && piece.kind === "momentary")
+            pieces[i] = { ...piece, short: needs };
     });
 }
 

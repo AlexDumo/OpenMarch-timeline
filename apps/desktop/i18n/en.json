@@ -4975,9 +4975,9 @@
             "caught": "Where they stay after the catch, until their next position",
             "nameAndNote": "{name} · {note}",
             "tooShortHere": "Too short here: it needs {count, plural, one {# count} other {# counts}} to play whole. Drag its end, or choose Natural length.",
-            "noPrepHalf": "Not played: it needs half a count before it to prepare. Move it later, or move what is right before it.",
-            "noPrepThreeQuarters": "Not played: it needs three quarters of a count before it to prepare. Move it later, or move what is right before it.",
-            "noPrep": "Not played: it needs {count, plural, one {# count} other {# counts}} before it to prepare. Move it later, or move what is right before it."
+            "noPrepHalf": "Not played: it needs half a count before it to prepare. Move it later, or lengthen the move before it.",
+            "noPrepThreeQuarters": "Not played: it needs three quarters of a count before it to prepare. Move it later, or lengthen the move before it.",
+            "noPrep": "Not played: it needs {count, plural, one {# count} other {# counts}} before it to prepare. Move it later, or lengthen the move before it."
         },
         "item": {
             "flag": "Flag",
@@ -5072,7 +5072,8 @@
             "tossCuts": "A toss or spin starts on its count, with no change to time",
             "momentaryOnly": "A toss or spin always has a length",
             "noneFit": "This cue doesn't fit the selected performers there: they hold something else, or have no room for it",
-            "tooShort": "It needs at least {count, plural, one {# count} other {# counts}} to play whole"
+            "tooShort": "It needs at least {count, plural, one {# count} other {# counts}} to play whole",
+            "alreadyCaught": "Already here after the catch"
         },
         "facing": {
             "front": "Front",
