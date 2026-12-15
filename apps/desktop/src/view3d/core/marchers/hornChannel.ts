@@ -27,6 +27,16 @@
  *   `work.prep` says how many, and with none the move leaves from the
  *   position itself, on its click. No move's event overlaps the one
  *   before it;
+ * - a move with a least prep (`GuardMove.minPrep`) always has it. With
+ *   less time than that since the performer came to rest, the room is
+ *   taken from what is before: a change of position ends that much sooner
+ *   (and, where that would leave it shorter than a snap, starts sooner
+ *   too, as far back as the performer was at rest), and a move without an
+ *   end position (a spin) settles that much sooner, its length shorter by
+ *   it and a count at least. Behind a catch, a position that arrived from a catch, a momentary
+ *   position's way back, a spin a position arrives in, or the start of the
+ *   show there is nothing to take: the move is left out, the hold
+ *   underneath stays, and the plan lists it (`HornPlan.unplayed`);
  * - a move with an end position (`GuardMove.ends`, a toss's catch position)
  *   is caught in it: the event's `state` is that position, `fromState` the
  *   one the performer was in, and from the catch the performer stays in it
@@ -238,6 +248,28 @@ export interface HornPlanOptions {
     moveOf?: (value: string | null) => GuardMove | null;
 }
 
+/** A move the plan leaves out: the hold underneath stays. */
+export interface UnplayedMove {
+    /** The cue that asked for it; null for none. */
+    cueId: number | null;
+    /** The move's id: its cue value without "builtin:". */
+    move: string;
+    /** Count clock of the click it would have been released on. */
+    release: number;
+    /** Why: there is less room before its release than its least prep. */
+    reason: "prep";
+    /** The counts of prep it needs at least (`GuardMove.minPrep`). */
+    needs: number;
+    /** The counts there are before its release, since the performer came to rest. */
+    has: number;
+}
+
+/** A channel's events, and the moves that didn't fit. */
+export interface HornPlan {
+    events: HornEvent[];
+    unplayed: UnplayedMove[];
+}
+
 /**
  * Makes `target`, which takes effect on click `at`, the position move
  * `event` settles into and its closing hold `after` holds: the target's
@@ -272,7 +304,10 @@ function workOf(
     // as it plays: no higher than the piece's own table goes, so two numbers that play the same name one row
     const turns = numbered ? tossNumberOf(move, seg.settings.turns) : undefined;
     // in quarter counts, rounded down, so the tempo doesn't make a row of its own
-    const prep = time < move.lead ? Math.floor(time * 4 + 1e-9) / 4 : undefined;
+    const prep =
+        time < move.lead
+            ? Math.max(Math.floor(time * 4 + 1e-9) / 4, move.minPrep ?? 0)
+            : undefined;
     const work: HornWork = {
         move: move.id,
         release: seg.from,
@@ -306,16 +341,28 @@ function workOf(
  */
 export function planHornChannel(
     segments: readonly CueSegment[],
+    options: HornPlanOptions,
+): HornEvent[] {
+    return planHorn(segments, options).events;
+}
+
+/**
+ * `planHornChannel`'s events with the moves it left out: those with a
+ * least prep (`GuardMove.minPrep`) and no room for it.
+ */
+export function planHorn(
+    segments: readonly CueSegment[],
     {
         defaultState,
         secondsPerCount,
         snapSeconds = SNAP_SECONDS,
         moveOf = guardMoveOf,
     }: HornPlanOptions,
-): HornEvent[] {
+): HornPlan {
     const out: HornEvent[] = [
         { from: 0, to: 0, state: defaultState, fromState: null },
     ];
+    const unplayed: UnplayedMove[] = [];
     /** Whether the last event is the hold a move settles into, at the move's end. */
     let settling = false;
     /**
@@ -323,7 +370,14 @@ export function planHornChannel(
      * has come after it: its event, and the count clock where it has
      * settled into its `state`.
      */
-    let open: { event: HornEvent; settled: number } | null = null;
+    let open: { event: HornEvent; settled: number; move: GuardMove } | null =
+        null;
+    /**
+     * The change of position before the last hold, while nothing has come
+     * after it: its event, and the count clock it could not have started
+     * before (where the performer came to rest before it).
+     */
+    let changed: { event: HornEvent; floor: number } | null = null;
     /** Count clock from which the performer is at rest in `current`: the last catch, settle or change's click. */
     let rest = 0;
     /** Count clock of the catch the performer has done nothing since, or null. */
@@ -337,6 +391,7 @@ export function planHornChannel(
         if (settling && e.from < out[out.length - 1].from) out.pop();
         settling = false;
         open = null;
+        changed = null;
         caught = null;
         const last = out[out.length - 1];
         const from = Math.max(e.from, last.from);
@@ -413,10 +468,63 @@ export function planHornChannel(
         }
         current = v.before;
     };
+    /**
+     * Makes the performer come to rest by count clock `by`, out of what
+     * is before (the header has what gives way): whether there was room.
+     */
+    const restBy = (by: number): boolean => {
+        if (rest <= by) return true;
+        const after = out[out.length - 1];
+        const spin: typeof open = open;
+        if (spin && spin.settled === rest) {
+            const { event, move } = spin;
+            const length = event.work!.length - (rest - by);
+            // a spin gives way down to a count, no shorter
+            if (length < 1) return false;
+            event.work = { ...event.work!, length };
+            event.to =
+                event.from + moveSpan(move, length, event.work.prep).total;
+            after.from = after.to = event.to;
+            spin.settled = rest = by;
+            return true;
+        }
+        const change: typeof changed = changed;
+        if (!change || by < 0) return false;
+        const { event, floor } = change;
+        // as long as it was, or a snap: no change is quicker than that
+        const least = Math.min(
+            event.to - event.from,
+            snapCounts(Math.ceil(by) - 1),
+        );
+        const from = Math.min(event.from, by - least);
+        if (from < floor - 1e-9) return false;
+        event.from = from;
+        event.to = by;
+        after.from = after.to = by;
+        // a hold the change now starts on gives way to it
+        const before = out[out.length - 3];
+        if (before && before.from >= from) out.splice(out.length - 3, 1);
+        if (lead) lead.took = by - from;
+        rest = by;
+        return true;
+    };
     for (const seg of segments) {
         const move = seg.kind === "momentary" ? moveOf(seg.value) : null;
         if (move) {
             if (!(seg.to > seg.from)) continue;
+            const needs = move.minPrep ?? 0;
+            if (needs > 0 && !restBy(seg.from - needs)) {
+                // no room for its prep: the hold underneath stays
+                unplayed.push({
+                    cueId: seg.cueId,
+                    move: move.id,
+                    release: seg.from,
+                    reason: "prep",
+                    needs,
+                    has: Math.max(0, seg.from - rest),
+                });
+                continue;
+            }
             // a move out of a momentary position leaves it for good
             visit = null;
             // the prep there is time for since the performer came to rest
@@ -453,7 +561,7 @@ export function planHornChannel(
             settling = true;
             // a move another event clipped to nothing settles into nothing
             if (event.work && event.to === from + total)
-                open = { event, settled: rest };
+                open = { event, settled: rest, move };
             continue;
         }
         // The default is the look's hold: the first event, and what comes
@@ -523,9 +631,13 @@ export function planHornChannel(
             if (seg.snap || !(seg.to > seg.from))
                 from = seg.to - snapCounts(Math.ceil(seg.to) - 1);
             // a change doesn't start until the move before it is caught or has settled
+            const floor = rest;
             from = Math.min(Math.max(from, rest), seg.to);
             push({ from, to: seg.to, state: target, fromState: current });
+            const event = out[out.length - 1];
             hold(seg.to, target);
+            if (seg.to > from && out[out.length - 2] === event)
+                changed = { event, floor };
             rest = seg.to;
             took = seg.to - from;
         }
@@ -534,7 +646,7 @@ export function planHornChannel(
         lead = { cueId: seg.cueId, took, before };
         if (seg.kind === "momentary") visitFrom(seg, before);
     }
-    return out;
+    return { events: out, unplayed };
 }
 
 /**

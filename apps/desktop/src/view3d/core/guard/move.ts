@@ -89,6 +89,15 @@ export interface GuardMove {
      */
     lead: number;
     /**
+     * toss only: the least prep, in counts, the move can be thrown with
+     * (the rifle's parallel toss: half a count; coordinator, 2026-12-14,
+     * first take). The planner makes that room before the release out of
+     * what is before it, or leaves the move out and says so
+     * (`planHorn` in hornChannel.ts). Absent: none, the move also plays
+     * with no prep at all.
+     */
+    minPrep?: number;
+    /**
      * toss only: how far the piece dips on the count before the release,
      * degrees below level on its tip's side (owner, 2026-12-12: 45 for the
      * rifle toss). It says what the prep's keys were built from; absent

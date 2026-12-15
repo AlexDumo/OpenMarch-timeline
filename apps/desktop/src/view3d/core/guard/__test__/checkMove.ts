@@ -765,7 +765,25 @@ function lengthsFor(
     return [...new Set([...TOSS_LENGTHS, natural])];
 }
 
-/** Throws on the first rule `move` breaks between the positions `check.from` and `check.to`. */
+/**
+ * The preps a toss is played with: its whole lead (undefined), and the
+ * shorter ones a move right behind another has, two thirds, a third and a
+ * sixth of its lead and none, each no shorter than the move's declared
+ * least (`GuardMove.minPrep`), which the planner never goes under.
+ */
+export function shortPreps(move: GuardMove): (number | undefined)[] {
+    const least = move.minPrep ?? 0;
+    const short = [(move.lead * 2) / 3, move.lead / 3, move.lead / 6, 0].map(
+        (prep) => Math.max(prep, least),
+    );
+    return [undefined, ...new Set(short)];
+}
+
+/**
+ * Throws on the first rule `move` breaks between the positions
+ * `check.from` and `check.to`. A toss is played with `check.preps`, or
+ * with `shortPreps`.
+ */
 export function checkMove(move: GuardMove, check: MoveCheck): void {
     checkKeys(move);
     checkCatch(move, check);
@@ -775,13 +793,7 @@ export function checkMove(move: GuardMove, check: MoveCheck): void {
             ? (check.turns ?? TOSS_NUMBERS)
             : [undefined];
     const preps: readonly (number | undefined)[] = toss
-        ? (check.preps ?? [
-              undefined,
-              (move.lead * 2) / 3,
-              move.lead / 3,
-              move.lead / 6,
-              0,
-          ])
+        ? (check.preps ?? shortPreps(move))
         : [undefined];
     for (const secondsPerCount of CHECK_SECONDS_PER_COUNT)
         for (const number of numbers)

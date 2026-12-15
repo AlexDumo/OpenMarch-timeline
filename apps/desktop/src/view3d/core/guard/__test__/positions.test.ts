@@ -22,7 +22,7 @@ import {
     type GuardFamilyId,
     type HoldRef,
 } from "../index";
-import { checkChange, checkMove } from "./checkMove";
+import { checkChange, checkMove, shortPreps } from "./checkMove";
 
 const dist = (a: Vec3, b: Vec3) =>
     Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -241,9 +241,11 @@ describe("guard moves", () => {
             }
     });
 
-    it("every registered move passes the move checks out of each of its family's holds and positions: into its end position, or without one over each and to and from up", () => {
+    it("every registered move passes the move checks out of each of its family's holds and positions: into its end position, or without one over each and to and from up, a toss with every prep down to its declared least", () => {
         // a family's own test checks more (the lengths its cues use, every pair it has);
-        // this is the floor, for a move whose author forgot
+        // this is the floor, for a move whose author forgot. A toss plays
+        // with its whole prep and the shorter ones down to its least
+        // (`shortPreps`): none, unless it declares one (`minPrep`).
         for (const id of Object.keys(GUARD_FAMILIES) as GuardFamilyId[]) {
             const { positions, moves } = GUARD_FAMILIES[id];
             const refs: HoldRef[] = [
@@ -264,6 +266,36 @@ describe("guard moves", () => {
                     checkMove(move, { from: up, to: under });
                     checkMove(move, { from: under, to: up });
                 }
+        }
+    });
+
+    it("only the rifle's parallel toss declares a least prep, and every other toss passes with none", () => {
+        const tosses = Object.values(GUARD_FAMILIES).flatMap(({ moves }) =>
+            Object.values(moves).filter((m) => m.kind === "toss"),
+        );
+        expect(
+            tosses.filter((m) => m.minPrep !== undefined).map((m) => m.id),
+        ).toEqual(["rifle.parallelToss"]);
+        for (const move of tosses) {
+            if (move.minPrep !== undefined) {
+                // no shorter than its least, and never none
+                expect(shortPreps(move)).not.toContain(0);
+                expect(move.minPrep).toBeLessThanOrEqual(move.lead);
+                continue;
+            }
+            expect(shortPreps(move)).toContain(0);
+            const { positions } = GUARD_FAMILIES[move.family];
+            for (const ref of [
+                ...HOLD_STATES,
+                ...(Object.keys(positions) as HoldRef[]),
+            ]) {
+                const from = holdOf(move.family, ref);
+                const to =
+                    move.ends === undefined
+                        ? from
+                        : holdOf(move.family, move.ends as HoldRef);
+                checkMove(move, { from, to, preps: [0] });
+            }
         }
     });
 

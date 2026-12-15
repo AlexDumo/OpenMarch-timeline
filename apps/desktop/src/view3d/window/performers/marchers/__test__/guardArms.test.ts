@@ -40,6 +40,7 @@ import {
 import type { Hold } from "@/view3d/core/instruments/holds";
 import { SAMPLES_PER_COUNT } from "@/view3d/render/bakeLayout";
 import { LEVEL } from "@/view3d/core/guard/__test__/fixtures";
+import { shortPreps } from "@/view3d/core/guard/__test__/checkMove";
 import { palmOf } from "@/view3d/core/guard/pose";
 import { ARM_BONES, poseArms } from "../armPose";
 
@@ -202,7 +203,8 @@ function moveRow(
  * plays out of every position into that one: at three lengths, the
  * shortest included, for a 1 and a 6, and at one length with the shorter
  * preps a move right behind another has (two thirds, a third and a sixth
- * of its lead, and none). A move without one plays over
+ * of its lead, and none; no shorter than its declared least,
+ * `shortPreps`). A move without one plays over
  * every position at three lengths, and from every position into every
  * other (it settles into a position that arrives as it ends) at one.
  */
@@ -226,13 +228,16 @@ function* everyRow(): Generator<{ name: string; holds: Hold[] }> {
                     for (const turns of numbers) {
                         for (const asked of [1, 2, 4])
                             yield moveRow(family, move, ends, asked, turns);
-                        for (const prep of [
-                            (move.lead * 2) / 3,
-                            move.lead / 3,
-                            move.lead / 6,
-                            0,
-                        ])
-                            yield moveRow(family, move, ends, 2, turns, prep);
+                        for (const prep of shortPreps(move))
+                            if (prep !== undefined)
+                                yield moveRow(
+                                    family,
+                                    move,
+                                    ends,
+                                    2,
+                                    turns,
+                                    prep,
+                                );
                     }
                     continue;
                 }

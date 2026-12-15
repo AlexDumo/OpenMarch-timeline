@@ -14,7 +14,12 @@ import {
 } from "../equipmentSpans";
 import { guardMoveById, holdOf } from "../../guard";
 import { nudgeOf } from "../../guard/sample";
-import { hornEventAt, planHornChannel, sectionCueCarry } from "../hornChannel";
+import {
+    hornEventAt,
+    planHornChannel,
+    sectionCueCarry,
+    type HornEvent,
+} from "../hornChannel";
 
 const COUNTS = 24;
 const GUARD = {
@@ -464,6 +469,55 @@ describe("heldHornEvents", () => {
         for (const swap of [4, 4.5, 5]) {
             const [e] = comesIn(swap).filter((e) => e.work);
             expect(e.work!.release - e.work!.prep!).toBe(e.from);
+        }
+    });
+
+    it("plays nothing of a toss a swap leaves less than its least prep: the new piece's hold stays", () => {
+        // a parallel toss released on 5 with its whole prep, caught in overhead flat on 6
+        const parallel: HornEvent = {
+            from: 3.5,
+            to: 6,
+            state: "rifle.overheadFlat",
+            fromState: "up",
+            work: {
+                move: "rifle.parallelToss",
+                release: 5,
+                length: 1,
+                nudge: 0,
+                turns: 1,
+            },
+        };
+        const comesIn = (swap: number) =>
+            heldHornEvents(
+                [{ from: 0, to: 0, state: "up", fromState: null }, parallel],
+                {
+                    carries: [
+                        carryForSection("Color Guard"),
+                        guardCarry("rifle"),
+                    ],
+                    spans: [
+                        { from: 0, held: 0 },
+                        { from: swap, held: 1 },
+                    ],
+                },
+                "up",
+            );
+        // half a count before the release: its least prep, and it plays
+        expect(comesIn(4.5).find((e) => e.work)).toMatchObject({
+            from: 4.5,
+            work: { release: 5, prep: 0.5 },
+        });
+        expect(comesIn(4).find((e) => e.work)!.work).toMatchObject({ prep: 1 });
+        // later than that: no toss, the rifle in its default hold from the swap
+        for (const swap of [4.75, 5]) {
+            const held = comesIn(swap);
+            expect(held.some((e) => e.work)).toBe(false);
+            expect(held[held.length - 1]).toMatchObject({
+                from: swap,
+                state: "up",
+                family: "rifle",
+                fromState: null,
+            });
         }
     });
 

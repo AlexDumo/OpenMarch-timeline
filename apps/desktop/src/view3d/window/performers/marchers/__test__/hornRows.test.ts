@@ -727,3 +727,52 @@ describe("the bake time of a sampled row", () => {
         }
     });
 });
+
+describe("a prep the planner made room for (GuardMove.minPrep)", () => {
+    const options = { defaultState: "up" as const, secondsPerCount: () => 0.5 };
+    const segment = (
+        from: number,
+        to: number,
+        kind: "default" | "momentary" | "transition" | "lasting",
+        value: string,
+        cueId: number | null,
+    ) => ({ from, to, kind, value, label: "", settings: { turns: 1 }, cueId });
+    const PARALLEL = "builtin:rifle.parallelToss";
+    const VERTICAL = "builtin:rifle.vertical";
+    const rowsOf = (segments: ReturnType<typeof segment>[]) =>
+        hornRowsOf(planHornChannel(segments, options), "rifle").filter((n) =>
+            n.includes("rifle.parallelToss"),
+        );
+
+    it("is in the row's name: a forced half count is the half-count row, never the whole-prep one", () => {
+        // room for the whole prep: no prep in the name
+        const whole = rowsOf([
+            segment(0, 6, "default", "", null),
+            segment(6, 8, "lasting", VERTICAL, 1),
+            segment(8, 9, "momentary", PARALLEL, 2),
+        ]);
+        expect(whole).toEqual([
+            "work:rifle:rifle.parallelToss:rifle.vertical>rifle.overheadFlat:L1:h0:n1",
+        ]);
+        // the change lands on the release: the planner takes half a count from it
+        const forced = rowsOf([
+            segment(0, 6, "default", "", null),
+            segment(6, 8, "transition", VERTICAL, 1),
+            segment(8, 9, "momentary", PARALLEL, 2),
+        ]);
+        // half a count there anyway, since the change's click
+        const unforced = rowsOf([
+            segment(0, 5.5, "default", "", null),
+            segment(5.5, 7.5, "transition", VERTICAL, 1),
+            segment(7.5, 8, "lasting", VERTICAL, 1),
+            segment(8, 9, "momentary", PARALLEL, 2),
+        ]);
+        expect(forced).toHaveLength(1);
+        expect(forced[0]).toMatch(/:p0\.5$/);
+        expect(forced[0].replace(/:p0\.5$/, "").replace(/:h-?\d/, ":h0")).toBe(
+            whole[0],
+        );
+        // the same prep out of the same position is the same row, forced or not
+        expect(unforced).toEqual(forced);
+    });
+});

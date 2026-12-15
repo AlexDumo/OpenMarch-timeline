@@ -9,7 +9,7 @@ says more, the code wins.
 
 Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
 `rifle.vertical`, `rifle.rightShoulder` and `rifle.overheadFlat`, the rifle toss, thrown by its
-number (`rifle.toss`), the rifle's drop spin and left spin and their
+number (`rifle.toss`), its parallel toss (`rifle.parallelToss`, 1 to 3), the rifle's drop spin and left spin and their
 double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
 `rifle.leftDoubleTime`) and its flourish (`rifle.flourish`, an invented
 form; [rifle.md](rifle.md) has the rifle's own notes); the flag's ten positions (carry, the default, to slam), its
@@ -190,6 +190,9 @@ key needs at least one hand on the piece. Keys are strictly in order.
   inside a longer prep started the move partway into its row. Now a move
   whose piece comes into the hands inside its prep has the prep there is
   left, as a move right behind another has: `heldHornEvents`.)
+- `minPrep`: the least prep, in counts, the toss can be thrown with (the
+  rifle's parallel toss: 0.5; coordinator, 2026-12-14, a first take).
+  Absent: none. See "A least prep" below.
 - `dip`: for a toss that dips on the count before its release, how far,
   in degrees below level on the tip's side (the rifle toss: 45). It records
   what the keys were built from (`dipAndThrow` in `rifle.ts`); a later move
@@ -427,6 +430,21 @@ with its whole prep, two thirds, a third and a sixth of it, and none. A
 piece that comes into the hands inside a move's prep does the same: the
 move has the prep there is left, out of the new piece's default hold.
 
+**A least prep.** A toss that declares one (`minPrep`) is never planned
+with less. With less time than that since the performer came to rest, the
+planner takes the room from what is before: a change of position ends that
+much sooner (one that would be left shorter than a snap moves sooner
+whole, as far back as the performer was at rest), and a spin settles that
+much sooner, its length shorter by it and a count at least. Behind a catch
+the catch stays on its beat, and with less than the least prep between it
+and the release the toss is left out. So is one on the first count of the
+show, and one behind anything else with nothing to give. A toss left out
+plays nothing, the hold underneath stays, and `planHorn` lists it in
+`unplayed` (the cue's id, the move, the release's count, and the counts it
+needs and has) for the lane to show. `checkMove` and the arms test play
+such a toss with its preps no shorter than its least (`shortPreps`). A
+swap that leaves a toss less than its least prep plays nothing of it.
+
 **A spin settles into the position that arrives as it ends.** A move
 without `ends` blends back into the position underneath, or into a position
 that takes effect no later than the spin has settled (`length` counts after
@@ -439,7 +457,8 @@ sooner than the spin has settled.
 `work:rifle:rifle.toss:rifle.vertical>up:L4:h0:n6` is the toss out of
 vertical, caught in right flat (the rifle's `up`), 4 counts in the air,
 its height not nudged, a 6. `:p0.25` follows when the prep is shorter than
-the lead (in quarter counts, rounded down). So a
+the lead (in quarter counts, rounded down, and no shorter than the move's
+`minPrep`; a prep the planner made room for is named the same way). So a
 toss has to pass its checks out of every position of its family, and a
 spin between every two.
 
@@ -656,6 +675,5 @@ it so in a comment on the move and with a dated line in
 - **A spin's arriving position is not played by its own transition.** The
   spin's last quarter count takes its place.
 - **Positions and moves not built:** the flag's parallel toss and the overhead flat it
-  needs ([flag.md](flag.md)) and the rifle's parallel toss and flourish
-  ([rifle.md](rifle.md)). None has a cue value. A toss or spin
+  needs ([flag.md](flag.md)). It has no cue value. A toss or spin
   value with no move would keep the hold underneath.

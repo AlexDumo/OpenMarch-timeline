@@ -10,10 +10,17 @@
  * counts from the release to the catch, a count unless the cue says. The
  * single and double toss a show stored resolve to it as a 1 and a 2.
  */
-import type { CueValue, PerformerCarry } from "../types";
+import type { CueSettingField, CueValue, PerformerCarry } from "../types";
 import { TOSS_TURNS, position, toss } from "./define";
 
 const RIFLE: readonly PerformerCarry[] = ["rifle"];
+
+/** A parallel toss's number, its whole turns in the air: 1 to 3. */
+export const PARALLEL_TOSS_TURNS: Extract<CueSettingField, { kind: "number" }> =
+    {
+        ...TOSS_TURNS,
+        max: 3,
+    };
 
 export const values: readonly CueValue[] = [
     position("rifle.rightFlat", "Right flat", "R flat", RIFLE),
@@ -29,5 +36,8 @@ export const values: readonly CueValue[] = [
     // half a count into it, one figure eight of two counts, half a count out
     toss("rifle.flourish", "Rifle flourish", "Flourish", RIFLE, 3, {
         minLength: 3,
+    }),
+    toss("rifle.parallelToss", "Parallel toss", "Parallel", RIFLE, 1, {
+        settings: [PARALLEL_TOSS_TURNS],
     }),
 ];

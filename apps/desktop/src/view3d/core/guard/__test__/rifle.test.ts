@@ -28,7 +28,7 @@ import {
     wholeLoopCounts,
     type MoveContext,
 } from "../sample";
-import { checkChange, checkMove } from "./checkMove";
+import { checkChange, checkMove, shortPreps } from "./checkMove";
 
 const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
 const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
@@ -1346,5 +1346,204 @@ describe("the rifle flourish (first take, 2026-12-14; an invented form)", () => 
         expect(
             wholeLoopCounts(FLOURISH, { from: RIGHT_FLAT, to: RIGHT_FLAT }),
         ).toBe(3);
+    });
+});
+
+describe("the parallel toss (first take, 2026-12-14)", () => {
+    const PARALLEL = guardMoveOf("builtin:rifle.parallelToss")!;
+    const P_AIR = PARALLEL.air!;
+    /** A parallel toss of `turns` cued for `length` counts out of `from`, with `prep` counts of prep (absent: all of it), at 120 bpm. */
+    const thrown = (
+        length: number,
+        turns = 1,
+        from = RIGHT_FLAT,
+        prep?: number,
+    ): MoveContext => ({
+        length,
+        turns,
+        nudge: nudgeOf(
+            PARALLEL,
+            { from, to: OVERHEAD_FLAT, turns, prep },
+            length * 0.5,
+        ),
+        from,
+        to: OVERHEAD_FLAT,
+        ...(prep === undefined ? {} : { prep }),
+    });
+    const holdAt = (c: MoveContext, t: number) =>
+        sampleMove(PARALLEL, c, t).hold;
+    /** The lowest and highest any point of the rifle is, butt plate to muzzle. */
+    const span = (h: Hold) => {
+        const ys = [pointOn(h, -0.3)[1], pointOn(h, 0.61)[1]];
+        return { low: Math.min(...ys), high: Math.max(...ys) };
+    };
+
+    it("is thrown by its number in the parallel plane about the bolt, and ends in overhead flat", () => {
+        expect(PARALLEL).toMatchObject({
+            id: "rifle.parallelToss",
+            family: "rifle",
+            kind: "toss",
+            lead: 1.5,
+            ends: "rifle.overheadFlat",
+        });
+        expect(P_AIR).toMatchObject({
+            plane: "parallel",
+            turns: "setting",
+            turnSign: 1,
+            balance: AIR.balance,
+        });
+        // a 1, a 2 and a 3, and no higher number
+        expect(P_AIR.peaks).toHaveLength(3);
+    });
+
+    it("declares half a count as its least prep (coordinator, 2026-12-14)", () => {
+        expect(PARALLEL.minPrep).toBe(0.5);
+    });
+
+    it("passes the move checks out of every rifle position, a 1, a 2 and a 3, with every prep down to half a count", () => {
+        expect(shortPreps(PARALLEL)).toEqual([undefined, 1, 0.5]);
+        for (const from of POSITIONS)
+            checkMove(PARALLEL, {
+                from,
+                to: OVERHEAD_FLAT,
+                turns: [1, 2, 3],
+            });
+    });
+
+    it("with no prep it does not pass out of a flat, which is why it has a least one: the rifle turns through the body", () => {
+        for (const from of [RIGHT_FLAT, LEFT_FLAT])
+            expect(() =>
+                checkMove(PARALLEL, {
+                    from,
+                    to: OVERHEAD_FLAT,
+                    preps: [0],
+                }),
+            ).toThrow(/inside the torso/);
+    });
+
+    it("leaves the hands level on overhead flat's line, with all its prep or half a count of it, out of every position", () => {
+        for (const from of POSITIONS)
+            for (const prep of [undefined, 1, 0.5]) {
+                const { instrument } = holdAt(thrown(1, 1, from, prep), 0);
+                for (const k of [0, 1, 2]) {
+                    expect(instrument.origin[k]).toBeCloseTo(
+                        OVERHEAD_FLAT.instrument.origin[k],
+                        6,
+                    );
+                    expect(instrument.bellAxis[k]).toBeCloseTo(
+                        OVERHEAD_FLAT.instrument.bellAxis[k],
+                        6,
+                    );
+                }
+            }
+    });
+
+    it("is wound back level at the chest on the count before the release: the muzzle away from the performer", () => {
+        const h = holdAt(thrown(1), -1);
+        expect(h.instrument.bellAxis[1]).toBeCloseTo(0, 6);
+        // 25 degrees round, the muzzle forward
+        expect(
+            (Math.atan2(h.instrument.bellAxis[2], h.instrument.bellAxis[0]) *
+                180) /
+                Math.PI,
+        ).toBeCloseTo(25, 4);
+        expect(pointOn(h, P_AIR.balance)[1]).toBeCloseTo(1.2, 6);
+        // and it only goes up from there
+        let last = -Infinity;
+        for (let t = -1; t <= 0; t += 1 / 32) {
+            const y = pointOn(holdAt(thrown(1), t), P_AIR.balance)[1];
+            expect(y).toBeGreaterThanOrEqual(last - 1e-9);
+            last = y;
+        }
+    });
+
+    it("stays level in the air and over the head, a 1 cued for a count included", () => {
+        for (const turns of [1, 2, 3])
+            for (const length of [1, 2, 4])
+                for (let i = 0; i <= 200; i++) {
+                    const h = holdAt(thrown(length, turns), (length * i) / 200);
+                    expect(Math.abs(h.instrument.bellAxis[1])).toBeLessThan(
+                        1e-6,
+                    );
+                    // the top of the head is at 1.76 m
+                    expect(span(h).low).toBeGreaterThanOrEqual(1.8 - 1e-6);
+                }
+    });
+
+    it("turns its number of times, counterclockwise seen from above", () => {
+        for (const turns of [1, 2, 3]) {
+            const c = thrown(2, turns);
+            let total = 0;
+            let last: Vec3 | null = null;
+            for (let i = 0; i <= 2400; i++) {
+                const z = holdAt(c, (2 * i) / 2400).instrument.bellAxis;
+                // seen from above, x to the right and -z up the page
+                if (last)
+                    total += Math.atan2(
+                        last[2] * z[0] - last[0] * z[2],
+                        last[0] * z[0] + last[2] * z[2],
+                    );
+                last = z;
+            }
+            expect(total / (2 * Math.PI)).toBeCloseTo(turns, 3);
+            expect(sampleMove(PARALLEL, c, 1).turnRate).toBeCloseTo(
+                turns / 2,
+                9,
+            );
+        }
+    });
+
+    it("peaks within 5% of its own heights at its natural length: 7.25 ft, 8.75 ft and 10.5 ft", () => {
+        const feet = [7.25, 8.75, 10.5];
+        for (const [i, height] of feet.entries())
+            for (const bpm of [90, 120, 180]) {
+                const spc = 60 / bpm;
+                const turns = i + 1;
+                const length = naturalCounts(
+                    PARALLEL,
+                    { from: RIGHT_FLAT, to: OVERHEAD_FLAT, turns },
+                    spc,
+                );
+                const c: MoveContext = {
+                    length,
+                    turns,
+                    nudge: nudgeOf(
+                        PARALLEL,
+                        { from: RIGHT_FLAT, to: OVERHEAD_FLAT, turns },
+                        length * spc,
+                    ),
+                    from: RIGHT_FLAT,
+                    to: OVERHEAD_FLAT,
+                };
+                let peak = -Infinity;
+                for (let k = 0; k <= 600; k++)
+                    peak = Math.max(
+                        peak,
+                        pointOn(
+                            holdAt(c, (length * k) / 600),
+                            P_AIR.balance,
+                        )[1],
+                    );
+                expect(
+                    Math.abs(peak / FT - height) / height,
+                    `a ${turns} at ${bpm} bpm peaks at ${(peak / FT).toFixed(2)} ft`,
+                ).toBeLessThan(0.05);
+            }
+    });
+
+    it("a number past its 3 plays as a 3's height", () => {
+        expect(peakOf(6, P_AIR.peaks)).toBe(peakOf(3, P_AIR.peaks));
+    });
+
+    it("is caught exactly in overhead flat, the arms waiting up under it while it is in the air", () => {
+        const c = thrown(2, 2);
+        expect(sampleMove(PARALLEL, c, 2).inAir).toBe(false);
+        expect(holdAt(c, 2)).toEqual(OVERHEAD_FLAT);
+        for (let i = 0; i <= 100; i++) {
+            const h = holdAt(c, (2 * i) / 100);
+            // above the shoulders (1.4 m) all the way
+            expect(h.right.wrist[1]).toBeGreaterThan(1.6);
+            expect(h.left.wrist[1]).toBeGreaterThan(1.6);
+        }
     });
 });

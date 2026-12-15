@@ -33,6 +33,7 @@ const IDS = [
     "builtin:rifle.leftDoubleTime",
     "builtin:rifle.overheadFlat",
     "builtin:rifle.flourish",
+    "builtin:rifle.parallelToss",
 ];
 
 describe("the rifle's cue values", () => {
@@ -144,7 +145,22 @@ describe("the rifle's toss (owner, 2026-12-12: a toss is thrown by its number)",
             "builtin:rifle.doubleTime",
             "builtin:rifle.leftDoubleTime",
             "builtin:rifle.flourish",
+            "builtin:rifle.parallelToss",
         ]);
+    });
+
+    it("has a parallel toss, a count long unless its cue says, thrown by a number from 1 to 3", () => {
+        expect(cueLibraryValue("builtin:rifle.parallelToss")).toMatchObject({
+            name: "Parallel toss",
+            label: "Parallel",
+            natural: "momentary",
+            locked: true,
+            defaultLength: 1,
+            fits: ["rifle"],
+            settings: [
+                { key: "turns", kind: "number", default: 1, min: 1, max: 3 },
+            ],
+        });
     });
 
     it("has a flourish, momentary and locked, three counts unless its cue says", () => {

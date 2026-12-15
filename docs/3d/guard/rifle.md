@@ -25,12 +25,13 @@ The code is `apps/desktop/src/view3d/core/guard/rifle.ts`, its tests
 | `rifle.leftDoubleTime` | spin     | 2026-12-14 | first take; the left spin at twice its speed       |
 | `rifle.overheadFlat`   | position | 2026-12-14 | first take; both hands under, over the head        |
 | `rifle.flourish`       | spin     | 2026-12-14 | first take; an invented form, see below            |
-| parallel toss          | toss     | not built  | see "Not built"                                    |
+| `rifle.parallelToss`   | toss     | 2026-12-14 | first take; by number, 1 to 3; least prep 0.5      |
 
 New cue values go last in the rifle's list (`rifle.rightShoulder`, label
 "Shoulder", `rifle.leftSpin`, label "L spin", then `rifle.doubleTime`,
 "Double", `rifle.leftDoubleTime`, "L double", `rifle.overheadFlat`,
-"Overhead", and `rifle.flourish`, "Flourish"): shows store the ids, so
+"Overhead", `rifle.flourish`, "Flourish", and `rifle.parallelToss`,
+"Parallel"): shows store the ids, so
 the list is in the order values were added, not grouped by kind.
 
 ## Right shoulder (first take, 2026-12-12)
@@ -247,8 +248,8 @@ What to know about it:
 ## Overhead flat (first take, 2026-12-14)
 
 The coordinator's call of 2026-12-14, a first take and not an owner
-ruling: a position of its own, placeable like any other, and where a
-parallel toss would be caught.
+ruling: a position of its own, placeable like any other, and where the
+parallel toss is released and caught.
 
 - The rifle is flat and level over the head, top up, the tip to the
   performer's left. Its line is at 5 ft 11 in, 1.5 inches over the top of
@@ -318,6 +319,75 @@ teaches rifle says what a flourish is.
   own positions are nearer a lifted knee (vertical's butt is 0.1 m from
   one).
 
+## Parallel toss (first take, 2026-12-14)
+
+`rifle.parallelToss`, "Parallel": the rifle thrown flat and turning level
+over the head, a helicopter, by its number. Every call in it is the
+coordinator's, 2026-12-14, a first take and not an owner ruling.
+
+- **Released and caught over the head.** It leaves the hands on overhead
+  flat's line, both hands under the rifle, and is caught in overhead flat,
+  where the performer stays. The rifle never comes under 5 ft 11 in while
+  it turns, so no end of it passes through the head or chest.
+- **It turns counterclockwise seen from above**: the right hand pushes the
+  butt away, the left draws the muzzle in. Not from a source.
+- **Its own heights**, since it leaves from 5.9 ft where the rifle table's
+  1 and 2 peak at 5 ft and 6 ft: 7.25 ft for a 1, 8.75 ft for a 2, 10.5 ft
+  for a 3. No higher number: the cue's setting stops at 3, and a stored
+  number past it plays as a 3.
+- **The prep** is a count and a half, as the numbered toss's: half a count
+  for the hands to come under the rifle, then the wind-back on the count
+  before the release (the rifle level at the chest, 3 ft 11 in, turned 25
+  degrees against the spin, the muzzle away from the performer), then a
+  count pushing it up over the head and round to square, gathering speed.
+  The wind-back's form has no written source.
+- **It always has half a count of prep** (`GuardMove.minPrep`; the
+  coordinator's decision, 2026-12-14, a first take). Why: a toss is
+  released on its click from wherever its prep got it (owner,
+  2026-12-12), and a level rifle that starts turning at the waist is
+  inside the torso after about 27 degrees. Half a count is the least in
+  which the hands get it over the head from any rifle position. With a
+  quarter count it would leave from chest height, half way up; with none,
+  out of a flat, it turns through the body (the checks say so, and a test
+  keeps that on record).
+- **The planner makes that room** (`planHorn` in `hornChannel.ts`), out of
+  what is before the release:
+  - a change of position that lands inside the last half count ends that
+    much sooner. One that would be left shorter than a snap moves sooner
+    whole, if the performer was at rest that long before it;
+  - a spin that settles inside the last half count settles that much
+    sooner: its length is shorter by it (never under a count) and its
+    first click stays;
+  - behind a catch, the catch stays on its beat and the catch position is
+    held for what is left. With less than half a count between the catch
+    and the release the toss is **left out**: the catch position stays,
+    and the plan lists the cue (`HornPlan.unplayed`, with the counts it
+    needs and has) so the lane can show it as not fitting;
+  - on the first count of the show there is nothing before it: left out
+    and listed the same way. (Starting the show already in the prepped
+    pose was the other choice; it would put a pose in the opening set
+    nobody cued.) From the "and" of the first count it plays;
+  - the same goes for the cases with nothing to take from: a snap from a
+    catch, a momentary position's way back, a spin that a position
+    arrives in, a spin of one count;
+  - a rifle that comes into the hands inside the last half count
+    (`heldHornEvents`): the toss plays nothing and the new piece's hold
+    stays. This one is not in the planner's list, which doesn't know the
+    pieces.
+- **Rows.** A prep the planner made room for is in the row's name like any
+  short prep (`:p0.5`), so it is never the whole-prep row (no `:p`), and
+  it is the same row as an unforced half count out of the same position.
+  No row of this toss is planned with less.
+- The registry's test now plays every toss with its whole prep and the
+  shorter ones down to its declared least (`shortPreps`), and a separate
+  test asserts that only this toss declares one and every other toss
+  still passes with none. No limit was changed.
+
+What it grew out of: a catch at the chest (the branch
+`3d/guard-rifle-parallel-wip`, parked) put both ends through the chest and
+chin at the table's heights; over the head fixed the way down but not the
+way up with no prep, which is what the least prep is for.
+
 ## Not built
 
 - **The hand that trades faces for the toss still turns over beside the wood**
@@ -338,45 +408,6 @@ teaches rifle says what a flourish is.
   because a key can place a hand over or under the rifle but not beside
   it. The ways in and out (above) did not need a hand beside the piece,
   so no such key was added and the trade is as it was.
-- **Parallel toss.** Tried three times, still not built. All three calls
-  are first takes (2026-12-14), not owner-ruled.
-  - _First call: a catch at the chest, the rifle's height table._ A level
-    rifle turning about its bolt reaches 0.43 m (butt) and 0.49 m (muzzle)
-    and points both ends at the performer every turn; at the table's 5 ft
-    and 6 ft they go through the chest, the neck and the chin.
-  - _Second call: a catch at the chest, heights of its own_ (7 ft and
-    9 ft). With half a count of prep or more it clears the body. With a
-    quarter count or none the rifle leaves from the position itself, at
-    the waist, and turns through the chest and head on its way up. That
-    work is on the local branch `3d/guard-rifle-parallel-wip` (it does not
-    pass and is not for merging).
-  - _Third call: released and caught over the head_ (overhead flat, which
-    is built, above). This takes care of the way down, so the heights can
-    be modest. It does not take care of the way up with too little prep,
-    and nothing inside the rules does:
-    - A toss is released on its click (owner, 2026-12-12), from wherever
-      its prep got it. With no prep that is the position itself: a flat,
-      at the waist.
-    - A rifle in the air turns at one rate. Out of a flat it is inside the
-      torso once it has turned about 27 degrees and inside the head at
-      about 35, unless it is over the head by then. A single has turned
-      that far 8 to 10 hundredths of the way through its flight, and
-      would have to have risen 0.7 m (2 ft 4 in) by then: a peak of about
-      12 ft for a 1. The same arithmetic as the second call's 9.5 ft and
-      12.5 ft, and not a modest height.
-    - With a quarter count of prep the toss is released half way out of
-      the position (a prep leaves a position over half a count), at chest
-      height, and the same happens.
-      So it would pass with half a count of prep or more out of every
-      position, and with any prep out of overhead flat, and fail with a
-      quarter count or none out of the other four. The registry's own test
-      plays every toss with no prep out of every position, so it was not
-      registered, and no check was changed to let it in. A wrong move is
-      worse than a missing one.
-  - What would let it in is not the rifle's to decide: the planner giving
-    a parallel toss half a count of prep always (cut from the move before
-    it), or leaving the toss out when there isn't that much. Either is in
-    shared planner code (`equipmentSpans.ts`).
 
 ## For the owner to look at
 
@@ -390,8 +421,10 @@ teaches rifle says what a flourish is.
    it still spends half a count changing first.
 6. Double time: whether it is two turns a count (and the drop spin one),
    and the right palm standing in for the alternating grips.
-7. Parallel toss: whether it may always take half a count of prep from the
-   move before it, or stay out.
+7. Parallel toss: released and caught over the head; its heights (7.25,
+   8.75, 10.5 ft); the wind-back; which way it turns; and that it takes
+   half a count from the change or spin before it, or is left out behind
+   a catch.
 8. Flourish: what the move really is; this one is invented. And the left
    hand coming back to the fore-end every two counts.
 9. Overhead flat: both hands under the rifle, and 8 inches forward of
@@ -415,6 +448,17 @@ teaches rifle says what a flourish is.
 - `core/marchers/equipmentSpans.ts` and `window/performers/performerChannel.ts`:
   `heldHornEvents` takes the tempo and reckons a toss's height nudge again
   when a swap cuts its prep.
+- `core/guard/move.ts`: `GuardMove.minPrep` (optional, tosses only; set
+  by the parallel toss alone).
+- `core/marchers/hornChannel.ts`: `planHorn`, which returns the events and
+  `unplayed`; `planHornChannel` is its events, as before. A move with
+  `minPrep` gets its room from the change or spin before it (`restBy`) or
+  is left out. Moves without `minPrep` plan exactly as they did.
+- `core/marchers/equipmentSpans.ts`: a move a swap leaves less than its
+  `minPrep` plays nothing.
+- `core/guard/__test__/checkMove.ts`: `shortPreps`, the preps a toss is
+  checked with, no shorter than its `minPrep`. `guardArms.test.ts` uses
+  it too.
 - Tests: `positions.test.ts` (the drop spin is no longer "a value with no
   move"), `hornChannel.test.ts` (the same value in "stays through a spin and
   a second toss"), `equipmentSpans.test.ts` (the nudge).

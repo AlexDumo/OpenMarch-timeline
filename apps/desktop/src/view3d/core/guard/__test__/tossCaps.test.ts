@@ -16,11 +16,12 @@ describe("a numbered toss's highest number", () => {
         Object.values(moves).filter((m) => m.air?.turns === "setting"),
     );
 
-    it("covers every numbered toss: the flag's two, the rifle's and the sabre's two", () => {
+    it("covers every numbered toss: the flag's two, the rifle's two and the sabre's two", () => {
         expect(tosses.map((m) => m.id).sort()).toEqual(
             [
                 "flag.toss",
                 "flag.toss45",
+                "rifle.parallelToss",
                 "rifle.toss",
                 "sabre.bladeToss",
                 "sabre.toss",

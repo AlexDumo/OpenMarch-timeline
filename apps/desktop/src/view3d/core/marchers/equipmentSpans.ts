@@ -265,7 +265,8 @@ export function familyHornEvents(
  * `defaultState`, the new piece's default hold, until the next event. A
  * transition or move that would start before its piece is in hand starts
  * on the swap (a move with the prep there is left before its release, out
- * of the default hold, however long its lead is), and a move ends at the
+ * of the default hold, however long its lead is; one left with less than
+ * its least prep, `GuardMove.minPrep`, plays nothing), and a move ends at the
  * next one. A move of another family
  * than the piece's plays nothing, and a move plays through a hold that
  * changes nothing (`throughSameHold`). The position a move settles into,
@@ -309,6 +310,8 @@ export function heldHornEvents(
             // hold, the toss leaves from another height, so its natural
             // time and its step may be others (`workOf` in hornChannel.ts).
             const move = moveOf(e);
+            // less than its least prep: it can't be thrown, the swap's hold stays
+            if (move && prep < (move.minPrep ?? 0)) return null;
             const nudge =
                 move?.air && secondsPerCount
                     ? nudgeOf(
