@@ -299,10 +299,30 @@ and is still on the catch grips on time.
     the spin does without them, so a position may be in `entersFor` too,
     for that case. After the way out the performer is in the position
     for whatever is left of the cue.
+  - A way that is the only one (2026-12-15): a position's entry may also
+    give `inAlone: { keys, joins }` and `outAlone: { keys, leaves }`,
+    spins without `enters` only. With a way at one end and none at the
+    other, the handover at the loop's first key leaves nothing to play
+    beside the way until a whole loop fits, so the spin played its way and
+    stood. `inAlone.keys` run from the position's pose to the loop's own
+    pose `joins` counts into the loop, and the loop's own keys play on
+    from there to its end, then whole loops, then the other end's blend
+    or change. `outAlone.keys` run from the loop's own pose `leaves`
+    counts into the loop to the position's pose; the loop plays from its
+    start to `leaves` before them and they end on the cue's last click.
+    What a cue has over that, short of a whole loop, it stands in the
+    first key before it turns, never after the way out. Without them a
+    lone way is `in` or `out` as before (the rifle's, whose spins enter).
   - `wholeLoopCounts` (`sample.ts`) gives the counts one whole turn takes
     out of a position and into another: with a way at either end, the
-    ways' counts and the other end's `entersFor` change; the planner's
-    floor for a spin that gives room to a toss's prep is this number.
+    ways' counts and the other end's `entersFor` change, and beside a way
+    that meets the loop partway the rest of that loop (`loop - joins`, or
+    `leaves`). The planner's floor for a spin that gives room to a toss's
+    prep is this number, and so is what it lists as too short
+    (`HornPlan.short`). A registry test plays every spin of every family
+    between every two of its holds and positions at this length and
+    asserts the piece is moving through 80% of the cue at least
+    (`movingShare`; 1,408 pairs, 0.93 at worst, none exempt).
 
 **At the ends.** A toss leaves the position before through its prep keys
 (from `-lead`) and ends at its catch, in its catch position: there is no

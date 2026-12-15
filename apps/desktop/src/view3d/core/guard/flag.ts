@@ -476,7 +476,14 @@ interface FlagWay {
     /** The position the way starts in (`in`) or ends in (`out`). */
     position: Hold;
     way: "in" | "out";
-    /** The way's length, counts: the last of the loop for a way in, the first of it for a way out. Both ends on a key of the loop's. */
+    /**
+     * The way when it is the only one (`SpinWays.positions[].inAlone`,
+     * `outAlone`): it covers the other end of the loop, the first of it
+     * for a way in and the last for a way out, so the rest of the loop
+     * plays beside it.
+     */
+    alone?: boolean;
+    /** The way's length, counts: the last of the loop for a way in, the first of it for a way out (alone: the other way round). Both ends on a key of the loop's. */
     counts: number;
     /** The hand that keeps the pole all the way, and that the pole turns about. On the pole in the position and in every loop key the way covers. */
     pivot: "right" | "left";
@@ -567,7 +574,7 @@ function wayKeys(plan: FlagWay): MoveKey[] {
     const other = pivot === "right" ? "left" : "right";
     const posed = POSITION_KEYS.get(position);
     if (!posed) throw new Error("flag way: not a flag position");
-    const starts = way === "in" ? loop - counts : 0;
+    const starts = (way === "in") === !plan.alone ? loop - counts : 0;
     const covered = keys.filter(
         (k) => k.at >= starts - 1e-9 && k.at <= starts + counts + 1e-9,
     );
@@ -726,11 +733,30 @@ const waysOf = (
     keys: readonly MoveKey[],
     far: readonly Hold[],
     plan: (position: Hold, way: "in" | "out") => FlagWay,
+    alone?: (position: Hold, way: "in" | "out") => FlagWay,
 ): NonNullable<GuardMove["ways"]> => ({
-    positions: far.map((position) => ({
-        in: wayKeys(plan(position, "in")),
-        out: wayKeys(plan(position, "out")),
-    })),
+    positions: far.map((position) => {
+        const [inAlone, outAlone] = [
+            alone?.(position, "in"),
+            alone?.(position, "out"),
+        ];
+        return {
+            in: wayKeys(plan(position, "in")),
+            out: wayKeys(plan(position, "out")),
+            ...(inAlone && {
+                inAlone: {
+                    keys: wayKeys({ ...inAlone, alone: true }),
+                    joins: inAlone.counts,
+                },
+            }),
+            ...(outAlone && {
+                outAlone: {
+                    keys: wayKeys({ ...outAlone, alone: true }),
+                    leaves: outAlone.loop - outAlone.counts,
+                },
+            }),
+        };
+    }),
     fromHandover: keys,
     toHandover: keys,
     betweenHandovers: keys,
@@ -792,20 +818,49 @@ const DROP_SPIN: GuardMove = {
     // short for the ways, half a count to the choke.
     entersFor: { "flag.overheadFlat": 0.5 },
     keys: DROP_SPIN_KEYS,
-    ways: waysOf(DROP_SPIN_KEYS, [OVERHEAD_FLAT], (position, way) => ({
-        keys: DROP_SPIN_KEYS,
-        loop: 2,
-        position,
-        way,
-        counts: 1,
-        // the hand the loop has on the pole through that count
-        pivot: way === "in" ? "left" : "right",
-        // out, the loop's own turn for the first quarter count: a position before it blends into that as into any drop spin
-        turnOver: way === "in" ? 1 : 0.75,
-        moveOver: way === "in" ? 1 : 0.5,
-        handOver: 0.5,
-        otherHolds: way === "in" ? RIGHT_HOLDS : LEFT_HOLDS,
-    })),
+    ways: waysOf(
+        DROP_SPIN_KEYS,
+        [OVERHEAD_FLAT],
+        (position, way) => ({
+            keys: DROP_SPIN_KEYS,
+            loop: 2,
+            position,
+            way,
+            counts: 1,
+            // the hand the loop has on the pole through that count
+            pivot: way === "in" ? "left" : "right",
+            // out, the loop's own turn for the first quarter count: a position before it blends into that as into any drop spin
+            turnOver: way === "in" ? 1 : 0.75,
+            moveOver: way === "in" ? 1 : 0.5,
+            handOver: 0.5,
+            otherHolds: way === "in" ? RIGHT_HOLDS : LEFT_HOLDS,
+        }),
+        // The only way: the other count of the loop, so the loop's own
+        // count plays beside it and a 2-count cue is one whole turn. The
+        // hands are the ones the loop has on the pole through that count.
+        (position, way) => ({
+            keys: DROP_SPIN_KEYS,
+            loop: 2,
+            position,
+            way,
+            counts: 1,
+            pivot: way === "in" ? "right" : "left",
+            turnOver: way === "in" ? 1 : 0.75,
+            moveOver: way === "in" ? 1 : 0.5,
+            // In, the left hand takes three quarters of the count to come
+            // down from over the head to what the loop has it doing: over
+            // half a count it was at the side by the "and" and reached back
+            // up for a pole still high, the forearm turning 61 degrees in
+            // a sample.
+            handOver: way === "in" ? 0.75 : 0.5,
+            // Out, the right hand is on the pole all the way up, as the
+            // way in has the left. In, the left hand goes as the loop has
+            // it (off the pole and down to the side, back on at three
+            // quarters of the count): kept on the pole it is out of reach
+            // while the pole is still over the head.
+            ...(way === "out" && { otherHolds: RIGHT_HOLDS }),
+        }),
+    ),
 };
 
 /**
@@ -1076,17 +1131,34 @@ const CARVE: GuardMove = {
     plane: "toaster",
     entersFor: { "flag.slam": 0.5, "flag.overheadFlat": 0.5 },
     keys: CARVE_KEYS,
-    ways: waysOf(CARVE_KEYS, [SLAM, OVERHEAD_FLAT], (position, way) => ({
-        keys: CARVE_KEYS,
-        loop: CARVE_COUNTS,
-        position,
-        way,
-        counts: 2,
-        pivot: "right",
-        turnOver: way === "in" ? 0.5 : 1,
-        moveOver: 0.5,
-        handOver: 1,
-    })),
+    ways: waysOf(
+        CARVE_KEYS,
+        [SLAM, OVERHEAD_FLAT],
+        (position, way) => ({
+            keys: CARVE_KEYS,
+            loop: CARVE_COUNTS,
+            position,
+            way,
+            counts: 2,
+            pivot: "right",
+            turnOver: way === "in" ? 0.5 : 1,
+            moveOver: 0.5,
+            handOver: 1,
+        }),
+        // The only way: the other swoop, so the loop's own half plays
+        // beside it and a 4-count cue is one whole carve.
+        (position, way) => ({
+            keys: CARVE_KEYS,
+            loop: CARVE_COUNTS,
+            position,
+            way,
+            counts: 2,
+            pivot: "right",
+            turnOver: way === "in" ? 0.5 : 1,
+            moveOver: 0.5,
+            handOver: 1,
+        }),
+    ),
 };
 
 /** How far the tip wags to each side in a flutter, and how far it leans forward at most and at least, degrees. */

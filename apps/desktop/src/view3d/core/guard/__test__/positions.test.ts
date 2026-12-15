@@ -22,7 +22,8 @@ import {
     type GuardFamilyId,
     type HoldRef,
 } from "../index";
-import { checkChange, checkMove, shortPreps } from "./checkMove";
+import { wholeLoopCounts } from "../sample";
+import { checkChange, checkMove, movingShare, shortPreps } from "./checkMove";
 
 const dist = (a: Vec3, b: Vec3) =>
     Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -297,6 +298,38 @@ describe("guard moves", () => {
                 checkMove(move, { from, to, preps: [0] });
             }
         }
+    });
+
+    it("every spin and figure, cued for its whole-loop counts between any two of its family's holds and positions, has the piece moving for 80% of the cue at least", () => {
+        // `wholeLoopCounts` is what the editor and the planner take a
+        // whole turn to need. If a pair stood for part of that (a way at
+        // one end and nothing beside it), the number would be a lie.
+        // Measured 2026-12-15: 0.93 at worst, and no pair is exempt.
+        let pairs = 0;
+        for (const id of Object.keys(GUARD_FAMILIES) as GuardFamilyId[]) {
+            const { positions, moves } = GUARD_FAMILIES[id];
+            const refs: HoldRef[] = [
+                ...HOLD_STATES,
+                ...(Object.keys(positions) as HoldRef[]),
+            ];
+            for (const move of Object.values(moves)) {
+                if (move.kind !== "spin") continue;
+                for (const a of refs)
+                    for (const b of refs) {
+                        const [from, to] = [holdOf(id, a), holdOf(id, b)];
+                        const length = wholeLoopCounts(move, { from, to });
+                        expect(length, `${move.id} ${a}>${b}`).toBeGreaterThan(
+                            0,
+                        );
+                        expect(
+                            movingShare(move, { from, to, length }),
+                            `${move.id} ${a}>${b} at ${length} counts`,
+                        ).toBeGreaterThanOrEqual(0.8);
+                        pairs++;
+                    }
+            }
+        }
+        expect(pairs).toBe(1408);
     });
 
     it("a position, another kind of value and nothing give null", () => {

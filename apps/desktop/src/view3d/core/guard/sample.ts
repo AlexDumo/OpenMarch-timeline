@@ -594,6 +594,17 @@ interface SpinPlan {
     wayOut?: readonly MoveKey[];
     /** Whole loops between. */
     loops: number;
+    /**
+     * A way that is the only one and meets the loop partway
+     * (`SpinWays.positions[].inAlone`, `outAlone`): the count of the loop
+     * a way in joins it at, the rest of that loop playing after it; the
+     * count a way out leaves it at, the loop playing from its start to
+     * there before it; and the counts the spin stands in its first key
+     * before it turns, so a way out ends on the cue's last click.
+     */
+    joins?: number;
+    leaves?: number;
+    waits?: number;
 }
 
 function spinPlan(
@@ -660,13 +671,31 @@ function waySpinPlan(
     const loop = move.loop ?? 0;
     const is = (hold: Hold, key: MoveKey) =>
         sameHold(hold, holdOfPose(poseOfKey(key), to));
-    const wayIn = ways.positions.find((way) => is(from, way.in[0]))?.in;
-    const wayOut = ways.positions.find((way) =>
-        is(to, way.out[way.out.length - 1]),
-    )?.out;
-    if (!wayIn && !wayOut) return null;
-    const changeIn = wayIn ? 0 : Math.min(farChange(move, from), length / 2);
-    const changeOut = wayOut ? 0 : Math.min(farChange(move, to), length / 2);
+    const [goesIn, goesOut] = [
+        ways.positions.find((way) => is(from, way.in[0])),
+        ways.positions.find((way) => is(to, way.out[way.out.length - 1])),
+    ];
+    if (!goesIn && !goesOut) return null;
+    const changeIn = goesIn ? 0 : Math.min(farChange(move, from), length / 2);
+    const changeOut = goesOut ? 0 : Math.min(farChange(move, to), length / 2);
+    // the only way, meeting the loop partway: the rest of that loop beside it
+    const alone = goesIn && goesOut ? undefined : (goesIn ?? goesOut);
+    if (alone === goesIn && goesIn?.inAlone) {
+        const { keys, joins } = goesIn.inAlone;
+        const room = length - changeOut - spanOf(keys) - (loop - joins);
+        if (room < -1e-9) return null;
+        const loops = loop > 0 ? Math.floor(room / loop + 1e-9) : 0;
+        return { changeIn, changeOut, wayIn: keys, loops, joins };
+    }
+    if (alone === goesOut && goesOut?.outAlone) {
+        const { keys, leaves } = goesOut.outAlone;
+        const room = length - changeIn - spanOf(keys) - leaves;
+        if (room < -1e-9) return null;
+        const loops = loop > 0 ? Math.floor(room / loop + 1e-9) : 0;
+        const waits = Math.max(0, room - loops * loop);
+        return { changeIn, changeOut, wayOut: keys, loops, leaves, waits };
+    }
+    const [wayIn, wayOut] = [goesIn?.in, goesOut?.out];
     const room =
         length -
         changeIn -
@@ -705,7 +734,10 @@ export function wholeLoopCounts(
         if (!ways) return loop + farChange(move, from) + farChange(move, to);
         return (
             (ways.wayIn ? spanOf(ways.wayIn) : farChange(move, from)) +
-            (ways.wayOut ? spanOf(ways.wayOut) : farChange(move, to))
+            (ways.wayOut ? spanOf(ways.wayOut) : farChange(move, to)) +
+            // the part of a loop beside a way that meets it partway
+            (ways.joins === undefined ? 0 : loop - ways.joins) +
+            (ways.leaves ?? 0)
         );
     }
     const enters = move.enters;
@@ -726,9 +758,22 @@ export function wholeLoopCounts(
 /** What a planned spin plays: each loop's keys, and the poses its turning starts from and ends in. */
 function spinTracks(
     move: GuardMove,
-    { wayIn, wayOut, loops }: Pick<SpinPlan, "wayIn" | "wayOut" | "loops">,
+    {
+        wayIn,
+        wayOut,
+        loops,
+        joins,
+        leaves,
+    }: Pick<SpinPlan, "wayIn" | "wayOut" | "loops" | "joins" | "leaves">,
 ) {
     const first = poseOfKey(move.keys[0]);
+    // a way that meets the loop partway: the loops beside it are the loop's own, from its first key and to it
+    if (joins !== undefined || leaves !== undefined)
+        return {
+            loopKeys: () => move.keys,
+            begins: wayIn ? poseOfKey(wayIn[0]) : first,
+            settles: wayOut ? poseOfKey(wayOut[wayOut.length - 1]) : first,
+        };
     const ways = move.ways;
     /** The keys of loop `i` of the cue's: its own, or beside a way the ones that start or end at the handover. */
     const loopKeys = (i: number) => {
@@ -826,13 +871,23 @@ function sampleEnteredSpin(
  */
 function turningAt(
     move: GuardMove,
-    plan: Pick<SpinPlan, "wayIn" | "wayOut" | "loops">,
+    plan: Pick<
+        SpinPlan,
+        "wayIn" | "wayOut" | "loops" | "joins" | "leaves" | "waits"
+    >,
     x: number,
 ): { pose: Pose; rate: number } {
-    const { wayIn, wayOut, loops } = plan;
+    const { wayIn, wayOut, loops, joins, leaves, waits = 0 } = plan;
     const loop = move.loop ?? 0;
     const plane = move.plane ?? "toaster";
     const { loopKeys, begins, settles } = spinTracks(move, plan);
+    /** The loop's own keys at count `at` of the loop. */
+    const own = (at: number) => ({
+        pose: trackPose(move.keys, at),
+        rate: loopRate(move, loop, plane, at),
+    });
+    // standing in the first key until the turning has just the time it needs
+    x -= waits;
     if (!(x > 0)) return { pose: begins, rate: 0 };
     if (wayIn) {
         if (x < spanOf(wayIn))
@@ -841,6 +896,11 @@ function turningAt(
                 rate: trackRate(wayIn, plane, x),
             };
         x -= spanOf(wayIn);
+    }
+    if (joins !== undefined) {
+        // the rest of the loop the way in joined
+        if (x < loop - joins) return own(joins + x);
+        x -= loop - joins;
     }
     if (x < loops * loop) {
         const keys = loopKeys(Math.floor(x / loop));
@@ -853,6 +913,11 @@ function turningAt(
         };
     }
     x -= loops * loop;
+    if (leaves !== undefined) {
+        // the loop up to where the way out leaves it
+        if (x < leaves) return own(x);
+        x -= leaves;
+    }
     if (wayOut && x < spanOf(wayOut))
         return {
             pose: trackPose(wayOut, x),
