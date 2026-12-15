@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useTranslate } from "@tolgee/react";
 import { XIcon } from "@phosphor-icons/react";
+import { ignoreToasterInteraction } from "@openmarch/ui";
 import { SettingsBody } from "@/settings/SettingsWindow";
 import { OPEN_SETTINGS_EVENT } from "@/utilities/settingsSheet";
 
@@ -29,6 +30,8 @@ export default function WebSettingsSheet() {
                     // Keys typed here are for the settings, not the app's
                     // shortcuts behind the sheet (e.g. Space to play).
                     onKeyDown={(event) => event.stopPropagation()}
+                    // A toast's button (the Export's Save file) is outside the sheet but not a dismissal
+                    onInteractOutside={ignoreToasterInteraction}
                     onEscapeKeyDown={(event) => {
                         // A shortcut being recorded takes its own Escape
                         if (event.defaultPrevented) event.preventDefault();
