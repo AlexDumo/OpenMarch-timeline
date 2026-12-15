@@ -77,6 +77,7 @@ import { silkFrameAt } from "./silkPole";
 import {
     SILK_NETS_PER_ROW,
     SilkMomentum,
+    silkArmsOf,
     silkNetFor,
     type SilkHistory,
 } from "./silkMomentum";
@@ -522,8 +523,9 @@ export interface SilkMotionFrame {
     spread?: boolean;
 }
 
-/** Where a slot's bones are at a count: the composer (`Composer.boneInto`). */
-export type SilkBones = Pick<Composer, "boneInto">;
+/** Where a slot's bones are at a count: the composer (`Composer.boneInto`), which gives several at once for less. */
+export type SilkBones = Pick<Composer, "boneInto"> &
+    Partial<Pick<Composer, "bonesInto">>;
 
 interface Tier {
     mesh: THREE.InstancedMesh;
@@ -754,6 +756,7 @@ export class SilkSet {
                 this.silks,
                 quality,
                 this.bodyHeight,
+                silkArmsOf(skeleton, this.bodyHeight),
             );
         driveUniform(material).value =
             this.momentum?.texture ?? this.driveTexture;

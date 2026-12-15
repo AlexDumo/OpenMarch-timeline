@@ -16,11 +16,10 @@ import {
     SILK_BODY,
     SILK_CUT_SAMPLES,
     SILK_WAVE,
-    silkClear,
     type SilkCutProfile,
     type SilkDriveInput,
 } from "./silkWave";
-import type { SilkNet } from "./silkSprings";
+import { SILK_LIMBS, type SilkNet } from "./silkSprings";
 
 /** The look of the cloth between the springs. First takes, tuned by eye. */
 export const SILK_CLOTH = {
@@ -39,9 +38,11 @@ export const SILK_CLOTH = {
     groundSoft: 0.03,
 } as const;
 
-/** RGBA texels a silk takes: its springs' ends, strip by strip, then the body, the way across it with the air, and the way down with the wave. */
+/** Texels an arm takes: its shoulder, elbow, wrist and hand (with how free of the pole it is), and the side of it the cloth is on. */
+const ARM_TEXELS = 5;
+/** RGBA texels a silk takes: its springs' ends, strip by strip, then the body, the way across it with the air, the way down with the wave, and the two arms. */
 export const silkNetTexels = (net: SilkNet): number =>
-    net.rows * net.segments + 3;
+    net.rows * net.segments + 3 + 2 * ARM_TEXELS;
 
 /** What a silk's surface needs besides its springs: the performer's body in the silk's frame, the air and the wave's phase. */
 export interface SilkNetMore {
@@ -54,6 +55,10 @@ export interface SilkNetMore {
     /** The speed of the sleeve through the air, m/s. */
     air: number;
     wavePhase: number;
+    /** Each arm's shoulder, elbow, wrist and hand (12 floats an arm), how free each hand is of the pole (below 0 for no arm), and the side of each the cloth is on. */
+    arms: ArrayLike<number>;
+    free: ArrayLike<number>;
+    sides: ArrayLike<number>;
 }
 
 /** Writes a silk into `data` from float `o`: `ends` (3 floats a segment, strip by strip from the top, in the silk's frame) and the rest. */
@@ -78,6 +83,14 @@ export function writeSilkNet(
     }
     data[b + 7] = more.air;
     data[b + 11] = more.wavePhase;
+    for (let arm = 0; arm < 2; arm++) {
+        const a = b + 12 + arm * ARM_TEXELS * 4;
+        for (let i = 0; i < 4; i++)
+            for (let k = 0; k < 3; k++)
+                data[a + i * 4 + k] = more.arms[arm * 12 + i * 3 + k];
+        data[a + 15] = more.free[arm];
+        for (let k = 0; k < 3; k++) data[a + 16 + k] = more.sides[arm * 3 + k];
+    }
 }
 
 /** Cubic weights of the two points either side of `t` (0 to 1) and their neighbors, through all four. */
@@ -226,6 +239,8 @@ export function silkNetPoint(
         side[k] = data[b + 4 + k];
         down[k] = data[b + 8 + k];
     }
+    ARMS_AT.data = data;
+    ARMS_AT.o = b + 12;
     const air = data[b + 7];
     const phase = data[b + 11];
     // the Cut's top and bottom at u, and their slopes along u
@@ -296,9 +311,118 @@ export function silkNetPoint(
     normal[2] = l > 1e-6 ? cz / l : nz;
 }
 
+/** The arms of the silk being drawn. */
+const ARMS_AT: { data: ArrayLike<number>; o: number } = { data: [], o: 0 };
+/** How much of the springs' own room round an arm the surface between them keeps, m. */
+const ARM_SKIN = 0.008;
+
+/** Takes `p` out of the arms, to the side of each the cloth is on, as much as `held`. */
+function offArms(p: number[], h: number, held: number): void {
+    const { data: d, o } = ARMS_AT;
+    const L = SILK_LIMBS;
+    for (let arm = 0; arm < 2; arm++) {
+        const a = o + arm * ARM_TEXELS * 4;
+        const free = d[a + 15];
+        if (free < 0) continue;
+        for (let limb = 0; limb < 3; limb++) {
+            const r = (L.arm[limb] * h + ARM_SKIN) * (limb === 2 ? free : 1);
+            const q = a + limb * 4;
+            const bx = d[q + 4] - d[q];
+            const by = d[q + 5] - d[q + 1];
+            const bz = d[q + 6] - d[q + 2];
+            let x = p[0] - d[q];
+            let y = p[1] - d[q + 1];
+            let z = p[2] - d[q + 2];
+            const bb = bx * bx + by * by + bz * bz + 1e-9;
+            const k = Math.min(Math.max((x * bx + y * by + z * bz) / bb, 0), 1);
+            x -= k * bx;
+            y -= k * by;
+            z -= k * bz;
+            const oo = x * x + y * y + z * z;
+            if (oo > (r + L.past) * (r + L.past)) continue;
+            // its side, square to the bone
+            let nx = d[a + 16];
+            let ny = d[a + 17];
+            let nz = d[a + 18];
+            const nb = (nx * bx + ny * by + nz * bz) / bb;
+            nx -= nb * bx;
+            ny -= nb * by;
+            nz -= nb * bz;
+            const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6;
+            nx /= nl;
+            ny /= nl;
+            nz /= nl;
+            const on = x * nx + y * ny + z * nz;
+            const room = on * on - oo + r * r;
+            if (room <= 0 || (on > 0 && oo >= r * r)) continue;
+            const far = Math.min(Math.max((Math.sqrt(oo) - r) / L.past, 0), 1);
+            const by2 =
+                held *
+                (on < 0 ? 1 - far * far * (3 - 2 * far) : 1) *
+                (Math.sqrt(room) - on);
+            p[0] += by2 * nx;
+            p[1] += by2 * ny;
+            p[2] += by2 * nz;
+        }
+    }
+}
+
+/** `silkClear` (`silkWave.ts`) with the head drawn up to its crown. */
+function clear(p: number[], n: number[]): number {
+    const B = SILK_BODY;
+    const b = DRIVE.body!;
+    const { down } = DRIVE;
+    const side = DRIVE.side!;
+    const h = b[3];
+    if (!(h > 0)) return 1e6;
+    const up = [-down[0], -down[1], -down[2]];
+    const fwd = [
+        side[1] * up[2] - side[2] * up[1],
+        side[2] * up[0] - side[0] * up[2],
+        side[0] * up[1] - side[1] * up[0],
+    ];
+    const q = [p[0] - b[0], p[1] - b[1], p[2] - b[2]];
+    const t = q[0] * up[0] + q[1] * up[1] + q[2] * up[2];
+    const tc = Math.min(Math.max(t, 0), B.shoulders * h);
+    const s = Math.min(
+        Math.max((tc / h - B.hips[0]) / (B.hips[1] - B.hips[0]), 0),
+        1,
+    );
+    const blend = s * s * (3 - 2 * s);
+    const across = (B.legs[0] + (B.trunk[0] - B.legs[0]) * blend) * h;
+    const deep = (B.legs[1] + (B.trunk[1] - B.legs[1]) * blend) * h;
+    let x = 0;
+    let z = 0;
+    for (let k = 0; k < 3; k++) {
+        n[k] = q[k] - tc * up[k];
+        x += n[k] * side[k];
+        z += n[k] * fwd[k];
+    }
+    const far = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    const size = Math.sqrt(
+        (x / across) ** 2 + ((t - tc) / deep) ** 2 + (z / deep) ** 2,
+    );
+    let out: number;
+    if (far > 1e-6 && size > 1e-6) {
+        for (let k = 0; k < 3; k++) n[k] /= far;
+        out = far * (1 - 1 / size);
+    } else {
+        for (let k = 0; k < 3; k++) n[k] = fwd[k];
+        out = -deep;
+    }
+    const th = Math.min(Math.max(t, SILK_LIMBS.neck * h), SILK_LIMBS.crown * h);
+    const m = [0, 0, 0];
+    for (let k = 0; k < 3; k++)
+        m[k] = q[k] - th * up[k] + SILK_LIMBS.headBack * h * fwd[k];
+    const hx = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+    if (hx - SILK_LIMBS.headSize * h < out) {
+        for (let k = 0; k < 3; k++) n[k] = hx > 1e-6 ? m[k] / hx : up[k];
+        out = hx - SILK_LIMBS.headSize * h;
+    }
+    return out;
+}
+
 const CLEAR = [0, 0, 0];
-/** How much farther than straight out it is to go level out of the neck's crease. */
-const LEVEL = 2;
 
 /** Moves `p`, `out` m from the pole, `z` m off the sheet along its face, and out of the performer's body. */
 function place(
@@ -312,22 +436,15 @@ function place(
     p[0] += z * nx;
     p[1] += z * ny;
     p[2] += z * nz;
-    const inside = silkClear(p, DRIVE, CLEAR);
+    const held = Math.min(out / SILK_BODY.fade, 1);
+    if (DRIVE.body![3] > 0) offArms(p, DRIVE.body![3], held);
+    const inside = clear(p, CLEAR);
     if (inside < 0) {
-        const held = Math.min(out / SILK_BODY.fade, 1);
         for (let k = 0; k < 3; k++) p[k] -= inside * held * CLEAR[k];
-        // out of the head can be into the shoulders: level out of both then
-        const still = silkClear(p, DRIVE, CLEAR);
-        if (still < 0) {
-            const b = DRIVE.body!;
-            const d = DRIVE.down;
-            let t = 0;
-            for (let k = 0; k < 3; k++) t += (p[k] - b[k]) * d[k];
-            for (let k = 0; k < 3; k++) CLEAR[k] = p[k] - b[k] - t * d[k];
-            const l = Math.hypot(CLEAR[0], CLEAR[1], CLEAR[2]) + 1e-6;
-            for (let k = 0; k < 3; k++)
-                p[k] -= ((LEVEL * still * held) / l) * CLEAR[k];
-        }
+        // out of the head can be into the shoulders
+        const still = clear(p, CLEAR);
+        if (still < 0)
+            for (let k = 0; k < 3; k++) p[k] -= still * held * CLEAR[k];
     }
     if (!(DRIVE.body![3] > 0)) return;
     // above the ground its performer stands on, bending up from it
@@ -357,6 +474,7 @@ export const silkNetShader = (net: SilkNet, perRow: number): string => {
     const S = SILK_CLOTH;
     return /* glsl */ `
 vec3 silkEnds[${n}];
+vec4 silkArms[${2 * ARM_TEXELS}];
 SilkDrive silkBody;
 float silkAir, silkWavePhase;
 void silkNetLoad(highp sampler2D tex, int silk) {
@@ -369,6 +487,58 @@ void silkNetLoad(highp sampler2D tex, int silk) {
   silkBody.down = down.xyz;
   silkAir = side.w;
   silkWavePhase = down.w;
+  for (int i = 0; i < ${2 * ARM_TEXELS}; i++) silkArms[i] = texelFetch(tex, at + ivec2(${n + 3} + i, 0), 0);
+}
+vec3 silkOffArms(vec3 p, float h, float held) {
+  vec3 radii = vec3(${SILK_LIMBS.arm.map(f6).join(", ")}) * h + ${f6(ARM_SKIN)};
+  for (int arm = 0; arm < 2; arm++) {
+    int a = arm * ${ARM_TEXELS};
+    float free = silkArms[a + 3].w;
+    if (free < 0.0) continue;
+    for (int limb = 0; limb < 3; limb++) {
+      float r = radii[limb] * (limb == 2 ? free : 1.0);
+      vec3 q = silkArms[a + limb].xyz;
+      vec3 b = silkArms[a + limb + 1].xyz - q;
+      vec3 o = p - q;
+      float bb = dot(b, b) + 1e-9;
+      o -= clamp(dot(o, b) / bb, 0.0, 1.0) * b;
+      float oo = dot(o, o);
+      if (oo > (r + ${f6(SILK_LIMBS.past)}) * (r + ${f6(SILK_LIMBS.past)})) continue;
+      vec3 n = silkArms[a + 4].xyz;
+      n -= dot(n, b) / bb * b;
+      n /= length(n) + 1e-6;
+      float on = dot(o, n);
+      float room = on * on - oo + r * r;
+      if (room <= 0.0 || (on > 0.0 && oo >= r * r)) continue;
+      float far = clamp((sqrt(oo) - r) / ${f6(SILK_LIMBS.past)}, 0.0, 1.0);
+      p += held * (on < 0.0 ? 1.0 - far * far * (3.0 - 2.0 * far) : 1.0) * (sqrt(room) - on) * n;
+    }
+  }
+  return p;
+}
+float silkNetClear(vec3 p, out vec3 n) {
+  float h = silkBody.body.w;
+  n = vec3(1.0, 0.0, 0.0);
+  if (!(h > 0.0)) return 1e6;
+  vec3 up = -silkBody.down, side = silkBody.side, fwd = cross(side, up);
+  vec3 q = p - silkBody.body.xyz;
+  float t = dot(q, up);
+  float tc = clamp(t, 0.0, ${f6(SILK_BODY.shoulders)} * h);
+  float s = clamp((tc / h - ${f6(SILK_BODY.hips[0])}) / ${f6(SILK_BODY.hips[1] - SILK_BODY.hips[0])}, 0.0, 1.0);
+  float blend = s * s * (3.0 - 2.0 * s);
+  float across = mix(${f6(SILK_BODY.legs[0])}, ${f6(SILK_BODY.trunk[0])}, blend) * h;
+  float deep = mix(${f6(SILK_BODY.legs[1])}, ${f6(SILK_BODY.trunk[1])}, blend) * h;
+  n = q - tc * up;
+  float far = length(n);
+  float size = length(vec3(dot(n, side) / across, (t - tc) / deep, dot(n, fwd) / deep));
+  float clear;
+  if (far > 1e-6 && size > 1e-6) { n /= far; clear = far * (1.0 - 1.0 / size); }
+  else { n = fwd; clear = -deep; }
+  vec3 m = q - clamp(t, ${f6(SILK_LIMBS.neck)} * h, ${f6(SILK_LIMBS.crown)} * h) * up + ${f6(SILK_LIMBS.headBack)} * h * fwd;
+  float hx = length(m);
+  float head = hx - ${f6(SILK_LIMBS.headSize)} * h;
+  if (head < clear) { n = hx > 1e-6 ? m / hx : up; clear = head; }
+  return clear;
 }
 int silkWeights(float x, int n, out vec4 w) {
   int i = clamp(int(floor(x)), 0, n - 2);
@@ -409,16 +579,13 @@ float silkOffSheet(float u, float depth, float W, float H, float room, float m) 
 }
 vec3 silkOffBody(vec3 p, float far) {
   vec3 n;
-  float inside = silkClear(p, silkBody, n);
+  float held = min(far / ${f6(SILK_BODY.fade)}, 1.0);
+  if (silkBody.body.w > 0.0) p = silkOffArms(p, silkBody.body.w, held);
+  float inside = silkNetClear(p, n);
   if (inside < 0.0) {
-    float held = min(far / ${f6(SILK_BODY.fade)}, 1.0);
     p -= inside * held * n;
-    float still = silkClear(p, silkBody, n);
-    if (still < 0.0) {
-      vec3 q = p - silkBody.body.xyz;
-      q -= dot(q, silkBody.down) * silkBody.down;
-      p -= ${f6(LEVEL)} * still * held / (length(q) + 1e-6) * q;
-    }
+    float still = silkNetClear(p, n);
+    if (still < 0.0) p -= still * held * n;
   }
   if (!(silkBody.body.w > 0.0)) return p;
   float over = dot(silkBody.body.xyz - p, silkBody.down) - ${f6(S.ground + S.groundSoft)};

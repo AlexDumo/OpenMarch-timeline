@@ -60,6 +60,7 @@ import {
 } from "../marchers/marcherMotion";
 import { SilkMotion } from "../marchers/silkMotion";
 import { silkFrameAt } from "../marchers/silkPole";
+import { silkArmsOf } from "../marchers/silkMomentum";
 
 export interface StageAssets {
     body: LoadedBody;
@@ -184,6 +185,8 @@ export interface StageSilk {
     point(u: number, v: number): THREE.Vector3;
     /** The silk frame's matrix in the performer's space. */
     frame: THREE.Matrix4;
+    /** Each arm's shoulder, elbow, wrist and hand there. */
+    arms: THREE.Vector3[][];
     fly: number;
     header: number;
 }
@@ -199,6 +202,7 @@ export class SilkStage {
     readonly placed = new Uint8Array([1]);
     private readonly positions: Float64Array;
     private readonly bone = new Float32Array(16);
+    private readonly armsAt: ReturnType<typeof silkArmsOf>;
     private readonly polePlay: ((c: number) => ChannelPlay) | null = null;
     count = 0;
 
@@ -234,6 +238,7 @@ export class SilkStage {
             clips[n] = clip;
         }
         const skeleton = assets.body.mesh.skeleton;
+        this.armsAt = silkArmsOf(skeleton, 1.758);
         const horn: HornRowSpec[] = hornRowsOf(events, "flag").map(
             (n) => hornRowSpec(n, skeleton)!,
         );
@@ -367,6 +372,7 @@ export class SilkStage {
             : readSilkDrive(set.drives, at * SILK_DRIVE_FLOATS);
         return {
             frame,
+            arms: this.arms(),
             fly,
             header,
             point: (u, v) => {
@@ -387,6 +393,21 @@ export class SilkStage {
                 return w;
             },
         };
+    }
+
+    private arms(): THREE.Vector3[][] {
+        const { bones, joints } = this.armsAt!;
+        const m = new Float32Array(16);
+        const at = new THREE.Matrix4();
+        return [0, 1].map((arm) =>
+            [0, 1, 2, 3].map((j) => {
+                const bone = bones[arm * 2 + (j >> 1)];
+                this.bodies.composer.boneInto(0, this.count, bone, m);
+                return new THREE.Vector3()
+                    .fromArray(joints, (arm * 4 + j) * 3)
+                    .applyMatrix4(at.fromArray(m));
+            }),
+        );
     }
 
     dispose(): void {

@@ -80,12 +80,21 @@ const AIR = 20;
 const OWN_BAR: Record<string, number> = { doubleTime: 22.5, cone: 20.5 };
 /**
  * Where the pole itself turns faster than a bar (up to 33 degrees a frame)
- * right over its own silk, and the cloth follows: what it takes there.
+ * right over its own silk, and the cloth follows: what it takes there. The
+ * pop out of a slam is the pole at its bar (15.2), its tip on the turf where
+ * the silk was lying.
  */
 const FAST_POLE: Record<string, number> = {
     "slam dropSpin air": 24,
     "overheadFlat pop prep": 18,
+    "slam pop prep": 24,
 };
+
+/**
+ * A toss comes down over the hand raised to catch it, and the cloth catches
+ * on it: for how many frames its fingers are through the cloth.
+ */
+const ON_ARM: Record<string, number> = { toss45: 12, triple: 1 };
 
 /** Every part of `name` from `start` along `path` that turns faster than its bar, or has cloth in the body. */
 function faults(name: string, start: string, path: StageOptions["path"]) {
@@ -111,6 +120,10 @@ function faults(name: string, start: string, path: StageOptions["path"]) {
             out.push(`${where}: ${m.turn.toFixed(1)} at ${m.turnAt}`);
         // (a point or two for a frame where the neck meets the shoulders)
         if (m.inside > 3) out.push(`${where}: ${m.inside} in the body`);
+        if (m.arm > (ON_ARM[name] ?? 0))
+            out.push(`${where}: an arm through it ${m.arm} frames`);
+        if (m.longest > 1.12)
+            out.push(`${where}: drawn out to ${m.longest.toFixed(2)}`);
         if (m.flips > 0) out.push(`${where}: crosses its pole`);
         if (m.lowest < 0.02) out.push(`${where}: ${m.lowest} over the ground`);
     }
@@ -162,15 +175,25 @@ describe("a silk with momentum", () => {
     });
 
     it("swings past a stop, comes back and settles", () => {
+        // a drop spin stops with its silk still sailing up: how far above
+        // where it comes to rest it gets
+        const sails = (stage: SilkStage) => {
+            const rise: number[] = [];
+            for (let c = 12; c <= 18; c += FRAME) {
+                stage.set(c);
+                rise.push(Math.asin(flyWay(stage.silk()).y) * DEG);
+            }
+            return Math.max(...rise) - rise.at(-1)!;
+        };
         const stage = stageOf({ cues: MOVES.dropSpin });
-        const { past, settled } = settle(stage, 12);
-        expect(past).toBeGreaterThan(12);
-        expect(past).toBeLessThan(20);
+        expect(sails(stage)).toBeGreaterThan(20);
+        expect(sails(stage)).toBeLessThan(45);
+        const { settled } = settle(stage, 12);
         expect(settled).toBeGreaterThan(0.4);
         expect(settled).toBeLessThan(1.1);
         // today's stops dead
         const today = stageOf({ cues: MOVES.dropSpin, momentum: false });
-        expect(settle(today, 12).past).toBeLessThan(2);
+        expect(sails(today)).toBeLessThan(2);
         // flat right's swing dies in the turf, and is settled as soon
         expect(
             settle(stageOf({ cues: MOVES.flatRight }), 8).settled,
@@ -187,23 +210,26 @@ describe("a silk with momentum", () => {
             const way = s.point(u + 0.05, 0.5).sub(s.point(u - 0.1, 0.5));
             return Math.asin(way.normalize().y) * DEG;
         };
-        const peaks = [0.15, 0.7, 0.95].map((u) => {
+        const swings = [0.15, 0.4, 0.7, 0.95].map((u) => {
             const rest = lift(18, u);
-            let most = 0;
-            let at = 0;
-            for (let c = 12; c < 13.5; c += FRAME) {
+            const swing = { most: 0, peak: 0, over: 0 };
+            for (let c = 11.8; c < 15; c += FRAME) {
                 const past = lift(c, u) - rest;
-                if (past > most) {
-                    most = past;
-                    at = c;
+                if (past > swing.most) {
+                    swing.most = past;
+                    swing.peak = c;
                 }
+                if (Math.abs(past) > 10) swing.over = c;
             }
-            return { most, at };
+            return swing;
         });
-        for (let i = 1; i < peaks.length; i++) {
-            expect(peaks[i].at).toBeGreaterThan(peaks[i - 1].at);
-            expect(peaks[i].most).toBeGreaterThan(peaks[i - 1].most);
-        }
+        // the swing reaches its top later the farther out it is (the fly's
+        // edge is still up from the spin itself), and dies away later
+        for (const i of [1, 2])
+            expect(swings[i].peak).toBeGreaterThan(swings[i - 1].peak);
+        for (const i of [1, 2, 3])
+            expect(swings[i].over).toBeGreaterThan(swings[i - 1].over);
+        for (const { most } of swings) expect(most).toBeGreaterThan(20);
     });
 
     it("keeps its turns under the bars and out of the body from carry, every way of going", () => {
@@ -300,11 +326,54 @@ describe("a silk with momentum", () => {
         }
     });
 
-    it("shows itself to the front all through a flutter", () => {
-        for (const path of [undefined, forward])
-            expect(
-                measure(stageOf({ cues: MOVES.flutter, path }), 8, 12).front,
-            ).toBeGreaterThan(0.25);
+    it("shows itself to the front all through a flutter, on both sides of it", () => {
+        for (const path of [undefined, forward]) {
+            const stage = stageOf({ cues: MOVES.flutter, path });
+            expect(measure(stage, 8, 12).front).toBeGreaterThan(0.38);
+            // the middle of the cloth from its sleeve, side to side
+            const sides: number[] = [];
+            for (let c = 9; c < 11.7; c += FRAME) {
+                stage.set(c);
+                const s = stage.silk();
+                sides.push(s.point(0.5, 0.5).x - s.point(0, 0.5).x);
+            }
+            expect(Math.min(...sides)).toBeLessThan(-0.35);
+            expect(Math.max(...sides)).toBeGreaterThan(0.35);
+        }
+        // out of the front angle the pole points at them: less to see
+        expect(
+            measure(
+                stageOf({ start: "frontAngle", cues: MOVES.flutter }),
+                8,
+                12,
+            ).front,
+        ).toBeGreaterThan(0.25);
+    });
+
+    it("stays open through a double time", () => {
+        for (const path of [undefined, forward]) {
+            const m = measure(stageOf({ cues: MOVES.doubleTime, path }), 8, 12);
+            expect(m.front).toBeGreaterThan(0.4);
+            expect(m.area).toBeGreaterThan(0.6);
+        }
+    });
+
+    it("falls down its pole in a still carry, its top corner pinned and its print still there to see", () => {
+        for (const quality of ["high", "low"] as const) {
+            const stage = stageOf({ quality });
+            stage.set(16);
+            const s = stage.silk();
+            const below = (v: number) =>
+                -Math.asin(s.point(1, v).sub(s.point(0, v)).normalize().y) *
+                DEG;
+            for (const v of [0.5, 1]) {
+                expect(below(v), quality).toBeGreaterThan(45);
+                expect(below(v), quality).toBeLessThan(70);
+            }
+            expect(measure(stage, 16, 16).front, quality).toBeGreaterThan(0.45);
+            // at rest: it doesn't creep
+            expect(measure(stage, 14, 18).turn, quality).toBeLessThan(0.5);
+        }
     });
 
     it("hangs down its pole's low side in every flat and angle", () => {
@@ -318,13 +387,31 @@ describe("a silk with momentum", () => {
     it("doesn't kick up over its pole as a flutter comes back to a flat", () => {
         for (const start of ["flatRight", "slam"]) {
             const stage = stageOf({ start, cues: MOVES.flutter });
+            // the pole drops away from under the cloth as it comes down, so
+            // the fly is over it for a moment; but it only falls from there
+            let lowest = Infinity;
             for (let c = 12; c < 15; c += FRAME) {
                 stage.set(c);
                 const s = stage.silk();
-                expect(s.point(1, 0.5).y, `${start} at ${c}`).toBeLessThan(
-                    s.point(0, 0.5).y,
-                );
+                const fly = s.point(1, 0.5).y;
+                expect(fly - lowest, `${start} at ${c}`).toBeLessThan(0.1);
+                if (c > 12.3)
+                    expect(fly, `${start} at ${c}`).toBeLessThan(
+                        s.point(0, 0.5).y,
+                    );
+                lowest = Math.min(lowest, fly);
             }
+        }
+    });
+
+    it("doesn't take an arm through it as a carve comes out of the overhead flat", () => {
+        for (const path of [undefined, forward]) {
+            const stage = stageOf({
+                start: "overheadFlat",
+                cues: MOVES.carve,
+                path,
+            });
+            expect(measure(stage, 7, 14).arm).toBe(0);
         }
     });
 
@@ -442,6 +529,38 @@ describe("a silk with momentum against its performer", () => {
                 ],
             ),
         },
+        // overhead and level, let down behind their neck
+        "down behind the shoulders": {
+            pole: between(
+                n,
+                [
+                    [-0.8, 2.3, -0.1],
+                    [-1, 0, 0],
+                    [0, -0.2, 1],
+                ],
+                [
+                    [-0.8, 1.62, -0.2],
+                    [-1, 0, 0],
+                    [0, -0.2, 1],
+                ],
+            ),
+        },
+        // level and in front, let down over their left arm and shoulder
+        "down over an arm": {
+            pole: between(
+                n,
+                [
+                    [0.2, 2.5, 0.45],
+                    [-1, 0, 0],
+                    [0, -1, -0.4],
+                ],
+                [
+                    [0.2, 1.9, -0.15],
+                    [-1, 0, 0],
+                    [0, -1, 0.2],
+                ],
+            ),
+        },
         "a turn toward the cloth": {
             heading: (k) => 2 * Math.PI * Math.min(Math.max((k - 8) / n, 0), 1),
         },
@@ -464,6 +583,7 @@ describe("a silk with momentum against its performer", () => {
             for (const [name, o] of Object.entries(forced(n))) {
                 const m = measure(stageOf(o), 7.5, 17);
                 expect(m.inside, `${name}: in the body`).toBe(0);
+                expect(m.arm, `${name}: an arm through it`).toBe(0);
                 // no jump from one side of them to the other
                 expect(
                     m.step,

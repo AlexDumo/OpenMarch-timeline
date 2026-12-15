@@ -5,6 +5,7 @@
  * way they face.
  */
 import * as THREE from "three";
+import { SILK_LIMBS } from "@/view3d/core/instruments/silkSprings";
 import { SILK_BODY } from "@/view3d/core/instruments/silkWave";
 import type { SilkStage, StageSilk } from "./silkStage";
 
@@ -20,8 +21,9 @@ export const gridOf = (silk: StageSilk, n = 8): Grid =>
     );
 
 /**
- * How far inside the performer's body (`SILK_BODY`) a point is, m, along the
- * way out from the upright or the head's middle: less than 0 outside.
+ * How far inside the performer's trunk, legs (`SILK_BODY`) or head
+ * (`SILK_LIMBS`) a point is, m, along the way out from its upright: less than
+ * 0 outside.
  */
 export function inBody(p: THREE.Vector3, height: number): number {
     const B = SILK_BODY;
@@ -39,13 +41,61 @@ export function inBody(p: THREE.Vector3, height: number): number {
     const far = Math.hypot(p.x, p.y - t, p.z);
     const size = Math.hypot(p.x / across, (p.y - t) / deep, p.z / deep);
     const column = size > 1e-6 ? far * (1 / size - 1) : deep;
+    // the drawn head, up to its crown and carried a little back
+    const L = SILK_LIMBS;
+    const up = Math.min(Math.max(p.y, B.head * height), L.crown * height);
     const head =
-        B.headSize * height - Math.hypot(p.x, p.y - B.head * height, p.z);
+        L.headSize * height -
+        Math.hypot(p.x, p.y - up, p.z + L.headBack * height);
     return Math.max(column, head);
 }
 
 /** A 6 ft pole, m. */
 const POLE = 1.83;
+
+const BONE = new THREE.Ray();
+/** How near its pole a hand holds it, m. */
+const HOLDS = 0.12;
+
+/**
+ * Whether an arm goes through the cloth `g` of `silk`: one of its bones does,
+ * farther than 15 cm out from the sleeve. A hand on the pole is left out.
+ */
+export function armIn(g: Grid, silk: StageSilk): boolean {
+    const n = g.length - 1;
+    const top = g[n][0];
+    const way = g[0][0].clone().sub(top).normalize();
+    return silk.arms.some((arm) =>
+        [0, 1, 2].some((k) => {
+            const a = arm[k];
+            const b = arm[k + 1];
+            if (k === 2) {
+                const d = b.clone().sub(top);
+                const at = Math.min(Math.max(d.dot(way), 0), POLE);
+                if (d.addScaledVector(way, -at).length() < HOLDS) return false;
+            }
+            const long = a.distanceTo(b);
+            BONE.origin.copy(a);
+            BONE.direction.copy(b).sub(a).normalize();
+            const hits = (
+                p: THREE.Vector3,
+                q: THREE.Vector3,
+                r: THREE.Vector3,
+            ) =>
+                BONE.intersectTriangle(p, q, r, false, HIT) !== null &&
+                HIT.distanceTo(a) < long;
+            for (let j = 0; j < n; j++)
+                for (let i = Math.ceil((0.15 / silk.fly) * n); i < n; i++)
+                    if (
+                        hits(g[j][i], g[j][i + 1], g[j + 1][i]) ||
+                        hits(g[j + 1][i + 1], g[j + 1][i], g[j][i + 1])
+                    )
+                        return true;
+            return false;
+        }),
+    );
+}
+
 const SHAFT = new THREE.Ray();
 const HIT = new THREE.Vector3();
 
@@ -89,6 +139,9 @@ export interface Measures {
     /** The least the fly edge's middle stands off its pole (tip to butt), in flies, and where. */
     width: number;
     widthAt: number;
+    /** Frames in which an arm goes through the cloth, and the first. */
+    arm: number;
+    armAt: number;
     /** Frames in which the cloth lies through the bare pole below its sleeve. */
     through: number;
     /** Frames in which the middle strip's first quarter goes across the pole's line from one side of it to the other, rather than around. */
@@ -125,6 +178,8 @@ export function measure(
         width: Infinity,
         widthAt: from,
         through: 0,
+        arm: 0,
+        armAt: from,
         flips: 0,
         longest: 0,
         front: Infinity,
@@ -228,6 +283,7 @@ export function measure(
             m.flips++;
         outBefore = near;
         if (shaftIn(g, pole, silk.header)) m.through++;
+        if (body && armIn(g, silk) && m.arm++ === 0) m.armAt = c;
         let front = 0;
         let all = 0;
         for (let j = 0; j < 8; j++)
