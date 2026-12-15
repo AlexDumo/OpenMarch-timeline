@@ -417,10 +417,11 @@ export const isFigure = (valueId: string): boolean =>
 
 /**
  * The fewest counts a cue of `valueId` for `marcherId` on `count` is kept at: the library's
- * (`minLengthOf`), and for a figure the counts one whole figure takes from the position they are
- * actually in there (`naturalSpinLength`: a cone's 4 out of front angle and 5 out of anything
- * else), which one number in the library can't say. `withoutCueId` leaves the cue itself out of
- * where they are.
+ * (`minLengthOf`), and for a figure the whole counts one figure takes over the position they are
+ * actually in there (`wholeSpinCounts`: a flutter's 1, and 2 over overhead flat), which one
+ * number in the library can't say. It is the planner's own line between a spin that turns and
+ * one that is too short to (`shortCues`), not the value's starting length. `withoutCueId` leaves
+ * the cue itself out of where they are.
  */
 export function leastLengthFor(
     compiled: CompiledCues,
@@ -443,7 +444,7 @@ export function leastLengthFor(
     if (!isFigure(valueId)) return least;
     return Math.max(
         least,
-        naturalSpinLength({
+        wholeSpinCounts({
             valueId,
             from:
                 count === undefined
@@ -504,15 +505,14 @@ export function cueLeastLength(
 }
 
 /**
- * The natural length in counts of the spin or figure `valueId` over the position `from`: the
- * library's starting length, or more where one whole loop needs more there. A spin that starts
- * from grips of its own changes into them and back out over half a count each (`wholeLoopCounts`,
- * the 3D View's own), so a cone out of carry needs 5 counts and out of its own front angle 4,
- * and a carve, which starts from the choke, always 5. It ends in the position underneath, so
- * both ends are `from`. Never under the value's least length. Null for a value that is not a
- * spin with a move.
+ * The whole counts the spin or figure `valueId` needs to turn one whole loop over the position
+ * `from`, as the 3D View plays it (`wholeLoopCounts`, which knows each move's changes and ways
+ * in and out of a position): a cone or a carve 4, a flutter 1 and 2 over overhead flat, a flag's
+ * double time 1 and 2 over a position it has a way for. It ends in the position underneath, so
+ * both ends are `from`: a cue that ends as another position arrives may need more, which this
+ * doesn't say. Null for a value that is not a spin with a move.
  */
-export function naturalSpinLength({
+export function wholeSpinCounts({
     valueId,
     from = null,
 }: {
@@ -522,11 +522,26 @@ export function naturalSpinLength({
     const move = guardMoveOf(valueId);
     if (move?.kind !== "spin") return null;
     const under = holdOf(move.family, guardPositionOf(from) ?? "up");
-    return Math.max(
-        cueLibraryValue(valueId)?.defaultLength ?? 1,
-        minLengthOf(valueId),
-        Math.ceil(wholeLoopCounts(move, { from: under, to: under }) - 1e-9),
-    );
+    return Math.ceil(wholeLoopCounts(move, { from: under, to: under }) - 1e-9);
+}
+
+/**
+ * The natural length in counts of the spin or figure `valueId` over the position `from`: the
+ * library's starting length, or more where one whole loop needs more there (`wholeSpinCounts`).
+ * Never under the value's least length. Null for a value that is not a spin with a move.
+ */
+export function naturalSpinLength(at: {
+    valueId: string;
+    from?: string | null;
+}): number | null {
+    const whole = wholeSpinCounts(at);
+    return whole === null
+        ? null
+        : Math.max(
+              cueLibraryValue(at.valueId)?.defaultLength ?? 1,
+              minLengthOf(at.valueId),
+              whole,
+          );
 }
 
 /**

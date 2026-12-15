@@ -464,7 +464,7 @@ describe("the Position lane (fork #1297)", () => {
             value: "builtin:equipment.flag",
         };
         const cone = {
-            ...cue(2, 12, "x", { length: 4 }),
+            ...cue(2, 12, "x", { length: 3 }),
             value: "builtin:flag.cone",
         };
         const { container } = renderLane([flag, cone]);
@@ -475,7 +475,7 @@ describe("the Position lane (fork #1297)", () => {
         expect(bar(container, 2).className).not.toMatch(/bg-transparent/);
         expect(bar(container, 2).className).toMatch(/border-2/);
         expect(bar(container, 2).title).toMatch(
-            /^Too short here: it needs 5 counts/,
+            /^Too short here: it needs 4 counts/,
         );
     });
 
@@ -568,10 +568,10 @@ describe("the Position lane (fork #1297)", () => {
         await dragEnd(500 - PPB);
         expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 6 }]);
         expect(toasts).toEqual([]);
-        // down to a count: it stops at the five a cone needs out of carry
+        // down to a count: it stops at the four a cone needs
         await dragEnd(500 - 6 * PPB);
-        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 5 }]);
-        expect(toasts).toEqual(["It needs at least 5 counts to play whole"]);
+        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 4 }]);
+        expect(toasts).toEqual(["It needs at least 4 counts to play whole"]);
     });
 
     it("a flourish's end can't be dragged under the three counts it needs, and its menu greys shorter lengths", async () => {

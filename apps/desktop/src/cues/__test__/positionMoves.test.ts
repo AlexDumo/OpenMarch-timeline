@@ -88,21 +88,19 @@ const natural = (
 const noLabel = () => null;
 
 describe("the length a spin or figure plays whole at (second wave of moves)", () => {
-    it("gives a cone five counts out of another position, and four out of its own front angle", () => {
-        expect(natural([], "flag.cone", 2)).toBe(5);
-        expect(
-            natural([stored(4, "flag.frontAngle", [2])], "flag.cone", 2),
-        ).toBe(4);
-        expect(
-            natural([stored(4, "flag.rightShoulder", [2])], "flag.cone", 2),
-        ).toBe(5);
-    });
-
-    it("gives a carve five counts: it starts from the choke, which is no position", () => {
-        expect(natural([], "flag.carve", 2)).toBe(5);
-        expect(
-            natural([stored(4, "flag.frontAngle", [2])], "flag.carve", 2),
-        ).toBe(5);
+    it("gives a cone and a carve four counts over any position: they need only their loop", () => {
+        for (const key of ["flag.cone", "flag.carve"])
+            for (const under of [
+                null,
+                "flag.frontAngle",
+                "flag.rightShoulder",
+                "flag.slam",
+                "flag.overheadFlat",
+            ])
+                expect(
+                    natural(under ? [stored(4, under, [2])] : [], key, 2),
+                    `${key} over ${under}`,
+                ).toBe(4);
     });
 
     it("keeps the library's length where that already plays a whole figure", () => {
@@ -133,24 +131,11 @@ describe("the length a spin or figure plays whole at (second wave of moves)", ()
         ).toBeGreaterThanOrEqual(1);
     });
 
-    it("a cone moved onto its own front angle takes four counts, and five again when moved off", () => {
+    it("a cone at its natural length keeps it when moved: four counts anywhere", () => {
         const front = stored(16, "flag.frontAngle", [2]);
-        const cone = stored(4, "flag.cone", [2], { length: 5 });
+        const cone = stored(4, "flag.cone", [2], { length: 4 });
         expect(
             followNaturalLength(placeOf([cone, front]), cone, {
-                beatId: beatOf(20),
-            }),
-        ).toEqual({ beatId: beatOf(20), length: 4 });
-        const over = { ...cone, beatId: beatOf(20), length: 4 };
-        expect(
-            followNaturalLength(placeOf([over, front]), over, {
-                beatId: beatOf(4),
-            }),
-        ).toEqual({ beatId: beatOf(4), length: 5 });
-        // one the designer stretched keeps its length
-        const long = { ...cone, length: 9 };
-        expect(
-            followNaturalLength(placeOf([long, front]), long, {
                 beatId: beatOf(20),
             }),
         ).toEqual({ beatId: beatOf(20) });
@@ -367,24 +352,33 @@ describe("a figure's least length is one whole figure from the position undernea
             expect(isFigure(value(key)), key).toBe(false);
     });
 
-    it("a cone needs five counts out of carry and four out of front angle; a carve five; a flourish three", () => {
-        const cone = stored(12, "flag.cone", [2], { length: 5 });
-        expect(least([cone], cone)).toBe(5);
+    it("a cone and a carve need four counts anywhere, a flourish three, a flutter one and two over overhead flat", () => {
         const front = stored(4, "flag.frontAngle", [2]);
+        const overhead = stored(4, "flag.overheadFlat", [2]);
+        const cone = stored(12, "flag.cone", [2], { length: 5 });
+        expect(least([cone], cone)).toBe(4);
         expect(least([front, cone], cone)).toBe(4);
         const carve = stored(12, "flag.carve", [2], { length: 5 });
-        expect(least([front, carve], carve)).toBe(5);
+        expect(least([front, carve], carve)).toBe(4);
         const flourish = stored(12, "sabre.flourish", [4], { length: 3 });
         expect(least([flourish], flourish)).toBe(3);
+        const flutter = stored(12, "flag.flutter", [2], { length: 2 });
+        expect(least([flutter], flutter)).toBe(1);
+        expect(least([overhead, flutter], flutter)).toBe(2);
         // where it would be, for a cue being moved
-        expect(least([front, cone], cone, 2)).toBe(5);
+        expect(least([overhead, flutter], flutter, 2)).toBe(1);
     });
 
     it("is the most any of its performers needs", () => {
-        const front = stored(4, "flag.frontAngle", [2]);
-        const cone = stored(12, "flag.cone", [2, 3], { length: 5 });
-        expect(least([front, cone], cone)).toBe(5);
-        expect(least([front, { ...cone, marcherIds: [2] }], cone)).toBe(5);
+        const overhead = stored(4, "flag.overheadFlat", [2]);
+        const flutter = stored(12, "flag.flutter", [2, 3], { length: 2 });
+        expect(least([overhead, flutter], flutter)).toBe(2);
+        expect(
+            least([overhead, { ...flutter, marcherIds: [3] }], flutter),
+        ).toBe(2);
+        expect(
+            least([overhead, flutter], { ...flutter, marcherIds: [3] }),
+        ).toBe(1);
     });
 
     it("spins and tosses stay free: a count is their least", () => {
@@ -394,20 +388,24 @@ describe("a figure's least length is one whole figure from the position undernea
         }
     });
 
-    it("a cone left too short by a change underneath is not resized: the lane flags it", () => {
-        const front = stored(4, "flag.frontAngle", [2]);
-        const cone = stored(12, "flag.cone", [2], { length: 4 });
+    it("a flutter left too short by a change underneath is not resized: the lane flags it", () => {
+        const overhead = stored(4, "flag.overheadFlat", [2]);
+        const flutter = stored(12, "flag.flutter", [2], { length: 1 });
         const lane = (cues: DatabaseCue[]) => {
             const place = placeOf(cues);
             return positionLane({ ...place, cues: place.cues })
                 .rows.flatMap((r) => r.pieces)
-                .find((p) => p.cueId === cone.id);
+                .find((p) => p.cueId === flutter.id);
         };
-        expect(lane([front, cone])).toMatchObject({ from: 12, to: 16 });
-        expect(lane([front, cone])?.short).toBeUndefined();
-        // front angle deleted: out of carry it needs five. It still plays: not `unfit`
-        expect(lane([cone])).toMatchObject({ from: 12, to: 16, short: 5 });
-        expect(lane([cone])?.unfit).toBeUndefined();
+        expect(lane([flutter])).toMatchObject({ from: 12, to: 13 });
+        expect(lane([flutter])?.short).toBeUndefined();
+        // overhead flat put underneath: there it needs two. It still plays: not `unfit`
+        expect(lane([overhead, flutter])).toMatchObject({
+            from: 12,
+            to: 13,
+            short: 2,
+        });
+        expect(lane([overhead, flutter])?.unfit).toBeUndefined();
     });
 });
 
@@ -433,13 +431,13 @@ describe("the third wave of moves", () => {
                 expect(over(key, spin), `${spin} over ${key}`).toBe(2);
     });
 
-    it("a flutter is a figure of two counts: half a count in, one eight, half a count out", () => {
+    it("a flutter starts at two counts, two eights, and one count of it is a whole one", () => {
         expect(natural([], "flag.flutter", 2)).toBe(2);
         expect(
             natural([stored(4, "flag.frontAngle", [2])], "flag.flutter", 2),
         ).toBe(2);
         const flutter = stored(12, "flag.flutter", [2], { length: 2 });
-        expect(least([flutter], flutter)).toBe(2);
+        expect(least([flutter], flutter)).toBe(1);
         expect(newPositionLength(value("flag.flutter"), null)).toBe(2);
     });
 
@@ -465,12 +463,12 @@ describe("the third wave of moves", () => {
 });
 
 describe("a start edge reads the least length where it lands", () => {
-    // a cone from 12 to 20 out of carry; front angle underneath from 14 on
-    const cone = stored(12, "flag.cone", [2], { length: 8 });
-    const front = stored(14, "flag.frontAngle", [2]);
-    const place = placeOf([cone, front]);
+    // a flutter from 12 to 20 out of carry; overhead flat underneath from 14 on
+    const flutter = stored(12, "flag.flutter", [2], { length: 8 });
+    const overhead = stored(14, "flag.overheadFlat", [2]);
+    const place = placeOf([flutter, overhead]);
     const leastOn = (start: number) =>
-        cueLeastLength(place, cone, beatOf(start));
+        cueLeastLength(place, flutter, beatOf(start));
     const drag = (delta: number, span = { start: 12, length: 8 }) =>
         cueEdgeDrag({
             edge: "start",
@@ -481,31 +479,14 @@ describe("a start edge reads the least length where it lands", () => {
             minLengthAt: leastOn,
         });
 
-    it("needs five where it is and four once it starts in front angle", () => {
-        expect(leastOn(12)).toBe(5);
-        expect(leastOn(16)).toBe(4);
+    it("needs one count where it is and two once it starts over overhead flat", () => {
+        expect(leastOn(12)).toBe(1);
+        expect(leastOn(16)).toBe(2);
     });
 
-    it("dragged later it stops four counts before its end, not five", () => {
+    it("dragged later it stops two counts before its end, not one", () => {
         expect(drag(4)).toEqual({ start: 16, length: 4, end: 20 });
-        expect(drag(7)).toEqual({ start: 16, length: 4, end: 20 });
-    });
-
-    it("dragged back out of front angle it needs five again", () => {
-        // four counts from 16, in front angle: a start on 13 is out of carry
-        const short = { start: 16, length: 4 };
-        expect(drag(-3, short)).toEqual({ start: 13, length: 7, end: 20 });
-        // from 15 to 19, a start pulled to 13 leaves 6: fine; one of 4 from 13 would not be
-        expect(
-            cueEdgeDrag({
-                edge: "start",
-                cue: { start: 12, length: 5 },
-                until: 32,
-                delta: 1,
-                minLength: 5,
-                minLengthAt: () => 5,
-            }),
-        ).toEqual({ start: 12, length: 5, end: 17 });
+        expect(drag(7)).toEqual({ start: 18, length: 2, end: 20 });
     });
 
     it("a drag later never makes a cue that is already too short longer", () => {
@@ -610,40 +591,37 @@ describe("the flag's overhead flat and parallel toss", () => {
             .find((p) => p.cueId === cue.id);
     };
 
-    it("a drop spin over overhead flat takes three counts to turn once, and two anywhere else", () => {
-        expect(natural([overhead], "flag.dropSpin", 2)).toBe(3);
+    it("a drop spin over overhead flat turns its whole two counts, as anywhere else", () => {
+        expect(natural([overhead], "flag.dropSpin", 2)).toBe(2);
         expect(natural([], "flag.dropSpin", 2)).toBe(2);
-        expect(
-            natural([stored(4, "flag.rightShoulder", [2])], "flag.dropSpin", 2),
-        ).toBe(2);
         // right after a parallel toss, caught in overhead flat on 14
         const toss = stored(12, "flag.parallelToss", [2], {
             length: 2,
             settings: { turns: 1 },
         });
-        const place = placeOf([toss]);
-        expect(positionAfter(place.compiled, 2, 14)).toBe(
+        expect(positionAfter(placeOf([toss]).compiled, 2, 14)).toBe(
             value("flag.overheadFlat"),
         );
-        expect(natural([toss], "flag.dropSpin", 2, 14)).toBe(3);
         const spin = stored(14, "flag.dropSpin", [2], { length: 2 });
         expect(
             cueNaturalLength(placeOf([toss, spin]), spin, {
                 beatId: spin.beatId,
             }),
-        ).toEqual({ length: 3, full: 3 });
+        ).toEqual({ length: 2, full: 2 });
+        expect(pieceOf([toss, spin], spin)?.short).toBeUndefined();
     });
 
-    it("at two counts over overhead flat it is flagged as too short, and not anywhere else", () => {
+    it("one count of it doesn't turn, there or anywhere: the planner says so", () => {
         const spin = stored(12, "flag.dropSpin", [2], { length: 2 });
-        expect(pieceOf([overhead, spin], spin)).toMatchObject({ short: 3 });
-        expect(pieceOf([overhead, spin], spin)?.unfit).toBeUndefined();
-        expect(
-            pieceOf([overhead, { ...spin, length: 3 }], spin)?.short,
-        ).toBeUndefined();
+        expect(pieceOf([overhead, spin], spin)?.short).toBeUndefined();
         expect(pieceOf([spin], spin)?.short).toBeUndefined();
-        // one count of a two-count loop over carry doesn't turn either: the planner says so
+        expect(pieceOf([overhead, { ...spin, length: 1 }], spin)).toMatchObject(
+            { short: 2 },
+        );
         expect(pieceOf([{ ...spin, length: 1 }], spin)?.short).toBe(2);
+        expect(
+            pieceOf([overhead, { ...spin, length: 1 }], spin)?.unfit,
+        ).toBeUndefined();
     });
 
     it("stays free to drag and set there: it is no figure", () => {
@@ -678,58 +656,75 @@ describe("the flag's overhead flat and parallel toss", () => {
 });
 
 describe("the lane's too-short flag is the planner's, and agrees with the lane's own least length", () => {
-    // [value, performer, the position underneath (null: the piece's default)]
-    const CASES: [string, number, string | null][] = [
-        ["flag.cone", 2, null],
-        ["flag.cone", 2, "flag.frontAngle"],
-        ["flag.carve", 2, null],
-        ["flag.flutter", 2, null],
-        ["rifle.flourish", 1, null],
-        ["rifle.flourish", 1, "rifle.overheadFlat"],
-        ["sabre.flourish", 4, null],
-        ["flag.dropSpin", 2, "flag.overheadFlat"],
+    // [value, performer, the position underneath (null: the piece's default), the whole counts
+    // one loop takes there]
+    const CASES: [string, number, string | null, number][] = [
+        ["flag.cone", 2, null, 4],
+        ["flag.cone", 2, "flag.frontAngle", 4],
+        ["flag.cone", 2, "flag.overheadFlat", 4],
+        ["flag.carve", 2, null, 4],
+        ["flag.carve", 2, "flag.slam", 4],
+        ["flag.flutter", 2, null, 1],
+        ["flag.flutter", 2, "flag.overheadFlat", 2],
+        ["rifle.flourish", 1, null, 3],
+        ["rifle.flourish", 1, "rifle.overheadFlat", 3],
+        ["sabre.flourish", 4, null, 3],
+        ["flag.dropSpin", 2, null, 2],
+        ["flag.dropSpin", 2, "flag.overheadFlat", 2],
+        ["flag.doubleTime", 2, null, 1],
+        ["flag.doubleTime", 2, "flag.slam", 2],
+        ["flag.doubleTime", 2, "flag.overheadFlat", 2],
     ];
-    const flagAt = (
+    const cuesOf = (
         key: string,
         who: number,
         under: string | null,
         length: number,
     ) => {
         const cue = stored(12, key, [who], { length });
-        const cues = [...(under ? [stored(4, under, [who])] : []), cue];
+        return {
+            cue,
+            cues: [...(under ? [stored(4, under, [who])] : []), cue],
+        };
+    };
+    const flagAt = (
+        key: string,
+        who: number,
+        under: string | null,
+        length: number,
+    ) => {
+        const { cue, cues } = cuesOf(key, who, under, length);
         const place = placeOf(cues);
         return positionLane({ ...place, cues: place.cues })
             .rows.flatMap((r) => r.pieces)
             .find((p) => p.cueId === cue.id)?.short;
     };
 
-    it.each(CASES)("%s for performer %i over %s", (key, who, under) => {
-        const whole = natural(
-            under ? [stored(4, under, [who])] : [],
-            key,
-            who,
-        )!;
-        // the natural length is the fewest whole counts that play a whole loop
-        expect(flagAt(key, who, under, whole)).toBeUndefined();
-        if (whole > 1) expect(flagAt(key, who, under, whole - 1)).toBe(whole);
-    });
-
-    it("a figure's drag limit is the same number", () => {
-        for (const [key, who, under] of CASES.filter(([k]) =>
-            isFigure(value(k)),
-        )) {
-            const cue = stored(12, key, [who], { length: 8 });
-            const cues = [...(under ? [stored(4, under, [who])] : []), cue];
-            const least = cueLeastLength(placeOf(cues), cue, cue.beatId);
-            expect(flagAt(key, who, under, least), key).toBeUndefined();
-            expect(flagAt(key, who, under, least - 1), key).toBe(least);
-        }
-    });
+    it.each(CASES)(
+        "%s for performer %i over %s turns whole at %i counts",
+        (key, who, under, whole) => {
+            // the planner: whole at that length, too short a count under it
+            expect(flagAt(key, who, under, whole)).toBeUndefined();
+            if (whole > 1)
+                expect(flagAt(key, who, under, whole - 1)).toBe(whole);
+            // the lane's natural length always plays whole
+            const { cue, cues } = cuesOf(key, who, under, whole);
+            const full = cueNaturalLength(placeOf(cues), cue, {
+                beatId: cue.beatId,
+            })!.full;
+            expect(full).toBeGreaterThanOrEqual(whole);
+            expect(flagAt(key, who, under, full)).toBeUndefined();
+            // a figure's drag limit and greyed lengths are that same number; a spin's are free
+            expect(cueLeastLength(placeOf(cues), cue, cue.beatId)).toBe(
+                isFigure(value(key)) ? whole : 1,
+            );
+        },
+    );
 
     it("a parallel toss doesn't starve the figure before it: the figure plays whole and the toss is flagged", () => {
-        // a flutter of its two counts, and a parallel toss right behind it: the flutter plays
-        // whole and the toss is left out
-        const flutter = stored(10, "flag.flutter", [2], { length: 2 });
+        // a one-count flutter has no room to spare, and a parallel toss is right behind it: the
+        // flutter plays whole and the toss is left out
+        const flutter = stored(11, "flag.flutter", [2], { length: 1 });
         const toss = stored(12, "flag.parallelToss", [2], {
             length: 1,
             settings: { turns: 1 },

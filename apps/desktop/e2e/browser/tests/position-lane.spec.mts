@@ -555,9 +555,8 @@ test("a toss from the field menu asks its number under its own name, and is one 
     await expect.poll(() => positionCues(show)).toEqual([]);
 });
 
-// A figure is kept long enough to be drawn once from the position underneath: a cone out of
-// carry needs five counts
-test("a cone is placed at five counts over carry, and its end can't be dragged under them", async ({
+// A figure is kept long enough to be drawn once: a cone needs its four counts
+test("a cone is placed at four counts, and its end can't be dragged under them", async ({
     show,
 }) => {
     const { page } = show;
@@ -572,7 +571,7 @@ test("a cone is placed at five counts over carry, and its end can't be dragged u
         /^Position: Flag cone/,
     );
     await page.keyboard.press("Enter");
-    await expect.poll(coneLength).toBe(5);
+    await expect.poll(coneLength).toBe(4);
     const cue = page.getByTestId("position-lane-cue").first();
     await expect(cue).toBeVisible();
     await waitForIdle(page);
@@ -587,12 +586,12 @@ test("a cone is placed at five counts over carry, and its end can't be dragged u
     await page.mouse.move(box.x + box.width / 5, y, { steps: 12 });
     await page.mouse.up();
     await expect(
-        page.getByText("It needs at least 5 counts to play whole"),
+        page.getByText("It needs at least 4 counts to play whole"),
     ).toBeVisible();
     await waitForIdle(page);
-    expect(await coneLength()).toBe(5);
+    expect(await coneLength()).toBe(4);
     await cue.click({ button: "right" });
-    await expect(page.getByTestId("cue-menu-momentary-4")).toHaveAttribute(
+    await expect(page.getByTestId("cue-menu-momentary-2")).toHaveAttribute(
         "aria-disabled",
         "true",
     );
@@ -602,9 +601,9 @@ test("a cone is placed at five counts over carry, and its end can't be dragged u
     );
 });
 
-// The third wave of moves: the flutter is a figure too, half a count in, one eight, half a
-// count out
-test("a flutter is placed at its two counts, and its menu won't take it under them", async ({
+// The third wave of moves: the flutter starts at two counts, two eights, and one count of it is
+// a whole one
+test("a flutter is placed at its two counts, and its menu offers one", async ({
     show,
 }) => {
     const { page } = show;
@@ -626,7 +625,7 @@ test("a flutter is placed at its two counts, and its menu won't take it under th
     await expect(cue).toHaveText("Flutter");
     await waitForIdle(page);
     await cue.click({ button: "right" });
-    await expect(page.getByTestId("cue-menu-momentary-1")).toHaveAttribute(
+    await expect(page.getByTestId("cue-menu-momentary-1")).not.toHaveAttribute(
         "aria-disabled",
         "true",
     );
