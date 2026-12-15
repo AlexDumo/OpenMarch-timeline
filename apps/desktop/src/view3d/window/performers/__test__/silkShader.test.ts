@@ -375,7 +375,7 @@ const CASES: Case[] = [
         mirror: -1,
         cut: 0,
         silk: 18,
-        drive: spun(9, 0.4, 0.3),
+        drive: { ...spun(9, 0.4, 0.3), around: [-0.6, 0.8] },
         wavePhase: 4.1,
         bellyPhase: 0.2,
     },
@@ -395,10 +395,37 @@ const CASES: Case[] = [
         mirror: -1,
         cut: 0,
         silk: 20,
-        drive: { ...tumbling(53, 0.9, 0.3), wag: 0.8 },
+        drive: {
+            ...tumbling(53, 0.9, 0.3),
+            wag: 0.8,
+            around: [0.5, -0.3],
+        },
         wavePhase: 5.0,
         bellyPhase: 1.7,
     },
+    ...(
+        [
+            [1, 0],
+            [-1, 0],
+            [0, -1],
+            [0.2, 0.1],
+        ] as const
+    ).map((around, k) => ({
+        // the air straight against its hang, or nearly: the turn's own way is all `around`'s
+        name: `turned right over, around by ${around.join(", ")}`,
+        size: SIX_FT,
+        mirror: k % 2 ? -1 : 1,
+        cut: 0,
+        silk: 21 + k,
+        drive: {
+            ...silkRestDrive(0.9),
+            hang: [0.6, -0.64, 0.48],
+            drift: [2.4 + 0.3 * k, -2.5, 1.9],
+            around,
+        },
+        wavePhase: 1.1,
+        bellyPhase: 0.6,
+    })),
     {
         name: "the swing cut's mirror image, tumbling, in the third row",
         size: SWING,

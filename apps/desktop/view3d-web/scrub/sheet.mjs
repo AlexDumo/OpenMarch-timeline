@@ -16,7 +16,7 @@
 // --to is the position a spin settles into, when another arrives as its cue ends.
 // --zoom close frames the hands, from the hips to a raised hand, instead of the whole move.
 // --step 0.25 shoots quarter counts; --start and --end (counts from the first click) cut the range.
-// --views front,side,figure picks the rows; figure is the performer from straight above, the silk
+// --views front,side,back,figure picks the rows; figure is the performer from straight above, the silk
 // laid out as a 2D figure's is, 3.2 m across.
 // Without --url it serves the page itself for the run. --software draws with SwiftShader.
 /* eslint-disable no-console -- a command-line script: it reports to the terminal */
