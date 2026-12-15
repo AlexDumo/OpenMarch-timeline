@@ -438,7 +438,8 @@ const dropSpinKey = (
 const RIGHT_WAITS: MoveKey["right"] = SIDE_ARMS.right;
 const LEFT_WAITS: MoveKey["left"] = SIDE_ARMS.left;
 /**
- * A hand a quarter count after it let go at count `at`: two thirds of its
+ * A hand `share` of its way down to the side after it let go at count `at`,
+ * two thirds a quarter count after: that much of its
  * way down to the side, its elbow still out where the choke had it, and
  * its hand not yet turned to the thigh. The trip takes three eighths of a
  * count and the hand turns over the last eighth. All the way down in a
@@ -447,7 +448,11 @@ const LEFT_WAITS: MoveKey["left"] = SIDE_ARMS.left;
  * (the checks allow 0.085) and the left hand turned 44 to 49 degrees in
  * one, or the upper arm 58 to 70 (the arms' limit is 40).
  */
-const lowering = (side: "right" | "left", at: number): MoveKey["right"] => {
+const lowering = (
+    side: "right" | "left",
+    at: number,
+    share = 2 / 3,
+): MoveKey["right"] => {
     const waits = side === "right" ? RIGHT_WAITS : LEFT_WAITS;
     // the hand at the choke as it lets go
     const choke = holdOfPose(
@@ -456,9 +461,9 @@ const lowering = (side: "right" | "left", at: number): MoveKey["right"] => {
     )[side];
     if ("on" in waits) return waits;
     const mix = (a: Vec3, b: Vec3): Vec3 => [
-        a[0] + ((b[0] - a[0]) * 2) / 3,
-        a[1] + ((b[1] - a[1]) * 2) / 3,
-        a[2] + ((b[2] - a[2]) * 2) / 3,
+        a[0] + (b[0] - a[0]) * share,
+        a[1] + (b[1] - a[1]) * share,
+        a[2] + (b[2] - a[2]) * share,
     ];
     return {
         wrist: mix(choke.wrist, waits.wrist),
@@ -467,6 +472,17 @@ const lowering = (side: "right" | "left", at: number): MoveKey["right"] => {
         out: [side === "left" ? 1 : -1, -0.5, 0],
     };
 };
+
+/**
+ * How far forward of the straight line a way out of the overhead flat or
+ * into it carries the pole on the way past the face, meters (`FlagWay.clear`).
+ * Straight, the pole crossed in front of the face and neck 5 in off the
+ * skin, nearer than it is in the overhead flat itself (6.5 in); with this
+ * it is 9 to 11 in off them, and never under 6 (2026-12-15, a first take).
+ */
+const OVERHEAD_CLEAR = 0.1;
+const clearOf = (position: Hold) =>
+    position === OVERHEAD_FLAT ? OVERHEAD_CLEAR : 0;
 
 /** A way of a flag spin out of a position or into one (`wayKeys`). */
 interface FlagWay {
@@ -493,6 +509,12 @@ interface FlagWay {
     moveOver: number;
     /** Counts from the position over which the pivot hand slides along the pole to the loop's station, when that is longer than `moveOver`. */
     slideOver?: number;
+    /**
+     * How far forward of the straight line between the two the pivot hand
+     * carries the pole, meters, at the middle of `moveOver`: round the
+     * front of the face and neck, for a position over the head. Absent: 0.
+     */
+    clear?: number;
     /** Counts from the position over which the other hand goes from the position's grip to what the loop has it doing. Off the pole on the way. */
     handOver: number;
     /**
@@ -664,8 +686,13 @@ function wayKeys(plan: FlagWay): MoveKey[] {
         const wSlide = 1 - smoothstep(gone / (plan.slideOver ?? plan.moveOver));
         const on = onS + wSlide * (onP - onS);
         const pointS = add(k.piece.origin, mul(unit(k.piece.bellAxis), onS));
+        // round the front of the head: quick to get there, since the pole passes the face in the first of the way
+        const round =
+            (plan.clear ?? 0) *
+            Math.sin(Math.PI * Math.min(1, gone / plan.moveOver));
+        const carried = add(mixVec(pointS, pointP, wMove), [0, 0, round]);
         const piece: Hold["instrument"] = {
-            origin: sub(mixVec(pointS, pointP, wMove), mul(toTip, on)),
+            origin: sub(carried, mul(toTip, on)),
             bellAxis: toTip,
             capsAxis: SILK_FACE,
         };
@@ -746,7 +773,8 @@ const waysOf = (
             ...(inAlone && {
                 inAlone: {
                     keys: wayKeys({ ...inAlone, alone: true }),
-                    joins: inAlone.counts,
+                    // a way longer than the loop joins it the next time round
+                    joins: inAlone.counts % keys[keys.length - 1].at,
                 },
             }),
             ...(outAlone && {
@@ -789,6 +817,32 @@ const DROP_SPIN_KEYS: readonly MoveKey[] = [
 ];
 
 /**
+ * The loop's last half count for a way in: the right hand brings the pole
+ * down from over the head to the choke and the left comes straight to it.
+ */
+const DROP_DOWN_KEYS: readonly MoveKey[] = Array.from({ length: 9 }, (_, i) =>
+    dropSpinKey(1.5 + i / 16, RIGHT_HOLDS, LEFT_HOLDS),
+);
+/** The loop with a key an eighth of a count in, for the way in that is the only one: it curves round the head within the first quarter. */
+const DROP_OVER_KEYS: readonly MoveKey[] = [
+    DROP_SPIN_KEYS[0],
+    dropSpinKey(0.125, RIGHT_HOLDS, lowering("left", 0, 1 / 3)),
+    ...DROP_SPIN_KEYS.slice(1),
+];
+/**
+ * The loop's keys for a way out: the first count its own, the left arm by
+ * the side (owner, 2026-12-12), and from silk down the right hand keeps
+ * the pole, where the loop has it let go, since it takes it up over the
+ * head.
+ */
+const DROP_UP_KEYS: readonly MoveKey[] = [
+    ...DROP_SPIN_KEYS.filter((k) => k.at <= 1),
+    ...Array.from({ length: 16 }, (_, i) =>
+        dropSpinKey(1 + (i + 1) / 16, RIGHT_HOLDS, LEFT_HOLDS),
+    ),
+];
+
+/**
  * The drop spin: half a turn a count in the plane across the body,
  * counterclockwise as the performer sees it, silk-down on the odd counts
  * and upright on the even ones. The pole turns about its tab, which stays
@@ -812,40 +866,39 @@ const DROP_SPIN: GuardMove = {
     loop: 2,
     plane: "toaster",
     // The arms come down from over the head: too far for the quarter-count
-    // blend (an arm bone turned 57 degrees in a sample). A count down to
-    // the choke, a quarter turn, and a count back up, three quarters
-    // (`ways`): half a count down, a right forearm turned 43 to 68. Too
-    // short for the ways, half a count to the choke.
+    // blend (an arm bone turned 57 degrees in a sample), so it has ways
+    // (`ways`). Too short for them, half a count to the choke.
     entersFor: { "flag.overheadFlat": 0.5 },
     keys: DROP_SPIN_KEYS,
     ways: waysOf(
         DROP_SPIN_KEYS,
         [OVERHEAD_FLAT],
+        // The overhead flat's line is the loop's own a count and a half in
+        // (4 degrees off it), so the pole turns at the spin's rate all the
+        // way: half a count down to the choke, a quarter turn, and a count
+        // and a half from the choke back up over the head.
         (position, way) => ({
-            keys: DROP_SPIN_KEYS,
+            keys: way === "in" ? DROP_DOWN_KEYS : DROP_UP_KEYS,
             loop: 2,
             position,
             way,
-            counts: 1,
-            // the hand the loop has on the pole through that count
-            pivot: way === "in" ? "left" : "right",
-            // out, the loop's own turn for the first quarter count: a position before it blends into that as into any drop spin
-            turnOver: way === "in" ? 1 : 0.75,
-            moveOver: way === "in" ? 1 : 0.5,
+            counts: way === "in" ? 0.5 : 1.5,
+            pivot: "right",
+            turnOver: 0.5,
+            moveOver: 0.5,
             handOver: 0.5,
-            otherHolds: way === "in" ? RIGHT_HOLDS : LEFT_HOLDS,
+            clear: clearOf(position),
         }),
         // The only way: the other count of the loop, so the loop's own
-        // count plays beside it and a 2-count cue is one whole turn. The
-        // hands are the ones the loop has on the pole through that count.
+        // count plays beside it and a 2-count cue is one whole turn.
         (position, way) => ({
-            keys: DROP_SPIN_KEYS,
+            keys: way === "in" ? DROP_OVER_KEYS : DROP_UP_KEYS,
             loop: 2,
             position,
             way,
             counts: 1,
-            pivot: way === "in" ? "right" : "left",
-            turnOver: way === "in" ? 1 : 0.75,
+            pivot: "right",
+            turnOver: way === "in" ? 1 : 0.5,
             moveOver: way === "in" ? 1 : 0.5,
             // In, the left hand takes three quarters of the count to come
             // down from over the head to what the loop has it doing: over
@@ -853,12 +906,7 @@ const DROP_SPIN: GuardMove = {
             // up for a pole still high, the forearm turning 61 degrees in
             // a sample.
             handOver: way === "in" ? 0.75 : 0.5,
-            // Out, the right hand is on the pole all the way up, as the
-            // way in has the left. In, the left hand goes as the loop has
-            // it (off the pole and down to the side, back on at three
-            // quarters of the count): kept on the pole it is out of reach
-            // while the pole is still over the head.
-            ...(way === "out" && { otherHolds: RIGHT_HOLDS }),
+            clear: clearOf(position),
         }),
     ),
 };
@@ -1003,6 +1051,7 @@ const DOUBLE_TIME: GuardMove = {
         slideOver: 0.6,
         handOver: 0.375,
         fromRest: true,
+        clear: clearOf(position),
     })),
 };
 
@@ -1104,6 +1153,20 @@ const CARVE_KEYS: readonly MoveKey[] = Array.from(
     (_, i) => carveKey(i / 4),
 );
 /**
+ * The same loop keyed every eighth of a count, for its ways through the
+ * overhead flat: they curve round the head within a quarter. The eighths
+ * beside the bottom of each swoop are left out: with them the pole all but
+ * stands there for a quarter count.
+ */
+const CARVE_OVER_KEYS: readonly MoveKey[] = Array.from(
+    { length: CARVE_COUNTS * 8 + 1 },
+    (_, i) => i / 8,
+)
+    .filter((at) => Math.abs((at % 2) - 1) !== 1 / 8)
+    .map(carveKey);
+const carveWayKeys = (position: Hold) =>
+    position === OVERHEAD_FLAT ? CARVE_OVER_KEYS : CARVE_KEYS;
+/**
  * The carve, a first take (2026-12-14): the flag swoops down to one side
  * and then the other, a figure eight with both hands at the tab. From
  * upright the tip falls to the performer's left, down past level and out
@@ -1135,7 +1198,7 @@ const CARVE: GuardMove = {
         CARVE_KEYS,
         [SLAM, OVERHEAD_FLAT],
         (position, way) => ({
-            keys: CARVE_KEYS,
+            keys: carveWayKeys(position),
             loop: CARVE_COUNTS,
             position,
             way,
@@ -1144,19 +1207,21 @@ const CARVE: GuardMove = {
             turnOver: way === "in" ? 0.5 : 1,
             moveOver: 0.5,
             handOver: 1,
+            clear: clearOf(position),
         }),
         // The only way: the other swoop, so the loop's own half plays
         // beside it and a 4-count cue is one whole carve.
         (position, way) => ({
-            keys: CARVE_KEYS,
+            keys: carveWayKeys(position),
             loop: CARVE_COUNTS,
             position,
             way,
             counts: 2,
             pivot: "right",
-            turnOver: way === "in" ? 0.5 : 1,
+            turnOver: way === "in" ? 1 : 0.5,
             moveOver: 0.5,
-            handOver: 1,
+            handOver: 0.75,
+            clear: clearOf(position),
         }),
     ),
 };
@@ -1195,6 +1260,50 @@ function flutterKey(at: number): MoveKey {
     return { at, piece, right: DOUBLE_RIGHT, left: DOUBLE_LEFT };
 }
 
+/** The flutter's loop, one count: a key every sixteenth. */
+const FLUTTER_KEYS: readonly MoveKey[] = Array.from({ length: 17 }, (_, i) =>
+    flutterKey(i / 16),
+);
+/** Two flutters end to end, for a way longer than one. */
+const FLUTTER_TWICE: readonly MoveKey[] = Array.from({ length: 33 }, (_, i) =>
+    flutterKey(i / 16),
+);
+/** A flutter's way out of `position` or into it, `counts` long: the wag goes on as the pole comes down to the choke or goes up from it, over half a count. */
+const flutterWay = (
+    position: Hold,
+    way: "in" | "out",
+    counts: number,
+): FlagWay => ({
+    keys: FLUTTER_TWICE,
+    loop: 2,
+    position,
+    way,
+    counts,
+    pivot: "right",
+    // quicker than the hands, so the first wag to the left shows and the last does
+    turnOver: 0.375,
+    moveOver: 0.5,
+    // the left hand lets go where the wag is slowest, out at a side: in the middle of the snap it was thrown off the pole (the wrist jumped 0.012 m)
+    handOver: way === "in" ? 0.5 : 0.75,
+    clear: clearOf(position),
+});
+/**
+ * The positions whose pole is tipped further from upright than the
+ * flutter wags it (the angles, the flats, a slam): out of one or into it
+ * the pole's own way up and back down is bigger than the wag, so one eight
+ * reads as a lift, a wag and a drop. Two counts, two eights, is the least
+ * that reads as a flutter (2026-12-15, a first take).
+ */
+const FLUTTER_FAR = {
+    "flag.frontAngle": 2,
+    "flag.backAngle": 2,
+    "flag.rightAngle": 2,
+    "flag.leftAngle": 2,
+    "flag.flatRight": 2,
+    "flag.flatLeft": 2,
+    "flag.slam": 2,
+};
+
 /**
  * The flutter, a first take (2026-12-14): the pole stands near upright in
  * front of the body, both hands at the choke, and the lower hand rocks it
@@ -1207,8 +1316,11 @@ function flutterKey(at: number): MoveKey {
  * way, which read in the app as the silk billowing on its own.)
  *
  * Its first key is the choke, as double time's is, and it wags from its
- * first click; out of the overhead flat it changes to the choke over half
- * a count first (`entersFor`).
+ * first click. Between two upright positions a count of it is whole; out
+ * of or into any other two counts are (`wholeLoops`). Out of the overhead
+ * flat the pole comes down wagging, and goes back up the same way
+ * (`ways`); too short for that, it changes to the choke over half a count
+ * (`entersFor`).
  */
 const FLUTTER: GuardMove = {
     id: "flag.flutter",
@@ -1217,8 +1329,17 @@ const FLUTTER: GuardMove = {
     lead: 0,
     loop: 1,
     plane: "toaster",
+    wholeLoops: FLUTTER_FAR,
     entersFor: { "flag.overheadFlat": 0.5 },
-    keys: Array.from({ length: 17 }, (_, i) => flutterKey(i / 16)),
+    keys: FLUTTER_KEYS,
+    ways: waysOf(
+        FLUTTER_KEYS,
+        [OVERHEAD_FLAT],
+        (position, way) => flutterWay(position, way, 1),
+        // The only way: a count and a half, so with the half of the loop
+        // beside it a whole cue is two eights, as with a way at each end.
+        (position, way) => flutterWay(position, way, 1.5),
+    ),
 };
 
 const FOOT = 0.3048;
