@@ -636,6 +636,14 @@ function spinPlan(
 }
 
 /**
+ * Counts a spin without `enters` takes to change between `hold` and its
+ * first key's pose, for a position too far from its loop for the
+ * quarter-count blend (`GuardMove.entersFor`); 0 for any other.
+ */
+const farChange = (move: GuardMove, hold: Hold): number =>
+    move.entersFor?.[hold.state] ?? 0;
+
+/**
  * The counts a spin needs to turn one whole loop out of `from` and back
  * into `to`. Without `enters` that is its loop. A spin that enters adds a
  * change of `enters` counts at each end that is not its first key's own
@@ -653,7 +661,8 @@ export function wholeLoopCounts(
 ): number {
     if (move.kind !== "spin") return 0;
     const loop = move.loop ?? 0;
-    if (move.enters === undefined) return loop;
+    if (move.enters === undefined)
+        return loop + farChange(move, from) + farChange(move, to);
     const enters = move.enters;
     // long enough for any way, so the plan says which ends have one
     const { changeIn, changeOut, wayIn, wayOut } = spinPlan(move, enters, {
@@ -794,25 +803,50 @@ function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
     const { length } = ctx;
     const loop = move.loop ?? 0;
     const plane = move.plane ?? "toaster";
+    // a change at an end that is too far for the blend (`GuardMove.entersFor`); none anywhere else
+    const [changeIn, changeOut] = [ctx.from, ctx.to].map((hold) =>
+        Math.min(farChange(move, hold), length / 2),
+    );
+    const [starts, ends] = [changeIn, length - changeOut];
+    const room = ends - starts;
     // whole loops only, so it stops as it started; what is left of the cue it holds
-    const spun = loop > 0 ? Math.floor(length / loop + 1e-9) * loop : 0;
-    const spinning = t > 0 && t < spun;
+    const spun = loop > 0 ? Math.floor(room / loop + 1e-9) * loop : 0;
+    const spinning = t > starts && t < starts + spun;
     const sample = (hold: Hold, on: Pose["on"]): MoveSample => ({
         hold,
         inAir: false,
         on,
-        turnRate: spinning ? loopRate(move, loop, plane, t) : 0,
+        turnRate: spinning ? loopRate(move, loop, plane, t - starts) : 0,
         plane,
     });
     const [from, to] = [poseOfHold(ctx.from), poseOfHold(ctx.to)];
     if (t <= 0) return sample(ctx.from, from.on);
     if (t >= length) return sample(ctx.to, to.on);
-    const blend = Math.min(SPIN_BLEND, length / 2);
     // the loop's pose at count `x` of the cue: standing in its first key once the whole loops are done
     const track = (x: number) =>
-        trackPose(move.keys, x > 0 && x < spun ? x % loop : 0);
+        trackPose(
+            move.keys,
+            x > starts && x < starts + spun ? (x - starts) % loop : 0,
+        );
+    if (t < starts) {
+        const { hold, on } = changeSample(
+            ctx.from,
+            holdOfPose(track(0), ctx.to),
+            t / changeIn,
+        );
+        return sample(hold, on);
+    }
+    if (t > ends) {
+        const { hold, on } = changeSample(
+            holdOfPose(track(0), ctx.to),
+            ctx.to,
+            (t - ends) / changeOut,
+        );
+        return sample(hold, on);
+    }
+    const blend = Math.min(SPIN_BLEND, room / 2);
     let pose = track(t);
-    if (t < blend)
+    if (changeIn === 0 && t < blend)
         pose = blendPose(
             (x) => [
                 from,
@@ -823,7 +857,7 @@ function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
             [0, blend],
             t,
         );
-    else if (t > length - blend)
+    else if (changeOut === 0 && t > length - blend)
         pose = blendPose(
             (x) => [
                 track(x),

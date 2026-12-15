@@ -33,6 +33,8 @@ const IDS = [
     "builtin:flag.carve",
     "builtin:flag.flutter",
     "builtin:flag.toss45",
+    "builtin:flag.overheadFlat",
+    "builtin:flag.parallelToss",
 ];
 
 describe("the flag's cue values", () => {
@@ -51,6 +53,30 @@ describe("the flag's spins", () => {
         expect(length("cone")).toEqual(["momentary", 4]);
         expect(length("carve")).toEqual(["momentary", 4]);
         expect(length("flutter")).toEqual(["momentary", 2]);
+    });
+});
+
+describe("the flag's overhead flat and parallel toss", () => {
+    it("the overhead flat is a position, placeable on its own", () => {
+        expect(cueLibraryValue("builtin:flag.overheadFlat")).toMatchObject({
+            name: "Overhead flat",
+            label: "Overhead",
+        });
+        expect(cueLibraryValue("builtin:flag.overheadFlat")?.natural).not.toBe(
+            "momentary",
+        );
+    });
+
+    it("the parallel toss is momentary, a count long unless its cue says, thrown by a number from 1 to 3", () => {
+        const toss = cueLibraryValue("builtin:flag.parallelToss");
+        expect(toss).toMatchObject({
+            name: "Parallel toss",
+            label: "Parallel",
+            natural: "momentary",
+            defaultLength: 1,
+        });
+        const turns = toss?.settings?.find((f) => f.key === "turns");
+        expect(turns).toMatchObject({ kind: "number", min: 1, max: 3 });
     });
 });
 

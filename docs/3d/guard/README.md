@@ -12,9 +12,9 @@ Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
 number (`rifle.toss`), its parallel toss (`rifle.parallelToss`, 1 to 3), the rifle's drop spin and left spin and their
 double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
 `rifle.leftDoubleTime`) and its flourish (`rifle.flourish`, an invented
-form; [rifle.md](rifle.md) has the rifle's own notes); the flag's ten positions (carry, the default, to slam), its
+form; [rifle.md](rifle.md) has the rifle's own notes); the flag's ten positions (carry, the default, to slam) and its overhead flat, its
 drop spin, its toss by number (`flag.toss`, 1 to 4), its pop
-(`flag.pop`), double time, cone, carve, flutter and 45 toss ([flag.md](flag.md)); and the sabre's right flat, left flat and
+(`flag.pop`), double time, cone, carve, flutter, 45 toss and parallel toss (`flag.parallelToss`, 1 to 3; [flag.md](flag.md)); and the sabre's right flat, left flat and
 vertical, its drop spin, left spin and flourish, its hilt toss by number
 (`sabre.toss`, 1 to 10) and its blade toss (`sabre.bladeToss`, 1 to 3;
 [sabre.md](sabre.md)). Counts and technique rules are in
@@ -191,7 +191,8 @@ key needs at least one hand on the piece. Keys are strictly in order.
   whose piece comes into the hands inside its prep has the prep there is
   left, as a move right behind another has: `heldHornEvents`.)
 - `minPrep`: the least prep, in counts, the toss can be thrown with (the
-  rifle's parallel toss: 0.5; coordinator, 2026-12-14, a first take).
+  rifle's parallel toss: 0.5; the flag's: 0.75; coordinator, 2026-12-14,
+  first takes).
   Absent: none. See "A least prep" below.
 - `dip`: for a toss that dips on the count before its release, how far,
   in degrees below level on the tip's side (the rifle toss: 45). It records
@@ -265,6 +266,15 @@ and is still on the catch grips on time.
   own position the spin turns from its first click to its last, with no
   blend. Use it when a quarter-count blend can't get the hands there: when
   they trade faces of the piece ([rifle.md](rifle.md)).
+- `entersFor`: optional, only without `enters`, for a spin that blends in
+  and out of every position but a few too far from its loop (the flag's
+  drop spin: the overhead flat, half a count). It maps a position's id to
+  counts. Out of such a position the performer changes to the spin's first
+  key over those counts, as a change of position goes, and the spin turns
+  from there; into one, the same over the cue's last counts. Each end is
+  on its own: the other end, and the spin over any other two positions,
+  blends over its quarter count as it always did. `wholeLoopCounts` adds
+  those counts for each such end.
 - `ways`: optional, only with `enters`, for a spin that can turn its way
   in from another position and out to it (`SpinWays` in `move.ts`; the
   rifle's spins over its other flat). `positions` has an `in` and an
@@ -677,6 +687,5 @@ it so in a comment on the move and with a dated line in
   length for a transition the toss covered.
 - **A spin's arriving position is not played by its own transition.** The
   spin's last quarter count takes its place.
-- **Positions and moves not built:** the flag's parallel toss and the overhead flat it
-  needs ([flag.md](flag.md)). It has no cue value. A toss or spin
-  value with no move would keep the hold underneath.
+- **A toss or spin value with no move** would keep the hold underneath.
+  There is none now.

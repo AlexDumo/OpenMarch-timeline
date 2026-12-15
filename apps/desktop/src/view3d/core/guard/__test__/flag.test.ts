@@ -20,8 +20,13 @@ import {
     type HoldRef,
 } from "../index";
 import { palmOf, poseOfHold } from "../pose";
-import { naturalCounts, sampleMove, type MoveContext } from "../sample";
-import { checkMove } from "./checkMove";
+import {
+    naturalCounts,
+    sampleMove,
+    wholeLoopCounts,
+    type MoveContext,
+} from "../sample";
+import { checkMove, shortPreps } from "./checkMove";
 
 const POSITIONS = GUARD_FAMILIES.flag.positions;
 /** Every hold a flag performer can be in: the default and each position. */
@@ -58,7 +63,7 @@ function offPole(h: Hold, wrist: Vec3): number {
 }
 
 describe("the flag's positions", () => {
-    it("are the ten of the first move set", () => {
+    it("are the ten of the first move set and the overhead flat", () => {
         expect(Object.keys(POSITIONS)).toEqual([
             "flag.carry",
             "flag.rightShoulder",
@@ -70,6 +75,7 @@ describe("the flag's positions", () => {
             "flag.flatRight",
             "flag.flatLeft",
             "flag.slam",
+            "flag.overheadFlat",
         ]);
     });
 
@@ -384,6 +390,9 @@ describe("the flag drop spin", () => {
 
     it("out of a position the right hand brings the pole down to the spin and the left lets go, in the first quarter count", () => {
         for (const from of REFS) {
+            // the overhead flat is too far for that: half a count, both
+            // hands on, in its own test
+            if (from === "flag.overheadFlat") continue;
             const h = holdOf("flag", from);
             const s = (t: number) => sampleMove(SPIN, ctx(2, h), t);
             for (const t of [0.05, 0.125, 0.2]) {
@@ -762,6 +771,163 @@ describe("the flag flutter", () => {
             expect(lean(at(t).hold)).toBeLessThan(25);
             expect(dist(at(t).hold.right.wrist, still)).toBeLessThan(0.03);
         }
+    });
+});
+
+describe("the flag's overhead flat", () => {
+    const OVERHEAD = position("overheadFlat");
+
+    it("holds the pole over the head, the flats' 4 degrees off level, 8 in forward of straight up, the tip to the performer's right", () => {
+        const { bellAxis } = OVERHEAD.instrument;
+        expect(bellAxis[0]).toBeLessThan(-0.99);
+        expect(Math.abs(bellAxis[2])).toBeLessThan(1e-9);
+        expect(along(OVERHEAD, 0.15)[1]).toBeCloseTo(1.8, 2);
+        for (const on of [BOTTOM_CAP, 0, TIP]) {
+            const [, y, z] = along(OVERHEAD, on);
+            expect(y).toBeGreaterThan(1.74);
+            expect(z).toBeCloseTo(0.2, 2);
+        }
+        // over the head itself it clears the top of it (1.76 m)
+        expect(along(OVERHEAD, -0.07)[1]).toBeGreaterThan(1.78);
+    });
+
+    it("has both hands on the pole a shoulder's width apart, the arms up and bent", () => {
+        expect(poseOfHold(OVERHEAD).on).toEqual({ right: true, left: true });
+        expect(station(OVERHEAD, OVERHEAD.right)).toBeCloseTo(0.15, 2);
+        expect(station(OVERHEAD, OVERHEAD.left)).toBeCloseTo(-0.29, 2);
+        for (const [arm, shoulder] of [
+            [OVERHEAD.right, SHOULDER_R],
+            [OVERHEAD.left, SHOULDER_L],
+        ] as const) {
+            expect(arm.wrist[1]).toBeGreaterThan(shoulder[1] + 0.3);
+            expect(dist(arm.wrist, shoulder)).toBeLessThan(
+                UPPER_ARM + FOREARM - 0.03,
+            );
+        }
+    });
+
+    it("a drop spin out of it changes to the choke over half a count and turns from there, and into it stops upright half a count before the end", () => {
+        expect(SPIN.entersFor).toEqual({ "flag.overheadFlat": 0.5 });
+        const out = (t: number) =>
+            sampleMove(SPIN, { length: 3, from: OVERHEAD, to: UP }, t);
+        expect(out(0.25).turnRate).toBe(0);
+        expect(out(0.5).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
+        expect(out(1).turnRate).toBeCloseTo(0.5, 6);
+        // one count on from the choke: silk down
+        expect(out(1.5).hold.instrument.bellAxis[1]).toBeLessThan(-0.999);
+        const into = (t: number) =>
+            sampleMove(SPIN, { length: 3, from: UP, to: OVERHEAD }, t);
+        // its other end still leaves the position over a quarter count, turning
+        expect(into(0.1).turnRate).toBeCloseTo(0.5, 6);
+        expect(into(2.5).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
+        expect(into(2.75).turnRate).toBe(0);
+        expect(into(3).hold).toEqual(OVERHEAD);
+        expect(wholeLoopCounts(SPIN, { from: OVERHEAD, to: OVERHEAD })).toBe(3);
+        expect(wholeLoopCounts(SPIN, { from: UP, to: UP })).toBe(2);
+        expect(wholeLoopCounts(SPIN, { from: OVERHEAD, to: UP })).toBe(2.5);
+        // a cue with no room for a turn waits at the choke
+        const short = (t: number) =>
+            sampleMove(SPIN, { length: 2, from: OVERHEAD, to: UP }, t);
+        for (const t of [0.5, 1, 1.5]) {
+            expect(short(t).turnRate).toBe(0);
+            expect(short(t).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
+        }
+    });
+
+    it("every other flag move passes the move checks out of it and into it", () => {
+        for (const move of Object.values(GUARD_FAMILIES.flag.moves)) {
+            if (move.id === "flag.parallelToss") continue;
+            if (move.ends !== undefined) {
+                checkMove(move, {
+                    from: OVERHEAD,
+                    to: holdOf("flag", move.ends as HoldRef),
+                });
+                continue;
+            }
+            for (const ref of REFS) {
+                checkMove(move, { from: OVERHEAD, to: holdOf("flag", ref) });
+                checkMove(move, { from: holdOf("flag", ref), to: OVERHEAD });
+            }
+        }
+    });
+});
+
+describe("the flag parallel toss", () => {
+    const PARALLEL = guardMoveOf("builtin:flag.parallelToss")!;
+    const OVERHEAD = position("overheadFlat");
+    const toss = (turns: number, from = UP): MoveContext => {
+        const c: MoveContext = { length: 1, turns, from, to: OVERHEAD };
+        c.length = naturalCounts(PARALLEL, c, 0.5);
+        return c;
+    };
+
+    it("passes the move checks out of every position, for every number at its natural length at 90, 120 and 180 bpm and a count either side, with every prep down to its least", () => {
+        for (const ref of REFS) {
+            const from = holdOf("flag", ref);
+            for (const turns of [1, 2, 3])
+                for (const bpm of [90, 120, 180]) {
+                    const natural = naturalCounts(
+                        PARALLEL,
+                        { from, to: OVERHEAD, turns },
+                        60 / bpm,
+                    );
+                    checkMove(PARALLEL, {
+                        from,
+                        to: OVERHEAD,
+                        turns: [turns],
+                        lengths: [
+                            Math.max(1, natural - 1),
+                            natural,
+                            natural + 1,
+                        ],
+                    });
+                }
+        }
+    });
+
+    it("is never thrown with less than three quarters of a count of prep", () => {
+        expect(PARALLEL.minPrep).toBe(0.75);
+        expect(Math.min(...shortPreps(PARALLEL).map((p) => p ?? 9))).toBe(0.75);
+    });
+
+    it("leaves the hands level over the head and stays over it all the way round, by its number to 9, 13 and 17 ft", () => {
+        expect(PARALLEL.air).toMatchObject({
+            turns: "setting",
+            turnSign: -1,
+            plane: "parallel",
+        });
+        [9, 13, 17].forEach((feet, i) => {
+            const c = toss(i + 1);
+            expect(peakOf(PARALLEL, c) / FOOT).toBeCloseTo(feet, 1);
+            expect(sampleMove(PARALLEL, c, 0).hold.instrument).toEqual(
+                OVERHEAD.instrument,
+            );
+            for (let t = 0; t <= c.length; t += 1 / 30) {
+                const { hold: h } = sampleMove(PARALLEL, c, t);
+                expect(Math.abs(h.instrument.bellAxis[1])).toBeLessThan(0.08);
+                for (const on of [BOTTOM_CAP, 0, TIP])
+                    expect(along(h, on)[1]).toBeGreaterThan(1.74);
+            }
+        });
+    });
+
+    it("turns clockwise seen from above, the tip going back first, and is caught exactly in the overhead flat, where the performer stays", () => {
+        expect(PARALLEL.ends).toBe("flag.overheadFlat");
+        const c = toss(2, position("flatLeft"));
+        const [release, after] = [0, 0.15].map(
+            (t) => sampleMove(PARALLEL, c, t).hold.instrument.bellAxis,
+        );
+        expect(release[0]).toBeLessThan(-0.99);
+        expect(after[2]).toBeLessThan(-0.2);
+        expect(sampleMove(PARALLEL, c, c.length).hold).toEqual(OVERHEAD);
+        expect(sampleMove(PARALLEL, c, c.length + 2).hold).toEqual(OVERHEAD);
+    });
+
+    it("is wound back at the lower chest on the count before, in the overhead flat's grips", () => {
+        const lock = sampleMove(PARALLEL, toss(1), -1).hold;
+        expect(Math.abs(station(lock, lock.right) - 0.15)).toBeLessThan(0.03);
+        expect(along(lock, 0.15)[1]).toBeCloseTo(1.2, 2);
+        expect(lock.instrument.bellAxis[2]).toBeGreaterThan(0.1); // the tip forward
     });
 });
 

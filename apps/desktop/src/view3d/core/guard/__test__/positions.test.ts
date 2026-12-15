@@ -269,13 +269,13 @@ describe("guard moves", () => {
         }
     });
 
-    it("only the rifle's parallel toss declares a least prep, and every other toss passes with none", () => {
+    it("only the two parallel tosses declare a least prep, and every other toss passes with none", () => {
         const tosses = Object.values(GUARD_FAMILIES).flatMap(({ moves }) =>
             Object.values(moves).filter((m) => m.kind === "toss"),
         );
         expect(
             tosses.filter((m) => m.minPrep !== undefined).map((m) => m.id),
-        ).toEqual(["rifle.parallelToss"]);
+        ).toEqual(["flag.parallelToss", "rifle.parallelToss"]);
         for (const move of tosses) {
             if (move.minPrep !== undefined) {
                 // no shorter than its least, and never none
