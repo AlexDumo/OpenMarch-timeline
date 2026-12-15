@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
     SILK_BODY,
+    SILK_FIGURE,
     SILK_CUT_SAMPLES,
     SILK_GRID,
     SILK_LIFT_SPEED,
@@ -547,23 +548,45 @@ describe("silk wave", () => {
         expect(around).toBeGreaterThan(200);
     });
 
-    it("measures the body as a round about the performer's upright: legs, then the wider trunk and head", () => {
+    it("measures the body: legs, a trunk wider across than deep, a rounded top and a head", () => {
         const n = [0, 0, 0];
-        // the performer stands at the silk frame's origin, upright
+        // the performer stands at the silk frame's origin, upright, 2 m tall, shoulders along X
         const d = { ...silkRestDrive(0.9), body: [0, 0, 0, 2] };
         const B = SILK_BODY;
-        // by the shin: the legs' reach
-        expect(silkClear([0.5, 0.4, 0], d, n)).toBeCloseTo(0.5 - B.legs * 2, 9);
+        // beside the shin: the legs' reach across
+        expect(silkClear([0.5, 0.4, 0], d, n)).toBeCloseTo(
+            0.5 - B.legs[0] * 2,
+            9,
+        );
         expect(n).toEqual([1, 0, 0]);
-        // by the chest: the trunk's
+        // behind the chest: the trunk's depth, less than its reach across
         expect(silkClear([0, 1.4, -0.1], d, n)).toBeCloseTo(
-            0.1 - B.trunk * 2,
+            0.1 - B.trunk[1] * 2,
             9,
         );
         expect(n).toEqual([0, 0, -1]);
-        // over the head: from the top of the upright
+        expect(silkClear([0.2, 1.4, 0], d, n)).toBeCloseTo(
+            0.2 - B.trunk[0] * 2,
+            9,
+        );
+        // on the surface between, 0: out from the upright
+        const a = B.trunk[0] * 2 * Math.SQRT1_2;
+        const b = B.trunk[1] * 2 * Math.SQRT1_2;
+        expect(silkClear([a, 1.4, b], d, n)).toBeCloseTo(0, 9);
+        expect(n[1]).toBeCloseTo(0, 9);
+        expect(n[0] / n[2]).toBeCloseTo(a / b, 9);
+        // shoulders another way: the body turns with `side`
+        expect(
+            silkClear([0, 1.4, 0.2], { ...d, side: [0, 0, 1] }, n),
+        ).toBeCloseTo(0.2 - B.trunk[0] * 2, 9);
+        // inside the head, and over it
+        expect(silkClear([0.05, B.head * 2, 0], d, n)).toBeCloseTo(
+            0.05 - B.headSize * 2,
+            9,
+        );
+        expect(n).toEqual([1, 0, 0]);
         expect(silkClear([0, 2.5, 0], d, n)).toBeCloseTo(
-            2.5 - B.top * 2 - B.trunk * 2,
+            2.5 - (B.head + B.headSize) * 2,
             9,
         );
         expect(n).toEqual([0, 1, 0]);
@@ -571,6 +594,31 @@ describe("silk wave", () => {
         expect(silkClear([0, 1, 0], silkRestDrive(0.9), n)).toBeGreaterThan(
             1000,
         );
+    });
+
+    it("draws a figure's silk as a symbol: a short fly, near its performer", () => {
+        const F = SILK_FIGURE;
+        // a level pole pointing away from a performer 0.3 m off its hoist's bottom
+        const body = [0, -1.2, 0, 1.75];
+        const base = { ...silkRestDrive(0.9, [1, 0, 0]), hang: [0, 0, 1] };
+        const drawn = (u: number, v: number, fan: number) =>
+            at(u, v, { ...SIX_FT, drive: { ...base, body, fan } }).p;
+        for (const v of [0, 0.5, 1])
+            for (const u of [0.25, 0.5, 1]) {
+                const p = drawn(u, v, F.fan);
+                // no farther from the performer's upright (along the pole here) than the reach
+                expect(Math.hypot(p[1] + 1.2, p[2])).toBeLessThan(
+                    F.reach + 1e-9,
+                );
+                // nor from its place on the hoist than the short fly
+                const h = drawn(0, v, F.fan);
+                expect(
+                    Math.hypot(p[0] - h[0], p[1] - h[1], p[2] - h[2]),
+                ).toBeLessThan(F.fly + 1e-9);
+            }
+        // the 3D view's silk, never fanned, is as long as it is cut
+        const full = drawn(1, 0.5, 0);
+        expect(Math.hypot(full[0], full[2])).toBeGreaterThan(1);
     });
 
     it("has settled once the pole has been still for all it remembers", () => {
@@ -955,12 +1003,33 @@ describe("silk wave", () => {
         // the open pull, the closest hang, and the body's measures, where the shader spells them
         const f = (x: number) => x.toFixed(6);
         expect(SILK_WAVE_SHADER).toContain(
-            `to.z += f.face * ${f(P.open)} * f.weight * smoothstep(${f(P.maxHang)}, 1.0, abs(to.y));`,
+            `float laid = ${f(P.open)} * smoothstep(${f(P.maxHang)}, 1.0, abs(to.y));`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(
+            `float lead = clamp((slowest - ${f(P.leadAir[0])}) / ${f(P.leadAir[1] - P.leadAir[0])}, 0.0, 1.0);`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(
+            `float take = clamp((length(v[0]) - ${f(P.takeAir[0])}) / ${f(P.takeAir[1] - P.takeAir[0])}, 0.0, 1.0);`,
         );
         const B = SILK_BODY;
-        expect(SILK_WAVE_SHADER).toContain(`0.0, ${f(B.top)} * h);`);
+        expect(SILK_WAVE_SHADER).toContain(`0.0, ${f(B.shoulders)} * h);`);
         expect(SILK_WAVE_SHADER).toContain(
-            `mix(${f(B.legs)}, ${f(B.trunk)}, smoothstep(${f(B.hips[0])} * h, ${f(B.hips[1])} * h, t)) * h;`,
+            `float blend = smoothstep(${f(B.hips[0])} * h, ${f(B.hips[1])} * h, tc);`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(
+            `float across = mix(${f(B.legs[0])}, ${f(B.trunk[0])}, blend) * h;`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(
+            `float deep = mix(${f(B.legs[1])}, ${f(B.trunk[1])}, blend) * h;`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(`- ${f(B.head)} * h * up;`);
+        expect(SILK_WAVE_SHADER).toContain(
+            `float head = hx - ${f(B.headSize)} * h;`,
+        );
+        const F = SILK_FIGURE;
+        expect(SILK_WAVE_SHADER).toContain(`min(1.0, ${f(F.fly)} / fly)`);
+        expect(SILK_WAVE_SHADER).toContain(
+            `far > ${f(F.reach)} ? p - o * (1.0 - ${f(F.reach)} / far) : p;`,
         );
         expect(SILK_WAVE_SHADER).toContain(`min(out_ / ${f(B.fade)}, 1.0)`);
         expect(SILK_WAVE_SHADER).toContain(`const int STEPS = ${P.steps};`);

@@ -22,12 +22,12 @@
  *   antialiased edge (alpha to coverage).
  * - No shadows at any quality (props-spec.md section 7, "Rendering").
  * - Each silk's drive (`silkDrive.ts`: where its pole was a moment ago,
- *   which way the ground is, how its performer travels) and wave phases are
- *   written from the count alone into a small float texture, eleven texels a
- *   silk, so a scrub back to a count draws the same silks as playing there.
+ *   which way the ground is, how its performer travels, where their body
+ *   stands) and wave phases are written from the count alone into a small
+ *   float texture, thirteen texels a silk, so a scrub back to a count draws the same silks as playing there.
  *   A texture, not attributes: the compiled program uses 14 of the 16 vertex
  *   attribute slots WebGL2 guarantees (the instance matrix takes four), and
- *   a drive is eleven more.
+ *   a drive is thirteen more.
  * - A silk stops at the ground under its performer's feet.
  */
 import * as THREE from "three";

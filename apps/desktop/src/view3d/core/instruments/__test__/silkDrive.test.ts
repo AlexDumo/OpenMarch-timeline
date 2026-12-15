@@ -260,8 +260,8 @@ describe("silkSpread", () => {
 });
 
 describe("the drive texture", () => {
-    it("holds a drive and its phases in twelve texels, and reads them back", () => {
-        expect(SILK_DRIVE_TEXELS).toBe(12);
+    it("holds a drive and its phases in thirteen texels, and reads them back", () => {
+        expect(SILK_DRIVE_TEXELS).toBe(13);
         const d: SilkDriveInput = {
             tops: [0, 1, 2, 3, 4].map((j) => [100 + j, 110 + j, 120 + j]),
             bottoms: [0, 1, 2, 3, 4].map((j) => [200 + j, 210 + j, 220 + j]),
@@ -271,6 +271,7 @@ describe("the drive texture", () => {
             hang: [22, 23, 24],
             body: [25, 26, 27, 28],
             fan: 29,
+            side: [30, 31, 32],
         };
         const data = new Float32Array(SILK_DRIVE_FLOATS * 3);
         writeSilkDrive(data, SILK_DRIVE_FLOATS, d, 19, 20);
@@ -287,15 +288,17 @@ describe("the drive texture", () => {
             new Array(SILK_DRIVE_FLOATS).fill(0),
         );
         // texel by texel, as the shader unpacks them
-        expect(Array.from(data.subarray(48, 96))).toEqual([
+        expect(
+            Array.from(data.subarray(SILK_DRIVE_FLOATS, 2 * SILK_DRIVE_FLOATS)),
+        ).toEqual([
             // the tops, with the drift and the phases
             100, 110, 120, 16, 101, 111, 121, 17, 102, 112, 122, 18, 103, 113,
             123, 19, 104, 114, 124, 20,
             // the bottoms, with the way down and the height
             200, 210, 220, 13, 201, 211, 221, 14, 202, 212, 222, 15, 203, 213,
             223, 21, 204, 214, 224, 29,
-            // the hang, and the body with its height
-            22, 23, 24, 0, 25, 26, 27, 28,
+            // the hang, the body with its height, and the way across it
+            22, 23, 24, 0, 25, 26, 27, 28, 30, 31, 32, 0,
         ]);
         // a silk with no ground under it is given one far below, and one with no hang of its
         // own the hang from its pole as it stands: a mirror image's out of its other face
@@ -307,10 +310,13 @@ describe("the drive texture", () => {
             expect(data[40 + k]).toBeCloseTo(hang[k], 6);
         writeSilkDrive(data, 0, bare, 0, 0, -1);
         expect(data[42]).toBeCloseTo(-hang[2], 6);
-        // and no body
-        expect(Array.from(data.subarray(44, 48))).toEqual([0, 0, 0, 0]);
+        // and no body, across the silk's own X
+        expect(Array.from(data.subarray(44, 52))).toEqual([
+            0, 0, 0, 0, 1, 0, 0, 0,
+        ]);
         const glsl = silkDriveShader(256);
-        expect(glsl).toContain("(silk % 256) * 12");
+        expect(glsl).toContain("(silk % 256) * 13");
+        expect(glsl).toContain("d.side = texelFetch(");
         expect(glsl).toContain("d.body = texelFetch(");
         expect(glsl).toContain("d.top[j] = a.xyz;");
         expect(glsl).toContain("phases = vec2(top[3], top[4]);");
