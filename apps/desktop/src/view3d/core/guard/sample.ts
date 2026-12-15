@@ -644,8 +644,46 @@ const farChange = (move: GuardMove, hold: Hold): number =>
     move.entersFor?.[hold.state] ?? 0;
 
 /**
+ * How a spin without `enters` that has ways (`GuardMove.ways`) spends a
+ * cue out of or into a position one of them is for: that way at that end,
+ * and at the other end what a spin without ways has there, a plain change
+ * (`GuardMove.entersFor`, each half the cue at most) or the quarter-count
+ * blend (`changeIn`/`changeOut` 0). Null when neither end has a way, or
+ * the cue has no room for them: then it plays as a spin without ways.
+ */
+function waySpinPlan(
+    move: GuardMove,
+    { length, from, to }: Pick<MoveContext, "length" | "from" | "to">,
+): SpinPlan | null {
+    const ways = move.ways;
+    if (!ways || move.enters !== undefined) return null;
+    const loop = move.loop ?? 0;
+    const is = (hold: Hold, key: MoveKey) =>
+        sameHold(hold, holdOfPose(poseOfKey(key), to));
+    const wayIn = ways.positions.find((way) => is(from, way.in[0]))?.in;
+    const wayOut = ways.positions.find((way) =>
+        is(to, way.out[way.out.length - 1]),
+    )?.out;
+    if (!wayIn && !wayOut) return null;
+    const changeIn = wayIn ? 0 : Math.min(farChange(move, from), length / 2);
+    const changeOut = wayOut ? 0 : Math.min(farChange(move, to), length / 2);
+    const room =
+        length -
+        changeIn -
+        changeOut -
+        (wayIn ? spanOf(wayIn) : 0) -
+        (wayOut ? spanOf(wayOut) : 0);
+    if (room < -1e-9) return null;
+    const loops = loop > 0 ? Math.floor(room / loop + 1e-9) : 0;
+    return { changeIn, changeOut, wayIn, wayOut, loops };
+}
+
+/**
  * The counts a spin needs to turn one whole loop out of `from` and back
- * into `to`. Without `enters` that is its loop. A spin that enters adds a
+ * into `to`. Without `enters` that is its loop, and a change's counts at
+ * an end that has one (`GuardMove.entersFor`); with a way at either end
+ * (`GuardMove.ways`) the ways' own turns stand for the loop, so it is
+ * the ways' counts and the other end's change. A spin that enters adds a
  * change of `enters` counts at each end that is not its first key's own
  * position (`sampleEnteredSpin`): a cone out of front angle is its 4
  * counts, out of carry 5. An end with a way (`GuardMove.ways`) takes the
@@ -661,8 +699,15 @@ export function wholeLoopCounts(
 ): number {
     if (move.kind !== "spin") return 0;
     const loop = move.loop ?? 0;
-    if (move.enters === undefined)
-        return loop + farChange(move, from) + farChange(move, to);
+    if (move.enters === undefined) {
+        // long enough for any way, so the plan says which ends have one
+        const ways = waySpinPlan(move, { length: 1e6, from, to });
+        if (!ways) return loop + farChange(move, from) + farChange(move, to);
+        return (
+            (ways.wayIn ? spanOf(ways.wayIn) : farChange(move, from)) +
+            (ways.wayOut ? spanOf(ways.wayOut) : farChange(move, to))
+        );
+    }
     const enters = move.enters;
     // long enough for any way, so the plan says which ends have one
     const { changeIn, changeOut, wayIn, wayOut } = spinPlan(move, enters, {
@@ -735,7 +780,6 @@ function sampleEnteredSpin(
     t: number,
 ): MoveSample {
     const { length } = ctx;
-    const loop = move.loop ?? 0;
     const plane = move.plane ?? "toaster";
     const sample = (hold: Hold, on: Pose["on"], turnRate = 0): MoveSample => ({
         hold,
@@ -753,11 +797,7 @@ function sampleEnteredSpin(
         enters,
         ctx,
     );
-    const { loopKeys, begins, settles } = spinTracks(move, {
-        wayIn,
-        wayOut,
-        loops,
-    });
+    const { begins, settles } = spinTracks(move, { wayIn, wayOut, loops });
     const [starts, ends] = [changeIn, length - changeOut];
     if (t < starts) {
         const { hold, on } = changeSample(
@@ -775,31 +815,131 @@ function sampleEnteredSpin(
         );
         return sample(hold, on);
     }
-    let x = t - starts;
-    if (!(x > 0)) return posed(begins);
+    const turn = turningAt(move, { wayIn, wayOut, loops }, t - starts);
+    return posed(turn.pose, turn.rate);
+}
+
+/**
+ * A planned spin's pose and turn rate `x` counts after its turning starts:
+ * its way in, its whole loops, its way out, then the pose the turning
+ * ended in.
+ */
+function turningAt(
+    move: GuardMove,
+    plan: Pick<SpinPlan, "wayIn" | "wayOut" | "loops">,
+    x: number,
+): { pose: Pose; rate: number } {
+    const { wayIn, wayOut, loops } = plan;
+    const loop = move.loop ?? 0;
+    const plane = move.plane ?? "toaster";
+    const { loopKeys, begins, settles } = spinTracks(move, plan);
+    if (!(x > 0)) return { pose: begins, rate: 0 };
     if (wayIn) {
         if (x < spanOf(wayIn))
-            return posed(trackPose(wayIn, x), trackRate(wayIn, plane, x));
+            return {
+                pose: trackPose(wayIn, x),
+                rate: trackRate(wayIn, plane, x),
+            };
         x -= spanOf(wayIn);
     }
     if (x < loops * loop) {
         const keys = loopKeys(Math.floor(x / loop));
-        return posed(
-            trackPose(keys, x % loop),
-            keys === move.keys
-                ? loopRate(move, loop, plane, x)
-                : trackRate(keys, plane, x % loop),
-        );
+        return {
+            pose: trackPose(keys, x % loop),
+            rate:
+                keys === move.keys
+                    ? loopRate(move, loop, plane, x)
+                    : trackRate(keys, plane, x % loop),
+        };
     }
     x -= loops * loop;
     if (wayOut && x < spanOf(wayOut))
-        return posed(trackPose(wayOut, x), trackRate(wayOut, plane, x));
-    return posed(settles);
+        return {
+            pose: trackPose(wayOut, x),
+            rate: trackRate(wayOut, plane, x),
+        };
+    return { pose: settles, rate: 0 };
+}
+
+/**
+ * A spin without `enters`, out of or into a position it has a way for
+ * (`waySpinPlan`). The way's keys play at that end, so the piece turns
+ * from the first click or to the last; whole loops follow or come before
+ * it, the one beside a way starting or ending at the handover; and the
+ * other end is what the spin has there without ways: a plain change over
+ * its `entersFor` counts, or the quarter-count blend, which here goes
+ * between the position and whatever the turning is playing.
+ */
+function sampleWaySpin(
+    move: GuardMove,
+    plan: SpinPlan,
+    ctx: MoveContext,
+    t: number,
+): MoveSample {
+    const { length } = ctx;
+    const plane = move.plane ?? "toaster";
+    const sample = (hold: Hold, on: Pose["on"], turnRate = 0): MoveSample => ({
+        hold,
+        inAir: false,
+        on,
+        turnRate,
+        plane,
+    });
+    const [from, to] = [poseOfHold(ctx.from), poseOfHold(ctx.to)];
+    if (t <= 0) return sample(ctx.from, from.on);
+    if (t >= length) return sample(ctx.to, to.on);
+    const { changeIn, changeOut, wayIn, wayOut } = plan;
+    const { begins, settles } = spinTracks(move, plan);
+    const [starts, ends] = [changeIn, length - changeOut];
+    if (t < starts) {
+        const { hold, on } = changeSample(
+            ctx.from,
+            holdOfPose(begins, ctx.to),
+            t / changeIn,
+        );
+        return sample(hold, on);
+    }
+    if (t > ends) {
+        const { hold, on } = changeSample(
+            holdOfPose(settles, ctx.to),
+            ctx.to,
+            (t - ends) / changeOut,
+        );
+        return sample(hold, on);
+    }
+    const turning = (x: number) => turningAt(move, plan, x - starts);
+    const blend = Math.min(SPIN_BLEND, (ends - starts) / 2);
+    let { pose } = turning(t);
+    if (!wayIn && changeIn === 0 && t < blend)
+        pose = blendPose(
+            (x) => [
+                from,
+                turning(x).pose,
+                smooth(x / blend),
+                regripOf(move.family, clamp01(x / blend)),
+            ],
+            [0, blend],
+            t,
+        );
+    else if (!wayOut && changeOut === 0 && t > length - blend)
+        pose = blendPose(
+            (x) => [
+                turning(x).pose,
+                to,
+                smooth((x - (length - blend)) / blend),
+                regripOf(move.family, clamp01((x - (length - blend)) / blend)),
+            ],
+            [length - blend, length],
+            t,
+        );
+    return sample(holdOfPose(pose, ctx.to), pose.on, turning(t).rate);
 }
 
 function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
     if (move.enters !== undefined)
         return sampleEnteredSpin(move, move.enters, ctx, t);
+    const ways = waySpinPlan(move, ctx);
+    if (ways) return sampleWaySpin(move, ways, ctx, t);
     const { length } = ctx;
     const loop = move.loop ?? 0;
     const plane = move.plane ?? "toaster";

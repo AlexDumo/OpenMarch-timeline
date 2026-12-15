@@ -6,6 +6,7 @@ import { unit } from "../../instruments/arm";
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
 import type { GuardMove, MoveKey } from "../move";
+import { holdOfPose, poseOfKey } from "../pose";
 
 const level = (origin: Vec3): Hold["instrument"] => ({
     origin,
@@ -113,3 +114,50 @@ export const SPIN: GuardMove = {
     plane: "toaster",
     keys: [0, 0.5, 1, 1.5, 2].map((at) => spinKey(at, at / 2)),
 };
+
+/** How far above the test spin's center `HIGH` holds the piece. */
+const HIGH_UP = 0.25;
+/** A key of a way of the test spin: turned `turns` as `spinKey` turns it, `up` of the way from the spin's center to `HIGH`. */
+const wayKey = (at: number, turns: number, up: number): MoveKey => {
+    const key = spinKey(at, turns);
+    return {
+        ...key,
+        piece: {
+            ...key.piece,
+            origin: [
+                SPIN_CENTER[0],
+                SPIN_CENTER[1] + HIGH_UP * up,
+                SPIN_CENTER[2],
+            ],
+        },
+    };
+};
+const WAY_AT = [0, 0.25, 0.5, 0.75, 1];
+/**
+ * The test spin with a way for one position and no `enters`: out of
+ * `HIGH` (the rifle level, a quarter meter above the spin's center) it
+ * comes down to the center over a count, turning once, and into `HIGH` it
+ * goes back up the same way. The handover is the loop's own first key, so
+ * the loops beside a way are the loop's own. Any other position has the
+ * quarter-count blend, or with `entersFor` a plain change.
+ */
+export const WAY_SPIN: GuardMove = {
+    ...SPIN,
+    id: "test.waySpin",
+    ways: {
+        positions: [
+            {
+                in: WAY_AT.map((at) => wayKey(at, at, 1 - at)),
+                out: WAY_AT.map((at) => wayKey(at, at, at)),
+            },
+        ],
+        fromHandover: SPIN.keys,
+        toHandover: SPIN.keys,
+        betweenHandovers: SPIN.keys,
+    },
+};
+/** The position `WAY_SPIN` has a way for: its way in's first key as a hold. */
+export const HIGH: Hold = holdOfPose(
+    poseOfKey(WAY_SPIN.ways!.positions[0].in[0]),
+    { family: "rifle", state: "rifle.high" as Hold["state"] },
+);

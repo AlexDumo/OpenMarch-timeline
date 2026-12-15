@@ -51,7 +51,8 @@ export interface MoveKey {
  * A spin's ways in and out (`GuardMove.ways`): turns of its own that take
  * the performer from another position's grips into the spin and back out
  * with the piece turning all the way, where a change of position
- * (`GuardMove.enters`) would hold it still while the hands trade.
+ * (`GuardMove.enters`, `GuardMove.entersFor`) would hold it still while
+ * the hands trade, and the quarter-count blend is too short.
  *
  * They meet the loop at the handover: a pose of the move's own, the piece
  * as the loop's first key has it, in which the hand that brought the piece
@@ -149,17 +150,30 @@ export interface GuardMove {
      */
     entersFor?: Readonly<Record<string, number>>;
     /**
-     * spin only, and only with `enters`: turns that take the performer in
-     * from another position and out to it with the piece turning from the
-     * first click to the last (`SpinWays`; the rifle's spins over its
-     * other flat). Cued over a position one of them starts from, the spin
-     * plays that way's `in` in place of the change `enters` gives; ending
-     * in one, its `out`. Between them it loops as it does anywhere, the
-     * loop next to a way being the one that starts or ends at the
-     * handover. A cue with no room for its ways (their lengths, and a loop
-     * where only one end has a way and the other is the first key's own
-     * position) changes in and out as a spin without them. Any other
-     * position is still changed into over `enters` counts.
+     * spin only: turns that take the performer in from another position
+     * and out to it with the piece turning from the first click to the
+     * last (`SpinWays`; the rifle's spins over its other flat). Cued over
+     * a position one of them starts from, the spin plays that way's `in`
+     * in place of what it does there without one; ending in one, its
+     * `out`. Between them it loops as it does anywhere, the loop next to a
+     * way being the one that starts or ends at the handover. A way is for
+     * one position, known by its pose (`SpinWays.positions`); every other
+     * position keeps what the spin does without ways.
+     *
+     * With `enters`: a way replaces the change `enters` gives, any other
+     * position is still changed into over `enters` counts, and a cue with
+     * no room for its ways (their lengths, and a loop where only one end
+     * has a way and the other is the first key's own position) changes in
+     * and out as a spin without them.
+     *
+     * Without `enters`: per position the spin has the quarter-count blend
+     * (nothing said), a plain change (`entersFor`), or a way (here). A way
+     * at one end and a blend at the other blends between the position
+     * and whatever the turning plays over that quarter count; a way's own
+     * turn stands for the loop (`wholeLoopCounts`), so a cue as long as
+     * its ways turns with no loop between. A cue with no room for its ways
+     * plays as the spin without them, a position listed in `entersFor` as
+     * well changing over those counts.
      */
     ways?: SpinWays;
     /** toss only */
