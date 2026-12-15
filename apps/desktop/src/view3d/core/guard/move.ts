@@ -70,6 +70,25 @@ export interface SpinWays {
     positions: readonly {
         in: readonly MoveKey[];
         out: readonly MoveKey[];
+        /**
+         * Only for a spin without `enters`: the way in the spin plays
+         * when this position is the only end with a way. It joins the loop
+         * partway: its last key is the loop's own pose `joins` counts into
+         * the loop (more than 0, less than the loop), and the loop's own
+         * keys play on from there to the loop's end. So a way in that is
+         * the first half of a figure is followed by its second half, where
+         * `in`, which ends at the handover, would be followed by nothing
+         * until a whole loop fits. Absent: `in`, also then.
+         */
+        inAlone?: { keys: readonly MoveKey[]; joins: number };
+        /**
+         * The same for a way out when it is the only one: its first key is
+         * the loop's own pose `leaves` counts into the loop, the loop's own
+         * keys play from the loop's start to there before it, and it ends
+         * on the cue's last click. Absent: `out`, which plays as soon as
+         * the whole loops are done.
+         */
+        outAlone?: { keys: readonly MoveKey[]; leaves: number };
     }[];
     /** One loop that starts at the handover and ends as the loop's own keys do, 0 to `loop`. */
     fromHandover: readonly MoveKey[];

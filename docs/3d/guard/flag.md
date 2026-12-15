@@ -87,11 +87,19 @@ Where a position departs from the written technique, and why:
   end. So a 2-count drop spin over the overhead flat turns once, from the
   first click to the last, slow for a count and quick for one. A longer
   cue plays the spin's own loops between.
-- With the overhead flat at one end only, a 2-count drop spin plays that
-  one way and stands for the other count: the player plays whole loops
-  beside a way, and the loop is 2 counts. Three counts plays whole. A cue
-  under 2 counts over the overhead flat changes to the choke over half a
-  count and back (`entersFor`), without turning.
+- With the overhead flat at one end only, a 2-count drop spin is still
+  one whole turn (2026-12-15). The one way then covers the other count of
+  the loop (`inAlone`, `outAlone` in `SpinWays`): out of the overhead
+  flat the pole comes down through the loop's first count, silk down at
+  the end of it, and the loop's own second count plays on into the
+  position after; into the overhead flat the loop's own first count
+  plays, and its second is the way up, ending on the last click. On the
+  lone way in the left hand goes as the loop has it, off the pole and
+  down to the side; kept on the pole it was out of reach while the pole
+  was still over the head. Before this a 2-count cue played its one way
+  and stood for the other count (49% to 61% of the cue moving; 99% now).
+  A cue under 2 counts over the overhead flat changes to the choke over
+  half a count and back (`entersFor`), without turning.
 
 ## Drop spin (`flag.dropSpin`)
 
@@ -268,11 +276,17 @@ down and then out", "heavy and light") and no counts.
   way out is the swoop to the left, and from its bottom the pole goes on
   over the top and down into the position. So a 4-count carve over a
   slam or over the overhead flat is one whole carve, right then left.
-- With a slam or the overhead flat at one end only, a 4-count carve plays
-  that one swoop and stands for the other two counts: the player plays
-  whole loops beside a way, and the loop is 4 counts. Six counts plays
-  whole. A cue under 2 counts changes to the choke over half a count
-  (`entersFor`).
+- With a slam or the overhead flat at one end only, a 4-count carve is
+  still one whole carve (2026-12-15). The one way then covers the other
+  swoop (`inAlone`, `outAlone`): out of the position, the swoop to the
+  right started from it and the loop's own swoop to the left after; into
+  it, the loop's own swoop to the right and then the swoop to the left
+  going on into the position, ending on the last click. Before this a
+  4-count cue played one swoop and stood for two counts, and into a slam
+  the performer was in the slam from count 2 (50% to 55% moving; 93% to
+  100% now). A cue under 4 counts with a way at one end only changes to
+  the choke over half a count (`entersFor`), and the planner lists it as
+  too short to turn whole.
 - The arms hardly move: the model has no wrists or fingers, and a real
   carve is worked from the shoulders with the elbows a little bent.
 
@@ -422,4 +436,5 @@ Looked at in the scrub page, 2026-12-14.
 - A carve out of a slam: the first count is a small lift and drop at the
   bottom of the swoop.
 - A 4-count carve or a 2-count drop spin with a slam or the overhead flat
-  at one end only plays half and stands for the rest.
+  at one end only: the one way now covers the other half of the loop.
+  Worth a look out of and into each.

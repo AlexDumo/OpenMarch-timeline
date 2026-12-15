@@ -1516,6 +1516,42 @@ describe("planHorn: a move with a least prep (coordinator, 2026-12-14: the paral
         expect(cut.short[0].has).toBeLessThan(3);
     });
 
+    it("lists a spin too short for the position it ends in: a flag carve out of a slam needs its four counts whatever it settles into", () => {
+        const carve = (length: number, after: CueSegment) =>
+            planHorn(
+                [
+                    seg(0, 4, "default", "", null),
+                    seg(4, 6, "transition", "builtin:flag.slam", 1),
+                    seg(6, 6 + length, "momentary", "builtin:flag.carve", 2),
+                    after,
+                ],
+                options,
+            );
+        // staying in the slam: a way each end, four counts
+        const stays = (length: number) =>
+            carve(
+                length,
+                seg(6 + length, 24, "lasting", "builtin:flag.slam", 1),
+            );
+        expect(stays(4).short).toEqual([]);
+        expect(stays(2).short).toMatchObject([{ cueId: 2, needs: 4, has: 2 }]);
+        // a position arriving as it ends: a way at one end only, and still four
+        const arrives = (length: number) =>
+            carve(
+                length,
+                seg(6 + length, 24, "lasting", "builtin:flag.frontAngle", 3),
+            );
+        const whole = arrives(4);
+        expect(works(whole.events)[0]).toMatchObject({
+            fromState: "flag.slam",
+            state: "flag.frontAngle",
+        });
+        expect(whole.short).toEqual([]);
+        expect(arrives(2).short).toMatchObject([
+            { cueId: 2, move: "flag.carve", needs: 4, has: 2 },
+        ]);
+    });
+
     it("a spin of a count has nothing to give: the toss is left out and the spin plays whole", () => {
         const before = [
             seg(0, 7, "default", RIGHT_FLAT_VALUE, null),

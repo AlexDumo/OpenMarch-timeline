@@ -7,7 +7,15 @@ import type { GuardMove } from "../move";
 import { changePose, holdOfPose, poseOfHold, trackPose } from "../pose";
 import { changeSample, sampleMove } from "../sample";
 import { checkChange, checkMove } from "./checkMove";
-import { CAUGHT, LEVEL, SPIN, TOSS, tossWith } from "./fixtures";
+import {
+    ALONE_SPIN,
+    CAUGHT,
+    HIGH,
+    LEVEL,
+    SPIN,
+    TOSS,
+    tossWith,
+} from "./fixtures";
 
 const VERTICAL = holdOf("rifle", "rifle.vertical");
 const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
@@ -539,6 +547,52 @@ describe("checkChange", () => {
             changeSample(from, to, u <= 0 ? 0 : u < 1 ? 1 : 1);
         expect(() => checkChange(RIGHT_FLAT, LEFT_FLAT, skipped)).toThrow(
             /without going round, a hand's thickness clear/,
+        );
+    });
+});
+
+describe("a way for when it is the only one", () => {
+    const entry = ALONE_SPIN.ways!.positions[0];
+    const withEntry = (
+        change: Partial<typeof entry>,
+        more: Partial<GuardMove> = {},
+    ): GuardMove => ({
+        ...ALONE_SPIN,
+        ...more,
+        ways: { ...ALONE_SPIN.ways!, positions: [{ ...entry, ...change }] },
+    });
+    const check = (move: GuardMove) =>
+        checkMove(move, { from: HIGH, to: HIGH, lengths: [2] });
+
+    it("passes as the fixture has it", () => {
+        check(ALONE_SPIN);
+    });
+
+    it("must meet the loop's own pose at the count it says, inside the loop", () => {
+        expect(() =>
+            check(
+                withEntry({
+                    inAlone: { keys: entry.inAlone!.keys, joins: 1.5 },
+                }),
+            ),
+        ).toThrow(/way in 0 alone does not end where it joins the loop/);
+        expect(() =>
+            check(
+                withEntry({ inAlone: { keys: entry.inAlone!.keys, joins: 2 } }),
+            ),
+        ).toThrow(/must join inside the loop/);
+        expect(() =>
+            check(
+                withEntry({
+                    outAlone: { keys: entry.outAlone!.keys, leaves: 0.5 },
+                }),
+            ),
+        ).toThrow(/way out 0 alone does not start where it leaves the loop/);
+    });
+
+    it("is not for a spin that enters", () => {
+        expect(() => check(withEntry({}, { enters: 0.5 }))).toThrow(
+            /only a spin without `enters`/,
         );
     });
 });

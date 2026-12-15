@@ -33,7 +33,7 @@ import {
     type Frame,
 } from "../frame";
 import type { GuardFamilyId, GuardMove, MoveKey } from "../move";
-import { PALM, balancePoint, faceOf, poseOfHold } from "../pose";
+import { PALM, balancePoint, faceOf, poseOfHold, trackPose } from "../pose";
 import {
     airCounts,
     changeSample,
@@ -142,6 +142,35 @@ function spanOf(family: GuardFamilyId): [number, number] {
         spans.set(family, span);
     }
     return span;
+}
+
+/**
+ * The share of a cue of `length` counts in which the piece is moving: its
+ * faster end going over half a meter a count, sample by sample at 60 a
+ * count. A spin that turns all through its cue is near 1; one that plays
+ * a way and stands for the rest is near a half.
+ */
+export function movingShare(
+    move: GuardMove,
+    ctx: Pick<MoveContext, "from" | "to" | "length">,
+): number {
+    const ends = spanOf(move.family);
+    const at = (t: number) => {
+        const f = frameOf(sampleMove(move, ctx, t).hold.instrument);
+        return ends.map((on) => add(f.o, mul(instrumentOf(f).bellAxis, on)));
+    };
+    const samples = Math.round(ctx.length * CHECK_SAMPLES_PER_COUNT);
+    const poses = Array.from({ length: samples + 1 }, (_, i) =>
+        at(i / CHECK_SAMPLES_PER_COUNT),
+    );
+    const moving = poses.filter(
+        (now, i) =>
+            i > 0 &&
+            Math.max(...now.map((p, k) => dist(p, poses[i - 1][k]))) *
+                CHECK_SAMPLES_PER_COUNT >
+                0.5,
+    ).length;
+    return samples > 0 ? moving / samples : 0;
 }
 
 /** The points along a family's piece that must stay out of the body, meters up its +Z: both ends and every `BODY_STEP` between. */
@@ -287,6 +316,28 @@ function checkWays(
             fail(`way in ${i} does not end at the handover`);
         if (!meets(ends(way.out)[0], handover))
             fail(`way out ${i} does not start at the handover`);
+        // a way for when it is the only one meets the loop's own keys partway
+        const [inAlone, outAlone] = [way.inAlone, way.outAlone];
+        if ((inAlone || outAlone) && move.enters !== undefined)
+            fail("only a spin without `enters` has a way for when it is alone");
+        const inside = (at: number) => at > 1e-9 && at < loop - 1e-9;
+        const ownAt = (at: number) => trackPose(move.keys, at).frame;
+        if (inAlone) {
+            whole(inAlone.keys, `way in ${i} alone`);
+            if (!inside(inAlone.joins))
+                fail(`way in ${i} alone must join inside the loop`);
+            if (!meets(ends(inAlone.keys)[1], ownAt(inAlone.joins)))
+                fail(`way in ${i} alone does not end where it joins the loop`);
+        }
+        if (outAlone) {
+            whole(outAlone.keys, `way out ${i} alone`);
+            if (!inside(outAlone.leaves))
+                fail(`way out ${i} alone must leave inside the loop`);
+            if (!meets(ends(outAlone.keys)[0], ownAt(outAlone.leaves)))
+                fail(
+                    `way out ${i} alone does not start where it leaves the loop`,
+                );
+        }
     });
 }
 

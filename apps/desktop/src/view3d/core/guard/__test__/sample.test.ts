@@ -27,6 +27,7 @@ import {
     type MoveContext,
 } from "../sample";
 import {
+    ALONE_SPIN,
     BALANCE,
     CATCH,
     CAUGHT,
@@ -598,6 +599,110 @@ describe("a spin without `enters` that has a way for one position", () => {
         same(HIGH, HIGH, 1.5);
         // and one way does not fit half a count
         same(HIGH, VERTICAL, 0.5);
+    });
+});
+
+describe("a way that is the only one and meets the loop partway (`inAlone`, `outAlone`)", () => {
+    const at = (
+        move: GuardMove,
+        from: Hold,
+        to: Hold,
+        length: number,
+        t: number,
+    ) => sampleMove(move, { length, from, to }, t);
+    const sameLine = (a: Hold["instrument"], b: Hold["instrument"]) =>
+        [...a.origin, ...a.bellAxis].every(
+            (v, i) => Math.abs(v - [...b.origin, ...b.bellAxis][i]) < 1e-6,
+        );
+    /** The loop's own pose at count `x` of the loop, well inside a long cue. */
+    const loopAt = (x: number) =>
+        at(SPIN, VERTICAL, VERTICAL, 8, 2 + x).hold.instrument;
+
+    it("passes the keys' checks", () => {
+        checkMove(ALONE_SPIN, { from: HIGH, to: HIGH, lengths: [2] });
+    });
+
+    it("a lone way in is followed by the rest of the loop it joined: no standing in a cue of the way and that rest", () => {
+        // a count of way and the loop's second count
+        expect(wholeLoopCounts(ALONE_SPIN, { from: HIGH, to: VERTICAL })).toBe(
+            2,
+        );
+        const s = (t: number) => at(ALONE_SPIN, HIGH, VERTICAL, 2, t);
+        expect(s(0).hold).toEqual(HIGH);
+        // the way's own middle key: a quarter of the way round, half way down
+        expect(s(0.5).hold.instrument.origin[1]).toBeCloseTo(
+            SPIN_CENTER[1] + 0.125,
+            6,
+        );
+        for (const t of [0.25, 0.75, 1.25, 1.5])
+            expect(s(t).turnRate).toBeCloseTo(0.5, 6);
+        // the loop's own keys from the count it joined at
+        expect(sameLine(s(1.25).hold.instrument, loopAt(1.25))).toBe(true);
+        expect(sameLine(s(1.5).hold.instrument, loopAt(1.5))).toBe(true);
+        expect(s(2).hold).toEqual(VERTICAL);
+        // the same spin without it plays its way to the handover and stands
+        expect(at(WAY_SPIN, HIGH, VERTICAL, 2, 1.5).turnRate).toBe(0);
+    });
+
+    it("with more room it plays whole loops after that rest", () => {
+        const s = (t: number) => at(ALONE_SPIN, HIGH, VERTICAL, 4, t);
+        expect(sameLine(s(1.5).hold.instrument, loopAt(1.5))).toBe(true);
+        expect(sameLine(s(2.5).hold.instrument, loopAt(0.5))).toBe(true);
+        expect(s(3.5).turnRate).toBeCloseTo(0.5, 6);
+    });
+
+    it("a lone way out ends on the cue's last click, the loop's first part before it", () => {
+        expect(wholeLoopCounts(ALONE_SPIN, { from: VERTICAL, to: HIGH })).toBe(
+            2,
+        );
+        const s = (t: number) => at(ALONE_SPIN, VERTICAL, HIGH, 2, t);
+        expect(s(0).hold).toEqual(VERTICAL);
+        // past the blend, the loop's own first count
+        expect(sameLine(s(0.5).hold.instrument, loopAt(0.5))).toBe(true);
+        expect(sameLine(s(0.75).hold.instrument, loopAt(0.75))).toBe(true);
+        // then the way, to the last click
+        expect(s(1.5).hold.instrument.origin[1]).toBeCloseTo(
+            SPIN_CENTER[1] + 0.125,
+            6,
+        );
+        expect(s(1.9).turnRate).toBeCloseTo(0.5, 6);
+        expect(s(2).hold).toEqual(HIGH);
+        // without it the way out plays first and the performer is there early
+        expect(at(WAY_SPIN, VERTICAL, HIGH, 2, 1.5).turnRate).toBe(0);
+    });
+
+    it("what a cue has over that it stands in the first key before it turns, never after the way out", () => {
+        // a count to spare in three: standing, the loop's first count, the way
+        const s = (t: number) => at(ALONE_SPIN, VERTICAL, HIGH, 3, t);
+        expect(s(0.75).turnRate).toBe(0);
+        expect(sameLine(s(0.75).hold.instrument, loopAt(0))).toBe(true);
+        expect(sameLine(s(1.5).hold.instrument, loopAt(0.5))).toBe(true);
+        expect(s(2.9).turnRate).toBeCloseTo(0.5, 6);
+        // two more counts: a whole loop first, and no standing
+        const long = (t: number) => at(ALONE_SPIN, VERTICAL, HIGH, 4, t);
+        expect(sameLine(long(1.5).hold.instrument, loopAt(1.5))).toBe(true);
+        expect(sameLine(long(2.5).hold.instrument, loopAt(0.5))).toBe(true);
+        expect(long(3.9).turnRate).toBeCloseTo(0.5, 6);
+    });
+
+    it("leaves a spin with a way at both ends, and a cue too short for the lone way, as they were", () => {
+        const same = (
+            from: Hold,
+            to: Hold,
+            length: number,
+            like: GuardMove,
+        ) => {
+            for (let t = 0; t <= length + 1; t += 1 / 16)
+                expect(at(ALONE_SPIN, from, to, length, t)).toEqual(
+                    at(like, from, to, length, t),
+                );
+        };
+        same(HIGH, HIGH, 2, WAY_SPIN);
+        same(HIGH, HIGH, 4, WAY_SPIN);
+        same(RIGHT_FLAT, VERTICAL, 4, SPIN);
+        // a count of way and a count of loop do not fit a count and a half
+        same(HIGH, VERTICAL, 1.5, SPIN);
+        same(VERTICAL, HIGH, 1.5, SPIN);
     });
 });
 

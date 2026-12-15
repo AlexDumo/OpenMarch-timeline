@@ -874,37 +874,50 @@ describe("the flag's spins and work at their cue's default length", () => {
             expect(whole("doubleTime", far, "up")).toBe(1);
             expect(whole("doubleTime", "up", far)).toBe(1);
         }
+        // a lone way meets the loop partway and the rest of the loop plays beside it: the loop's own counts
         for (const far of ["flag.slam", "flag.overheadFlat"]) {
             expect(whole("carve", far, far)).toBe(4);
-            expect(whole("carve", far, "up")).toBe(2);
+            expect(whole("carve", far, "up")).toBe(4);
+            expect(whole("carve", "up", far)).toBe(4);
         }
         expect(
             whole("dropSpin", "flag.overheadFlat", "flag.overheadFlat"),
         ).toBe(2);
-        expect(whole("dropSpin", "flag.overheadFlat", "up")).toBe(1);
+        expect(whole("dropSpin", "flag.overheadFlat", "up")).toBe(2);
+        expect(whole("dropSpin", "up", "flag.overheadFlat")).toBe(2);
     });
 
-    it("with a way at one end only, a carve or a drop spin at its default length plays that way and stands for the rest: half the cue (the player plays whole loops beside a way)", () => {
-        const PAIRS: [string, number, HoldRef, HoldRef][] = [
-            ["carve", 4, "flag.slam", "up"],
-            ["carve", 4, "up", "flag.slam"],
-            ["carve", 4, "flag.overheadFlat", "up"],
-            ["carve", 4, "up", "flag.overheadFlat"],
-            ["dropSpin", 2, "flag.overheadFlat", "up"],
-            ["dropSpin", 2, "up", "flag.overheadFlat"],
+    it("with a way at one end only, a carve or a drop spin at its default length is whole and turns all through (it played its way and stood for the rest: 49% to 61% moving)", () => {
+        const LONE: [string, number, HoldRef[]][] = [
+            ["carve", 4, ["flag.slam", "flag.overheadFlat"]],
+            ["dropSpin", 2, ["flag.overheadFlat"]],
         ];
-        for (const [id, length, from, to] of PAIRS) {
-            const { moving } = played(id, from, length, to);
-            expect(moving, `${id} ${from} into ${to}`).toBeGreaterThan(0.45);
-            expect(moving, `${id} ${from} into ${to}`).toBeLessThan(0.7);
-        }
-        // a loop longer, the loop plays too
-        expect(played("carve", "flag.slam", 6, "up").moving).toBeGreaterThan(
-            0.9,
-        );
-        expect(
-            played("dropSpin", "flag.overheadFlat", 3, "up").moving,
-        ).toBeGreaterThan(0.9);
+        for (const [id, length, ways] of LONE)
+            for (const far of ways)
+                for (const near of REFS) {
+                    if (ways.includes(near)) continue;
+                    for (const [from, to] of [
+                        [far, near],
+                        [near, far],
+                    ]) {
+                        const { moving } = played(id, from, length, to);
+                        expect(
+                            moving,
+                            `${id} ${from} into ${to}`,
+                        ).toBeGreaterThanOrEqual(0.9);
+                    }
+                }
+    });
+
+    it("a lone way out ends on the cue's last click: a carve into a slam is not in the slam before its fourth count", () => {
+        const move = guardMoveOf("builtin:flag.carve")!;
+        const [from, to] = [holdOf("flag", "up"), holdOf("flag", "flag.slam")];
+        const tipAt = (t: number) =>
+            along(sampleMove(move, { length: 4, from, to }, t).hold, TIP);
+        const slam = along(to, TIP);
+        for (const t of [2, 3, 3.5])
+            expect(dist(tipAt(t), slam), `count ${t}`).toBeGreaterThan(0.3);
+        expect(dist(tipAt(4), slam)).toBeLessThan(1e-6);
     });
 });
 
@@ -960,19 +973,32 @@ describe("the flag's overhead flat", () => {
             expect(over(t).on.right || over(t).on.left).toBe(true);
     });
 
-    it("a longer drop spin out of it plays its loop after the way in, and into it before the way out", () => {
+    it("a drop spin out of it into another position is one whole turn in two counts: the way in is the loop's first count, and the loop's second plays on; into it, the loop's first count and then the way out", () => {
         const tip = (s: { hold: Hold }) => s.hold.instrument.bellAxis;
         const out = (t: number) =>
-            sampleMove(SPIN, { length: 3, from: OVERHEAD, to: UP }, t);
-        expect(tip(out(1))[1]).toBeGreaterThan(0.999);
+            sampleMove(SPIN, { length: 2, from: OVERHEAD, to: UP }, t);
+        expect(out(0.5).turnRate).not.toBe(0);
+        // silk down where the way joins the loop, a count into it
+        expect(tip(out(1))[1]).toBeLessThan(-0.999);
         expect(out(1.5).turnRate).toBeCloseTo(0.5, 6);
-        expect(tip(out(2))[1]).toBeLessThan(-0.999); // silk down
+        expect(out(2).hold).toEqual(UP);
         const into = (t: number) =>
-            sampleMove(SPIN, { length: 3, from: UP, to: OVERHEAD }, t);
+            sampleMove(SPIN, { length: 2, from: UP, to: OVERHEAD }, t);
         expect(into(0.1).turnRate).toBeCloseTo(0.5, 6);
         expect(tip(into(1))[1]).toBeLessThan(-0.999);
-        expect(tip(into(2))[1]).toBeGreaterThan(0.999);
-        expect(into(3).hold).toEqual(OVERHEAD);
+        expect(into(1.5).turnRate).not.toBe(0);
+        expect(into(2).hold).toEqual(OVERHEAD);
+        // two counts more is a whole loop more: after the way in's count and the loop's rest, and before the way out
+        const longer = (t: number) =>
+            sampleMove(SPIN, { length: 4, from: OVERHEAD, to: UP }, t);
+        expect(tip(longer(2))[1]).toBeGreaterThan(0.999);
+        expect(tip(longer(3))[1]).toBeLessThan(-0.999);
+        const longInto = (t: number) =>
+            sampleMove(SPIN, { length: 4, from: UP, to: OVERHEAD }, t);
+        expect(tip(longInto(1))[1]).toBeLessThan(-0.999);
+        expect(tip(longInto(2))[1]).toBeGreaterThan(0.999);
+        expect(tip(longInto(3))[1]).toBeLessThan(-0.999);
+        expect(longInto(4).hold).toEqual(OVERHEAD);
         expect(wholeLoopCounts(SPIN, { from: UP, to: UP })).toBe(2);
     });
 

@@ -161,3 +161,30 @@ export const HIGH: Hold = holdOfPose(
     poseOfKey(WAY_SPIN.ways!.positions[0].in[0]),
     { family: "rifle", state: "rifle.high" as Hold["state"] },
 );
+
+/**
+ * `WAY_SPIN` with a way for when it is the only one: in, down from `HIGH`
+ * over a count through the loop's first quarter turn, joining the loop a
+ * count into it; out, the loop's last quarter turn going up to `HIGH`,
+ * leaving the loop a count into it.
+ */
+export const ALONE_SPIN: GuardMove = {
+    ...WAY_SPIN,
+    id: "test.aloneSpin",
+    ways: {
+        ...WAY_SPIN.ways!,
+        positions: [
+            {
+                ...WAY_SPIN.ways!.positions[0],
+                inAlone: {
+                    keys: WAY_AT.map((at) => wayKey(at, at / 2, 1 - at)),
+                    joins: 1,
+                },
+                outAlone: {
+                    keys: WAY_AT.map((at) => wayKey(at, 0.5 + at / 2, at)),
+                    leaves: 1,
+                },
+            },
+        ],
+    },
+};
