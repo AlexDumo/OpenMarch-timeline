@@ -200,6 +200,7 @@ describe("the silk with momentum's shader, run", () => {
 
     it.for(["high", "low"] as const)(
         "puts every point where the TypeScript does, at %s quality",
+        { timeout: 60000 },
         async (quality, ctx) => {
             const assets = await stageAssets();
             const net = silkNetFor(quality);
@@ -286,6 +287,5 @@ describe("the silk with momentum's shader, run", () => {
             });
             expect(k).toBe(CASES.length * US.length * VS.length);
         },
-        60000,
     );
 });
