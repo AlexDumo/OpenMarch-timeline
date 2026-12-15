@@ -3991,6 +3991,11 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "positionFlagFlutter": {
+        "label": "Position: Flag flutter",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "positionFlagToss45": {
         "label": "Position: Flag 45 toss",
         "category": "batchEdit",
@@ -4038,6 +4043,16 @@
     },
     "positionRifleLeftDoubleTime": {
         "label": "Position: Rifle left double time",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionRifleOverheadFlat": {
+        "label": "Position: Rifle overhead flat",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "positionRifleFlourish": {
+        "label": "Position: Rifle flourish",
         "category": "batchEdit",
         "bindings": []
     },

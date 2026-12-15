@@ -180,14 +180,24 @@ describe("a bar's name", () => {
         expect(barName("Rifle", undefined, 15)).toBe("Rifle");
     });
 
-    it("is nothing where even the abbreviation wouldn't fit, when asked to hide", () => {
-        expect(barName("Flat right", "Flat R", 20, true)).toBe("");
-        expect(barName("Carry", "Carry", 20, true)).toBe("");
-        expect(barName("Carry", undefined, 20, true)).toBe("");
-        expect(barName("Flat right", "Flat R", 40, true)).toBe("Flat R");
-        expect(barName("Carry", "Carry", 60, true)).toBe("Carry");
+    it("is nothing where even the abbreviation wouldn't fit, when asked for a bare bar", () => {
+        expect(barName("Flat right", "Flat R", 20, "bare")).toBe("");
+        expect(barName("Carry", "Carry", 20, "bare")).toBe("");
+        expect(barName("Carry", undefined, 20, "bare")).toBe("");
+        expect(barName("Flat right", "Flat R", 40, "bare")).toBe("Flat R");
+        expect(barName("Carry", "Carry", 60, "bare")).toBe("Carry");
         // not asked (the Equipment lane): it truncates as it always has
         expect(barName("Rifle", undefined, 15)).toBe("Rifle");
+    });
+
+    it("is the abbreviation's first characters that fit, when asked to cut, and nothing under two", () => {
+        // a one-count pill at 16 px a count is 15 px: two characters
+        expect(barName("Right shoulder", "Shoulder", 15, "cut")).toBe("Sh");
+        expect(barName("Flat right", "Flat R", 30, "cut")).toBe("Flat");
+        expect(barName("Carry", undefined, 20, "cut")).toBe("Car");
+        expect(barName("Carry", "Carry", 13, "cut")).toBe("");
+        // with room it is whole, as ever
+        expect(barName("Flat right", "Flat R", 40, "cut")).toBe("Flat R");
     });
 });
 
@@ -411,7 +421,7 @@ describe("the Position lane (fork #1297)", () => {
         expect(getByTestId("cue-menu")).toBeTruthy();
     });
 
-    it("a bar too narrow for its name shows the value's abbreviation, or nothing, and its name in its tooltip", () => {
+    it("a bar too narrow for its name shows the value's abbreviation, or the start of it, and its name in its tooltip", () => {
         const { container } = renderLane([
             cue(1, 4, "rightShoulder", { length: 4 }),
             toss(2, 12, 6, 3),
@@ -427,8 +437,8 @@ describe("the Position lane (fork #1297)", () => {
         // with room, the name, and no tooltip
         expect(bar(container, 3).textContent).toBe("Right shoulder");
         expect(bar(container, 3).title).toBe("");
-        // one count: not even the abbreviation, so no "Sh…", and the tooltip names it
-        expect(bar(container, 4).textContent).toBe("");
+        // one count: the abbreviation's first two letters, no ellipsis, and the tooltip names it
+        expect(bar(container, 4).textContent).toBe("Sh");
         expect(bar(container, 4).title).toBe("Right shoulder");
     });
 

@@ -451,6 +451,7 @@ export function useCueCommands(): CueCommands {
                               marcherId,
                               count: show.countOfBeat.get(cue.beatId),
                               withoutCueId: cue.id,
+                              under: show,
                           }),
                   })
                 : { fits: cue ? [...idsFor(cue)] : [], skipped: [] };

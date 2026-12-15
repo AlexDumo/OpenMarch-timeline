@@ -601,3 +601,37 @@ test("a cone is placed at five counts over carry, and its end can't be dragged u
         "true",
     );
 });
+
+// The third wave of moves: the flutter is a figure too, half a count in, one eight, half a
+// count out
+test("a flutter is placed at its two counts, and its menu won't take it under them", async ({
+    show,
+}) => {
+    const { page } = show;
+    const flutter = async () =>
+        (await positionCues(show)).find(
+            (c) => c.value === "builtin:flag.flutter",
+        );
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await clickMarcher(page, "G1");
+    await palette(page, "Position: Flag flutter");
+    await expect(page.getByRole("option").first()).toHaveText(
+        /^Position: Flag flutter/,
+    );
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await flutter())?.length).toBe(2);
+    const cue = page.getByTestId("position-lane-cue").first();
+    await expect(cue).toBeVisible();
+    await expect(cue).toHaveText("Flutter");
+    await waitForIdle(page);
+    await cue.click({ button: "right" });
+    await expect(page.getByTestId("cue-menu-momentary-1")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+    );
+    await expect(page.getByTestId("cue-menu-momentary-2")).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+    );
+});

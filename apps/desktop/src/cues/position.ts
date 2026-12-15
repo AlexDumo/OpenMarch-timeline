@@ -19,6 +19,7 @@ import {
     currentCueValueId,
     heldAt,
     type CompiledCues,
+    type CueSegment,
     type CueSettingField,
     type CueValue,
     type PerformerCarry,
@@ -182,15 +183,83 @@ const PLAN_OPTIONS = {
     secondsPerCount: () => 0.5,
 } as const;
 
+/** The show's cues and where they start: what a compile hides under a momentary cue. */
+export type CuesUnder = Pick<TossPlace, "cues" | "countOfBeat">;
+
+/**
+ * A performer's Position segments as if cue `cueId` weren't there. The compile shows nothing of
+ * what is under a momentary cue: a lasting cue that starts during it shows only from its end. So
+ * the counts the cue took are filled with what was underneath: the position before it, and from
+ * each lasting cue of theirs that starts in them (`under`'s cues, that fit what they hold there),
+ * that cue's. Without `under` they are left empty, which reads as the position before.
+ */
+function segmentsWithout(
+    compiled: CompiledCues,
+    marcherId: number,
+    cueId: number,
+    under?: CuesUnder,
+): CueSegment[] {
+    const out: CueSegment[] = [];
+    for (const seg of compiled.segments(marcherId, "position")) {
+        if (seg.cueId !== cueId) {
+            out.push(seg);
+            continue;
+        }
+        if (!under) continue;
+        let below: CueSegment | undefined = out.findLast(
+            (s) => s.kind === "lasting" || s.kind === "default",
+        );
+        let from = seg.from;
+        const starts = under.cues
+            .filter(
+                (c) =>
+                    c.type === "position" &&
+                    c.length === null &&
+                    c.id !== cueId &&
+                    c.marcherIds.includes(marcherId),
+            )
+            .map((c) => ({ cue: c, at: under.countOfBeat.get(c.beatId) }))
+            .filter(
+                (c): c is { cue: DatabaseCue; at: number } =>
+                    c.at !== undefined &&
+                    c.at >= seg.from &&
+                    c.at < seg.to &&
+                    whoFits({
+                        compiled,
+                        valueId: c.cue.value,
+                        marcherIds: [marcherId],
+                        count: c.at,
+                    }).length > 0,
+            )
+            .sort((a, b) => a.at - b.at);
+        for (const { cue, at } of starts) {
+            if (below && at > from) out.push({ ...below, from, to: at });
+            below = {
+                from: at,
+                to: seg.to,
+                kind: "lasting",
+                value: currentCueValueId(cue.value),
+                label: "",
+                settings: cue.settings ?? {},
+                cueId: cue.id,
+            };
+            from = at;
+        }
+        if (below) out.push({ ...below, from, to: seg.to });
+    }
+    return out;
+}
+
 function planOf(
     compiled: CompiledCues,
     marcherId: number,
     withoutCueId?: number,
+    under?: CuesUnder,
 ): readonly HornEvent[] {
     const segments = compiled.segments(marcherId, "position");
     if (withoutCueId !== undefined)
         return planHornChannel(
-            segments.filter((seg) => seg.cueId !== withoutCueId),
+            segmentsWithout(compiled, marcherId, withoutCueId, under),
             PLAN_OPTIONS,
         );
     let plans = PLANS.get(compiled);
@@ -222,15 +291,17 @@ function compiledUnder(
  * underneath the toss. In the air, and during a change, they are still in the position they came
  * from. Where the planner holds a horn state (winds, a piece's default, a value with no pose
  * yet), the compile's value is the answer. `withoutCueId` reads it as if that cue weren't there:
- * for a toss that is being moved.
+ * for a toss that is being moved. With `under`, a lasting cue that starts during that cue counts
+ * from its own count (`segmentsWithout`).
  */
 export function positionAfter(
     compiled: CompiledCues,
     marcherId: number,
     count: number,
     withoutCueId?: number,
+    under?: CuesUnder,
 ): string | null {
-    const events = planOf(compiled, marcherId, withoutCueId);
+    const events = planOf(compiled, marcherId, withoutCueId, under);
     const event = events[hornEventAt(events, count)];
     const ref =
         event.fromState !== null && count < event.to
@@ -287,11 +358,15 @@ export const minLengthOf = (valueId: string): number =>
 /**
  * The figures (the coordinator's call, 2026-12-14): moves that are one shape drawn once, which a
  * shorter cue doesn't play at all, only a twitch into their grips and back. A drop spin or a
- * double time is not one: any number of counts of it is that many turns.
+ * double time is not one: any number of counts of it is that many turns. A named list, since the
+ * move registry can't say it: the flutter and the flag's double time are both a one-count loop
+ * that starts from the choke, and only one of them is a figure.
  */
 const FIGURES: ReadonlySet<string> = new Set([
     "builtin:flag.cone",
     "builtin:flag.carve",
+    "builtin:flag.flutter",
+    "builtin:rifle.flourish",
     "builtin:sabre.flourish",
 ]);
 
@@ -313,11 +388,14 @@ export function leastLengthFor(
         marcherId,
         count,
         withoutCueId,
+        under,
     }: {
         valueId: string;
         marcherId: number;
         count: number | undefined;
         withoutCueId?: number;
+        /** The show's cues, so a lasting cue under `withoutCueId` counts (`positionAfter`) */
+        under?: CuesUnder;
     },
 ): number {
     const least = minLengthOf(valueId);
@@ -329,7 +407,13 @@ export function leastLengthFor(
             from:
                 count === undefined
                     ? null
-                    : positionAfter(compiled, marcherId, count, withoutCueId),
+                    : positionAfter(
+                          compiled,
+                          marcherId,
+                          count,
+                          withoutCueId,
+                          under,
+                      ),
         }) ?? least,
     );
 }
@@ -340,7 +424,7 @@ export function leastLengthFor(
  * whole for all of them.
  */
 export function cueLeastLength(
-    place: Pick<TossPlace, "compiled" | "countOfBeat">,
+    place: Pick<TossPlace, "compiled" | "countOfBeat" | "cues">,
     cue: Pick<DatabaseCue, "id" | "value" | "marcherIds">,
     beatId: number,
 ): number {
@@ -353,6 +437,7 @@ export function cueLeastLength(
                 marcherId,
                 count,
                 withoutCueId: cue.id,
+                under: place,
             }),
         ),
     );
@@ -468,7 +553,7 @@ export function naturalLengthAt(
     const from =
         at === undefined
             ? null
-            : positionAfter(place.compiled, marcherId, at, withoutCueId);
+            : positionAfter(place.compiled, marcherId, at, withoutCueId, place);
     // a spin or figure: one whole loop from where they are, whatever the tempo
     const spin = naturalSpinLength({ valueId, from });
     if (spin !== null) return spin;

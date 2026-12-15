@@ -343,8 +343,14 @@ describe("a figure's least length is one whole figure from the position undernea
             count === undefined ? cue.beatId : beatOf(count),
         );
 
-    it("is a figure for the cone, the carve and the flourish only", () => {
-        for (const key of ["flag.cone", "flag.carve", "sabre.flourish"])
+    it("is a figure for the cone, the carve, the flutter and the flourishes only", () => {
+        for (const key of [
+            "flag.cone",
+            "flag.carve",
+            "flag.flutter",
+            "rifle.flourish",
+            "sabre.flourish",
+        ])
             expect(isFigure(value(key)), key).toBe(true);
         for (const key of [
             "flag.dropSpin",
@@ -404,5 +410,116 @@ describe("a figure's least length is one whole figure from the position undernea
             unfit: true,
             short: 5,
         });
+    });
+});
+
+describe("the third wave of moves", () => {
+    const least = (cues: DatabaseCue[], cue: DatabaseCue, count?: number) =>
+        cueLeastLength(
+            placeOf(cues),
+            cue,
+            count === undefined ? cue.beatId : beatOf(count),
+        );
+
+    it("a rifle spin over any position is two counts: its ways over the other flat, or a change in and out", () => {
+        const over = (key: string | null, spin: string) =>
+            natural(key ? [stored(4, key, [1])] : [], spin, 1);
+        for (const spin of ["rifle.dropSpin", "rifle.leftSpin"])
+            for (const key of [
+                null,
+                "rifle.rightFlat",
+                "rifle.leftFlat",
+                "rifle.vertical",
+                "rifle.overheadFlat",
+            ])
+                expect(over(key, spin), `${spin} over ${key}`).toBe(2);
+    });
+
+    it("a flutter is a figure of two counts: half a count in, one eight, half a count out", () => {
+        expect(natural([], "flag.flutter", 2)).toBe(2);
+        expect(
+            natural([stored(4, "flag.frontAngle", [2])], "flag.flutter", 2),
+        ).toBe(2);
+        const flutter = stored(12, "flag.flutter", [2], { length: 2 });
+        expect(least([flutter], flutter)).toBe(2);
+        expect(newPositionLength(value("flag.flutter"), null)).toBe(2);
+    });
+
+    it("a rifle flourish needs three counts, from any position", () => {
+        expect(minLengthOf(value("rifle.flourish"))).toBe(3);
+        expect(natural([], "rifle.flourish", 1)).toBe(3);
+        const overhead = stored(4, "rifle.overheadFlat", [1]);
+        expect(natural([overhead], "rifle.flourish", 1)).toBe(3);
+        const flourish = stored(12, "rifle.flourish", [1], { length: 3 });
+        expect(least([overhead, flourish], flourish)).toBe(3);
+    });
+
+    it("overhead flat is a position: lasting, with no natural length, and where they are after it", () => {
+        expect(cueLibraryValue(value("rifle.overheadFlat"))?.natural).not.toBe(
+            "momentary",
+        );
+        expect(natural([], "rifle.overheadFlat", 1)).toBeNull();
+        const place = placeOf([stored(4, "rifle.overheadFlat", [1])]);
+        expect(positionAfter(place.compiled, 1, 12)).toBe(
+            value("rifle.overheadFlat"),
+        );
+    });
+});
+
+describe("a start edge reads the least length where it lands", () => {
+    // a cone from 12 to 20 out of carry; front angle underneath from 14 on
+    const cone = stored(12, "flag.cone", [2], { length: 8 });
+    const front = stored(14, "flag.frontAngle", [2]);
+    const place = placeOf([cone, front]);
+    const leastOn = (start: number) =>
+        cueLeastLength(place, cone, beatOf(start));
+    const drag = (delta: number, span = { start: 12, length: 8 }) =>
+        cueEdgeDrag({
+            edge: "start",
+            cue: span,
+            until: 32,
+            delta,
+            minLength: leastOn(span.start),
+            minLengthAt: leastOn,
+        });
+
+    it("needs five where it is and four once it starts in front angle", () => {
+        expect(leastOn(12)).toBe(5);
+        expect(leastOn(16)).toBe(4);
+    });
+
+    it("dragged later it stops four counts before its end, not five", () => {
+        expect(drag(4)).toEqual({ start: 16, length: 4, end: 20 });
+        expect(drag(7)).toEqual({ start: 16, length: 4, end: 20 });
+    });
+
+    it("dragged back out of front angle it needs five again", () => {
+        // four counts from 16, in front angle: a start on 13 is out of carry
+        const short = { start: 16, length: 4 };
+        expect(drag(-3, short)).toEqual({ start: 13, length: 7, end: 20 });
+        // from 15 to 19, a start pulled to 13 leaves 6: fine; one of 4 from 13 would not be
+        expect(
+            cueEdgeDrag({
+                edge: "start",
+                cue: { start: 12, length: 5 },
+                until: 32,
+                delta: 1,
+                minLength: 5,
+                minLengthAt: () => 5,
+            }),
+        ).toEqual({ start: 12, length: 5, end: 17 });
+    });
+
+    it("a drag later never makes a cue that is already too short longer", () => {
+        expect(
+            cueEdgeDrag({
+                edge: "start",
+                cue: { start: 12, length: 3 },
+                until: 32,
+                delta: 1,
+                minLength: 5,
+                minLengthAt: () => 5,
+            }),
+        ).toEqual({ start: 12, length: 3, end: 15 });
     });
 });

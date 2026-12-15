@@ -105,23 +105,33 @@ const NAME_CHAR_PX = 5;
 /** A bar's padding at both ends together, in px */
 const NAME_PADDING_PX = 8;
 
+/** A bar's padding at both ends together where its name is cut to fit (`barName`'s "cut"), in px */
+export const CUT_NAME_PADDING_PX = 4;
+/** The fewest characters of a name worth showing: under that the bar is bare */
+const LEAST_NAME_CHARS = 2;
+
 /**
  * The name a bar `width` px wide shows: its name, or its short form (a value's abbreviation, "R
  * flat" for "Right flat") when the name wouldn't fit and there is one. By a count of characters,
  * not a measurement: a narrow bar gets the short form a little early rather than "Ri…". A bar
- * showing the short form says its whole name in its tooltip. With `hide` (the Position lane), a
- * bar too narrow even for the shortest of them shows no name, not "Fla…": the tooltip has it.
+ * showing the short form says its whole name in its tooltip. `narrow` (the Position lane) says
+ * what a bar too narrow even for the shortest of them shows, the tooltip having the name either
+ * way: `"bare"` no name at all, not "Fla…" (a catch piece); `"cut"` the first characters of the
+ * short form that fit, with less padding, and no name under two of them (a cue's pill).
  */
 export function barName(
     name: string,
     short: string | undefined,
     width: number,
-    hide = false,
+    narrow: false | "bare" | "cut" = false,
 ): string {
     const fits = (text: string) =>
         text.length * NAME_CHAR_PX + NAME_PADDING_PX <= width;
     if (fits(name)) return name;
     const shortest =
         short !== undefined && short.length < name.length ? short : name;
-    return hide && !fits(shortest) ? "" : shortest;
+    if (!narrow || fits(shortest)) return shortest;
+    if (narrow === "bare") return "";
+    const room = Math.floor((width - CUT_NAME_PADDING_PX) / NAME_CHAR_PX);
+    return room < LEAST_NAME_CHARS ? "" : shortest.slice(0, room).trimEnd();
 }

@@ -273,7 +273,7 @@ function cueLane({
         if (leads && pieces.every((p) => p.cueId === null)) continue;
         if (leads) {
             caughtPieces(pieces, compiled, id, usual.get(id)!, toneOf);
-            shortPieces(pieces, compiled, id, equipment);
+            shortPieces(pieces, compiled, id, equipment, countOfBeat);
         }
         const key = pieces.map(pieceKey).join("|");
         const group = groups.get(key);
@@ -394,6 +394,7 @@ function shortPieces(
     compiled: CompiledCues,
     marcherId: number,
     cues: readonly DatabaseCue[],
+    countOfBeat: ReadonlyMap<number, number>,
 ): void {
     pieces.forEach((piece, i) => {
         if (piece.kind !== "momentary" || piece.cueId === null) return;
@@ -404,6 +405,7 @@ function shortPieces(
             marcherId,
             count: piece.from,
             withoutCueId: cue.id,
+            under: { cues, countOfBeat },
         });
         if (cue.length < least)
             pieces[i] = { ...piece, unfit: true, short: least };

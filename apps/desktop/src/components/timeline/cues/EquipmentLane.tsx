@@ -599,8 +599,11 @@ export function EquipmentLaneView({
         let dragging = false;
         let result = { ...span, end: pieceEnd };
         /** The fewest counts it's kept at, and whether the drag last asked for fewer */
-        const least =
-            kind === "position" ? cueLeastLength(show, cue, cue.beatId) : 1;
+        const leastOn = (start: number) =>
+            kind === "position"
+                ? cueLeastLength(show, cue, beats[start]?.id ?? cue.beatId)
+                : 1;
+        let least = leastOn(at);
         let tooShort = false;
         /**
          * Where an edge at view beat `view` lands for a pointer `offset` beats away: every timeline
@@ -659,10 +662,17 @@ export function EquipmentLaneView({
             };
             // A value that needs some counts to play whole keeps them: a flourish's 3, a cone's
             // one whole figure from the position underneath
-            const edged = cueEdgeDrag({ ...edges, minLength: least });
             // Asked for less: the drop says why it stopped there
-            const asked = cueEdgeDrag(edges).length;
-            tooShort = least > 1 && asked !== null && asked < least;
+            const asked = cueEdgeDrag(edges);
+            // A start edge reads it where the start lands: the position underneath there
+            least = leastOn(mode === "start" ? asked.start : at);
+            const edged = cueEdgeDrag({
+                ...edges,
+                minLength: least,
+                minLengthAt: leastOn,
+            });
+            tooShort =
+                least > 1 && asked.length !== null && asked.length < least;
             return {
                 ...edged,
                 start: Math.min(edged.start, beats.length - 1),
@@ -1026,8 +1036,11 @@ function Piece({
         name,
         shortName,
         drawnWidth - Math.max(0, nameInset + ROW_NAME_GAP - left - BAR_PADDING),
-        shortName !== undefined,
+        // a catch piece too narrow for its abbreviation is bare; a cue's pill keeps what fits
+        shortName === undefined ? false : piece.caught ? "bare" : "cut",
     );
+    /** Cut to the characters that fit: closer to the bar's ends, and never an ellipsis */
+    const cut = shown !== "" && shown !== name && shown !== shortName;
     /** A note about the piece, after its name where the bar doesn't show the whole of it */
     const noted = (note: string) =>
         shown === name ? note : t("cues.lane.nameAndNote", { name, note });
@@ -1112,7 +1125,8 @@ function Piece({
                             : undefined
             }
             className={clsx(
-                "text-micro absolute top-2 flex items-center px-4 leading-none whitespace-nowrap",
+                "text-micro absolute top-2 flex items-center leading-none whitespace-nowrap",
+                cut ? "px-2" : "px-4",
                 momentary ? "rounded-full" : "rounded-4",
                 isCue
                     ? clsx(
@@ -1170,7 +1184,14 @@ function Piece({
                 {picture && (
                     <FlagPicture hash={picture.thumbnail} className="size-14" />
                 )}
-                <span className="min-w-0 truncate">{shown}</span>
+                <span
+                    className={clsx(
+                        "min-w-0",
+                        cut ? "overflow-hidden text-clip" : "truncate",
+                    )}
+                >
+                    {shown}
+                </span>
             </span>
             {edges && startsHere && edge("start")}
             {edges && endEdge && edge("end")}

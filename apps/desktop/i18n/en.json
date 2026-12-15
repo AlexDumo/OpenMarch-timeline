@@ -5128,6 +5128,7 @@
                 "doubleTime": "Double time",
                 "cone": "Cone",
                 "carve": "Carve",
+                "flutter": "Flutter",
                 "toss45": "45 toss"
             },
             "rifle": {
@@ -5139,7 +5140,9 @@
                 "rightShoulder": "Right shoulder",
                 "leftSpin": "Left spin",
                 "doubleTime": "Double time",
-                "leftDoubleTime": "Left double time"
+                "leftDoubleTime": "Left double time",
+                "overheadFlat": "Overhead flat",
+                "flourish": "Flourish"
             },
             "sabre": {
                 "rightFlat": "Right flat",
@@ -5180,6 +5183,7 @@
                 "doubleTime": "Flag double time",
                 "cone": "Flag cone",
                 "carve": "Flag carve",
+                "flutter": "Flag flutter",
                 "toss45": "Flag 45 toss"
             },
             "rifle": {
@@ -5191,7 +5195,9 @@
                 "rightShoulder": "Rifle right shoulder",
                 "leftSpin": "Rifle left spin",
                 "doubleTime": "Rifle double time",
-                "leftDoubleTime": "Rifle left double time"
+                "leftDoubleTime": "Rifle left double time",
+                "overheadFlat": "Rifle overhead flat",
+                "flourish": "Rifle flourish"
             },
             "sabre": {
                 "rightFlat": "Sabre right flat",
@@ -5238,6 +5244,7 @@
                 "doubleTime": "Double",
                 "cone": "Cone",
                 "carve": "Carve",
+                "flutter": "Flutter",
                 "toss45": "45"
             },
             "rifle": {
@@ -5249,7 +5256,9 @@
                 "rightShoulder": "Shoulder",
                 "leftSpin": "L spin",
                 "doubleTime": "Double",
-                "leftDoubleTime": "L double"
+                "leftDoubleTime": "L double",
+                "overheadFlat": "Overhead",
+                "flourish": "Flourish"
             },
             "sabre": {
                 "rightFlat": "R flat",
