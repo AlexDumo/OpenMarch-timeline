@@ -137,6 +137,18 @@ export interface GuardMove {
      */
     enters?: number;
     /**
+     * spin only, and only without `enters`: positions, by id, too far
+     * from the spin's loop to leave or reach in its quarter-count blend
+     * (the flag's drop spin and its overhead flat: the arms come down from
+     * over the head), and the counts the change takes. Out of one of them
+     * the performer changes into the first key's pose over those counts,
+     * as a change of position goes, and the spin turns from there; into
+     * one, it stops in the first key's pose and changes from it over the
+     * cue's last counts. The spin's other end, and the spin over any other
+     * two positions, blends as it always did.
+     */
+    entersFor?: Readonly<Record<string, number>>;
+    /**
      * spin only, and only with `enters`: turns that take the performer in
      * from another position and out to it with the piece turning from the
      * first click to the last (`SpinWays`; the rifle's spins over its

@@ -39,6 +39,7 @@ above the bottom cap, so the silk covers the top 35 in.
 | Flat right     | `flag.flatRight`     | Across the front of the body at the waist, the tip to the right and 4 degrees above level | Right at the tab in front of the right hip, left a shoulder's width along |
 | Flat left      | `flag.flatLeft`      | Flat right's mirror image                                                                 | Flat right's, traded                                                      |
 | Slam           | `flag.slam`          | Across the front of the body, the tip driven down to the right, 35 degrees below level    | Right at the tab by the hip, left higher, in front of the chest           |
+| Overhead flat  | `flag.overheadFlat`  | Over the head, 5 ft 11 in up and 8 in forward of straight up, the tip to the right        | Both up and bent, a shoulder's width apart, either side of the head       |
 
 Rules every position follows:
 
@@ -68,6 +69,23 @@ Where a position departs from the written technique, and why:
 - **Right and left angle are held in front of the chest**, not from the cap
   at the waist. Held at the cap, a hand goes out of reach on the way to the
   flat on the other side.
+- **The overhead flat** (first take, 2026-12-14; the coordinator's call, not
+  an owner ruling) is tipped the flats' 4 degrees and held 6 in further
+  down the pole than flat right: the right hand 8 in below the tab, the
+  left a shoulder's width below it. Held at the tab, as flat right is, a
+  hand goes out of reach and the right arm flips on the way to and from
+  front angle. The fingers are forward, as everywhere: with the hands
+  under the pole, the parallel toss wrings them.
+- **A drop spin out of the overhead flat, or into it, takes half a count to
+  get there**, not the quarter count every other position takes
+  (`entersFor`, [README.md](README.md)): in a quarter count an arm bone
+  turns 57 degrees in a sample from overhead to the choke. Both hands stay
+  on for that half count. One whole turn out of the overhead flat is 2 and
+  a half counts, and out of it and back into it 3. **A 2-count drop spin
+  cue out of the overhead flat, or into it, does not turn**: the pole comes
+  to the choke, waits there upright, and goes on to the position after.
+  The rifle's flourish does the same in a cue too short for it. Cue it half
+  a count longer.
 
 ## Drop spin (`flag.dropSpin`)
 
@@ -247,37 +265,38 @@ First take, 2026-12-14; the builder's call throughout.
   Lifted to the chest, a short prep out of front angle straightens the right
   arm.
 
+## Parallel toss (`flag.parallelToss`)
+
+First take, 2026-12-14; the coordinator's call, not an owner ruling.
+
+- The pole is thrown flat and stays flat, turning over the head all the
+  way round. Thrown by its number, 1 to 3: 9, 13 and 17 ft at the tab, a
+  foot over the toss's, since it leaves the hands at 6 ft and not at the
+  chest. No 4: the toss's fourth height is a first take itself, and a level
+  pole that high over the head has nothing here to check it against.
+- On the count before the release the pole is level in front of the lower
+  chest, in the overhead flat's grips, the tip wound 10 degrees forward.
+  Both hands push it up over the head, gathering speed, and it leaves them
+  on the click on the overhead flat's own line.
+- It is caught in the overhead flat on a beat, the hands already there. No
+  settle, and the performer stays in the overhead flat.
+- **It turns clockwise seen from above**: the tip, on the right, goes back
+  first. Which way it really turns is the owner's to say.
+- **It needs three quarters of a count of prep** (`minPrep`). With none it
+  would leave from the position underneath, at the waist, and a level pole
+  turning there goes through the body: a 2 out of left angle through the
+  right side of the torso, a 3 out of flat left through the head. With half
+  a count the right upper arm turns 47 to 52 degrees in a sample out of
+  left shoulder and left angle (limit 40). With less than three quarters of
+  a count since the performer came to rest, the planner makes the room or
+  leaves the toss out and lists it (`unplayed`).
+- The head tips back 25 degrees to watch it.
+- It passes the move checks out of every position, for a 1 to a 3, with
+  every prep down to its least. The closest row to a limit is not the toss:
+  a pop out of the overhead flat turns an arm bone 38 degrees in a sample.
+
 ## Not built
 
-- **Parallel toss with an overhead release and catch.** Tried again on
-  2026-12-14 with a new position, an overhead flat, and stopped: two things
-  need the shared player, which this round could not change.
-  - What was tried: flat right pushed straight up, the pole level 5 ft 10 in
-    up and 6 in in front of the head's center, the tip to the right and 10
-    degrees back, the hands flat right's. From flat right on the count
-    before the release both hands push the pole up level and let it go
-    there; it turns level, clockwise seen from above, and is caught in the
-    overhead flat.
-  - As a single peaking at 9 ft this passed every move check out of every
-    position with every prep, none included, and every change of position.
-  - **Blocker 1, the arms into and out of the position.** A drop spin
-    leaves and reaches a position over a quarter count, which is 7 baked
-    samples. From overhead to the choke in that time an arm bone turns 57
-    degrees in a sample (limit 40); 50 with the pole lowered to 5 ft 7 in,
-    and still 44 at 5 ft 4 in, which is no longer overhead. The pop's and
-    the tosses' half-count way into their flat fails the same way out of it
-    (48 to 53), and the change to front angle flips the right hand (171).
-    A position above the head needs a spin's and a prep's way in to take
-    longer the further the hands travel.
-  - **Blocker 2, numbers above 1.** With no prep a toss leaves from the
-    position itself, at the waist. Turning clockwise, a 2 out of left angle
-    takes the cap end through the right side of the torso in the first 15
-    degrees of turn, at 14 and at 15 ft; a 3 out of flat left goes through
-    the head below 20 ft. Counterclockwise the right-side positions fail
-    the same way. It needs the toss to turn away from the side of the body
-    it leaves from, or to rise before it turns.
-  - With a whole prep, a 1 to a 3 at 8, 12 and 16 ft passed the move
-    checks.
 - **A dip in the toss.** Not added. The reference pack shows no dip for a
   flag toss: its flag pages give a 4-count prep and no release heights, and
   the dip it describes is the rifle's. The toss still locks level in flat
@@ -326,5 +345,9 @@ Looked at in the scrub page, 2026-12-14.
 - Whether the cone should lean forward, and its direction.
 - Whether the carve is a carve: the swoop's depth and its counts.
 - Which way the 45 toss turns.
-- A parallel toss needs a position above the head, which needs the player
-  to give a move longer to get there.
+- The overhead flat: its height, the hands 6 in down the pole from flat
+  right's, the fingers forward.
+- The parallel toss: which way it turns, its three heights, whether there
+  is a 4, and the prep from the lower chest.
+- A drop spin out of the overhead flat taking half a count to come down,
+  so the default 2-count cue there has no turn in it.

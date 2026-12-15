@@ -38,6 +38,9 @@ const ON = {
     flat: -0.14,
     /** The upper hand in a slam, in front of the left of the chest. */
     slam: 0,
+    /** The hands in the overhead flat: the right 8 in below the tab, the left a shoulder's width toward the cap. */
+    overheadUpper: 0.15,
+    overheadLower: -0.29,
     /** The tape where the silk starts: the point a drop spin turns about. */
     tab: 0.345,
     /** A hand at the tab on the bottom cap's side: where the right hand holds the pole in carry, the flats and a slam. */
@@ -241,6 +244,47 @@ const FLAT_LEFT = flagHold(
     { on: ON.belowTab },
 );
 /**
+ * How high the overhead flat holds the pole, 1.5 in over the top of the
+ * head, and how far in front of the body's center, 8 in: forward of
+ * straight up, as the rifle's is, so the arms stay bent and the wrists
+ * pass in front of the shoulders on the way down to another position.
+ */
+const OVERHEAD_HEIGHT = 1.8;
+const OVERHEAD_PLANE = 0.2;
+/** The way the tip points in the overhead flat: to the performer's right, as flat right has it. */
+const OVERHEAD_TIP: Vec3 = acrossBody(FLAT_TILT - 90);
+/**
+ * The overhead flat's grips: flat right's hands, 6 in nearer the bottom
+ * cap. At flat right's own stations the right hand slides half a meter
+ * along the pole in a change from front angle, which throws it out past
+ * the arm's reach half way and flips the arm over (the right upper arm
+ * turned 164 to 179 degrees in a sample).
+ */
+const OVERHEAD_GRIPS = {
+    right: { on: ON.overheadUpper, fingers: SILK_FACE, out: ELBOW.right },
+    left: { on: ON.overheadLower, fingers: SILK_FACE, out: ELBOW.left },
+} as const satisfies Pick<MoveKey, "right" | "left">;
+/**
+ * Overhead flat, a first take (2026-12-14; the coordinator's call, not an
+ * owner ruling): the pole level over the head, the tip to the performer's
+ * right, both arms up and bent, each hand behind the pole as in every
+ * position. The right hand is over the right shoulder, 8 in below the
+ * tab, and the left a shoulder's width toward the cap; the silk hangs
+ * under the pole outside the right hand. Where a parallel toss leaves from
+ * and is caught.
+ */
+const OVERHEAD_FLAT = flagHold(
+    "flag.overheadFlat",
+    poleThrough(
+        [-0.22, OVERHEAD_HEIGHT, OVERHEAD_PLANE],
+        ON.overheadUpper,
+        OVERHEAD_TIP,
+    ),
+    OVERHEAD_GRIPS.right,
+    OVERHEAD_GRIPS.left,
+);
+
+/**
  * How far round from upright a slam's tip is, degrees clockwise as the
  * performer sees it: 35 below level. No further: a spin turns the other
  * way, and from more than 135 degrees round the short way into its first
@@ -435,6 +479,8 @@ const DROP_SPIN: GuardMove = {
     lead: 0,
     loop: 2,
     plane: "toaster",
+    // the arms come down from over the head: too far for the quarter-count blend (an arm bone turned 57 degrees in a sample)
+    entersFor: { "flag.overheadFlat": 0.5 },
     keys: [
         // upright, both hands at the tab
         dropSpinKey(0, RIGHT_HOLDS, LEFT_HOLDS),
@@ -912,6 +958,87 @@ const TOSS_45: GuardMove = {
     },
 };
 
+/** The parallel plane's axis: straight up. */
+const AXIS_PARALLEL: Vec3 = [0, 1, 0];
+/** How far a parallel toss is wound back on the count before its release, degrees: the tip forward, the cap end in. */
+const PARALLEL_WIND = 10;
+/** How high a parallel toss is wound, the pole level in front of the lower chest. */
+const PARALLEL_LOW = 1.2;
+/** How high each number's parallel toss peaks, the tab above the floor: 9, 13 and 17 ft for a 1 to a 3. First takes. A foot over the toss's: it leaves the hands at 6 ft, not at the chest. */
+const PARALLEL_PEAKS = [9, 13, 17].map((feet) => feet * FOOT);
+/**
+ * The least prep a parallel toss is thrown with, counts. With half a
+ * count the arms come up too fast out of the left-side positions (the
+ * right upper arm turned 47 to 52 degrees in a sample out of left
+ * shoulder and left angle; the limit is 40).
+ */
+const PARALLEL_MIN_PREP = 0.75;
+/**
+ * The parallel toss's prep from the count before its release: the pole
+ * level in front of the lower chest in the overhead flat's grips, wound
+ * back a little, then pushed up over the head and turned round into the
+ * overhead flat's own line, gathering speed, where it leaves the hands on
+ * the click.
+ */
+function lockAndPush(): MoveKey[] {
+    const swing = (at: number): MoveKey => {
+        const through = (1 + at) ** 2;
+        const mix = (a: number, b: number) => a + (b - a) * through;
+        return {
+            at,
+            piece: poleThrough(
+                [
+                    -0.22,
+                    mix(PARALLEL_LOW, OVERHEAD_HEIGHT),
+                    mix(TOSS_PLANE, OVERHEAD_PLANE),
+                ],
+                ON.overheadUpper,
+                at === 0
+                    ? OVERHEAD_TIP
+                    : turned(
+                          OVERHEAD_TIP,
+                          AXIS_PARALLEL,
+                          PARALLEL_WIND * (1 - through),
+                      ),
+            ),
+            ...OVERHEAD_GRIPS,
+        };
+    };
+    return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
+}
+/**
+ * The parallel toss, a first take (2026-12-14; the coordinator's call,
+ * not an owner ruling): the pole thrown flat and level, turning over the
+ * head all the way. Thrown by its number, 1 to 3. It leaves the hands on
+ * the overhead flat's line and is caught in the overhead flat, where the
+ * performer stays.
+ *
+ * It turns clockwise seen from above: the tip, on the performer's right,
+ * goes back first and the cap end forward.
+ *
+ * It is never thrown with less than three quarters of a count of prep
+ * (`minPrep`; the planner makes the room or leaves the toss out). With
+ * none it would leave from the position underneath, at the waist, and a
+ * level pole turning there goes through the body.
+ */
+const TOSS_PARALLEL: GuardMove = {
+    id: "flag.parallelToss",
+    family: "flag",
+    kind: "toss",
+    lead: 1.5,
+    minPrep: PARALLEL_MIN_PREP,
+    keys: lockAndPush(),
+    ends: "flag.overheadFlat",
+    air: {
+        turns: "setting",
+        turnSign: -1,
+        plane: "parallel",
+        balance: BALANCE,
+        peaks: PARALLEL_PEAKS,
+        ready: { head: { pitch: 25, roll: 0 } },
+    },
+};
+
 /** Flat left's grips, which a pop leaves from: flat right's with the hands traded. */
 const POP_GRIPS = {
     right: { on: ON.flat, fingers: SILK_FACE, out: ELBOW.right },
@@ -994,6 +1121,7 @@ export const FLAG: GuardFamily = {
         "flag.flatRight": FLAT_RIGHT,
         "flag.flatLeft": FLAT_LEFT,
         "flag.slam": SLAM,
+        "flag.overheadFlat": OVERHEAD_FLAT,
     },
     moves: {
         "flag.dropSpin": DROP_SPIN,
@@ -1004,6 +1132,7 @@ export const FLAG: GuardFamily = {
         "flag.pop": POP,
         "flag.toss": TOSS,
         "flag.toss45": TOSS_45,
+        "flag.parallelToss": TOSS_PARALLEL,
     },
     defaultPosition: "flag.carry",
 };

@@ -7,7 +7,8 @@
  * One toss, thrown by its number as the rifle's is: the cue's `turns`
  * setting, 1 to 4 on a flag. The single toss a show stored resolves to it
  * as a 1. A pop is a value of its own: it is not a numbered toss. The 45
- * toss takes the same number.
+ * toss takes the same number. The parallel toss takes 1 to 3 and is
+ * caught in the overhead flat.
  */
 import type { CueSettingField, CueValue, PerformerCarry } from "../types";
 import { TOSS_TURNS, position, toss } from "./define";
@@ -19,6 +20,10 @@ export const FLAG_TOSS_TURNS: Extract<CueSettingField, { kind: "number" }> = {
     ...TOSS_TURNS,
     max: 4,
 };
+
+/** A flag parallel toss's number: 1 to 3 (a first take, 2026-12-14). */
+export const FLAG_PARALLEL_TURNS: Extract<CueSettingField, { kind: "number" }> =
+    { ...TOSS_TURNS, max: 3 };
 
 export const values: readonly CueValue[] = [
     position("flag.carry", "Carry", "Carry", FLAG),
@@ -44,5 +49,9 @@ export const values: readonly CueValue[] = [
     toss("flag.flutter", "Flutter", "Flutter", FLAG, 2),
     toss("flag.toss45", "45 toss", "45", FLAG, 1, {
         settings: [FLAG_TOSS_TURNS],
+    }),
+    position("flag.overheadFlat", "Overhead flat", "Overhead", FLAG),
+    toss("flag.parallelToss", "Parallel toss", "Parallel", FLAG, 1, {
+        settings: [FLAG_PARALLEL_TURNS],
     }),
 ];
