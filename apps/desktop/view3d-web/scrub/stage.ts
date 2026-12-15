@@ -31,6 +31,7 @@ import {
 import { FRONT_HEADING } from "@/view3d/core/marchers/facing";
 import type { MarcherBodies } from "@/view3d/window/performers/marchers/marcherBodies";
 import type { SilkMotionFrame } from "@/view3d/window/performers/marchers/silkSet";
+import type { SilkHistory } from "@/view3d/window/performers/marchers/silkMomentum";
 import type { ChannelPlay } from "@/view3d/render/channelState";
 import { silkLagCounts } from "@/view3d/core/instruments/silkDrive";
 import { FT, STEP_M } from "./scrubState";
@@ -163,6 +164,8 @@ export class ScrubStage {
         turn: new Float32Array(1),
         distance: new Float64Array(1),
     };
+    /** The frame posed last: what the history of a silk with momentum reads. */
+    private posed: StageFrame | null = null;
 
     constructor(canvas: HTMLCanvasElement) {
         this.renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -220,12 +223,30 @@ export class ScrubStage {
     setBodies(bodies: MarcherBodies | null): void {
         if (this.bodies) this.scene.remove(this.bodies.group);
         this.bodies = bodies;
+        // another performer or another plan: another past
+        this.silk.history = this.history();
         if (bodies) this.scene.add(bodies.group);
+    }
+
+    /** The past of a silk with momentum: one tempo, one way of going, the same feet all through. */
+    private history(): SilkHistory {
+        const now = () => this.posed!;
+        return {
+            countAt: (seconds) => seconds / now().secondsPerCount,
+            motionAt: (_, __, out) => {
+                out[0] = FRONT_HEADING;
+                out[1] = 0;
+                out[2] = now().speed;
+            },
+            hornAt: (_, count) => now().hornAt?.(count),
+            key: () => now().speed + 1000 * now().secondsPerCount,
+        };
     }
 
     /** Places the performer and composes its bones at `frame`. */
     private pose(frame: StageFrame): void {
         const { bodies } = this;
+        this.posed = frame;
         this.xz[1] = frame.z;
         this.backdrops.front.position.z = frame.z - BEHIND_M;
         this.backdrops.side.position.x = BEHIND_M;
@@ -347,12 +368,17 @@ export class ScrubStage {
         this.size = "";
         this.renderer.setPixelRatio(1);
         this.renderer.setSize(w, h, false);
-        this.silk.spread = view === "figure";
+        // a figure is drawn with today's silk, laid out flat
+        const figure = view === "figure";
+        const momentum = this.bodies?.silkSet?.momentum != null;
+        if (figure && momentum) this.bodies!.setSilkMomentum(false);
+        this.silk.spread = figure;
         this.pose(frame);
         this.silk.spread = false;
         this.renderer.setScissorTest(false);
         if (view === "figure") this.drawFigure(frame, w, h);
         else this.drawView(view, frame, [0, 0, w, h]);
+        if (figure && momentum) this.bodies!.setSilkMomentum(true);
         // read in the same task as the draw, before the buffer is cleared
         return this.renderer.domElement.toDataURL("image/png");
     }

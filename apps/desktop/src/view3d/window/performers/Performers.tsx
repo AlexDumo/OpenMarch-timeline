@@ -160,6 +160,7 @@ import { useShowFlags } from "@/hooks/queries/useShowFlags";
 import { flagCueValues } from "@/showAssets/flags";
 import { useFlagArtworkAtlas } from "./marchers/flagArtworkAtlas";
 import { SilkMotion } from "./marchers/silkMotion";
+import { installSilkSwitch, useSilkSwitch } from "./silkSwitch";
 import {
     installPlaybackProbe,
     probeFrame,
@@ -636,6 +637,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                           ? (slot, c) => motion.hornPlayAt(slot, c)
                           : undefined,
                       motion ? (slot) => motion.hornEventsOf(slot) : undefined,
+                      motion,
                   )
                 : null,
         [marcherBodies, showPlans, clock, motion],
@@ -849,6 +851,16 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         dirtyRef.current = true;
         requestDraw(100);
     }, [marcherBodies, blobLight]);
+
+    // Development: today's flag silks or the ones with momentum
+    const silkMomentum = useSilkSwitch((s) => s.momentum);
+    useEffect(() => installSilkSwitch(), []);
+    useEffect(() => {
+        if (!marcherBodies) return;
+        marcherBodies.setSilkMomentum(silkMomentum);
+        dirtyRef.current = true;
+        requestDraw(100);
+    }, [marcherBodies, silkMomentum]);
 
     // Colors and visibility, only when the looks change.
     useEffect(() => {

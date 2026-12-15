@@ -39,6 +39,7 @@ import {
     hornPlay,
     hornRowsOf,
 } from "@/view3d/window/performers/marchers/hornRows";
+import { useSilkSwitch } from "@/view3d/window/performers/silkSwitch";
 import type { MarcherSlotLook } from "@/view3d/window/performers/marchers/marcherBodies";
 import {
     useMarcherAssets,
@@ -365,6 +366,7 @@ export function ScrubPage() {
     useEffect(() => {
         const stage = stageRef.current;
         if (!stage) return;
+        bodies?.setSilkMomentum(useSilkSwitch.getState().momentum);
         stage.setBodies(bodies);
         if (bodies)
             bodies.setClip(0, { row: bodies.bake.rows[FEET_ROW[feet]] });
@@ -383,7 +385,8 @@ export function ScrubPage() {
         window.history.replaceState(
             null,
             "",
-            stateSearch({ ...state, t: count }),
+            stateSearch({ ...state, t: count }) +
+                (useSilkSwitch.getState().momentum ? "&silk=momentum" : ""),
         );
     }, [state, count, playing]);
 
