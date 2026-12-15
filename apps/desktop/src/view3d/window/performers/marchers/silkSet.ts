@@ -72,6 +72,14 @@ import { poseArms } from "./armPose";
 import { instrumentFrames } from "./instrumentGeometry";
 import { heldLooks, isNearCarrier } from "./hornSet";
 import type { MarcherQuality, MarcherSlotLook } from "./marcherBodies";
+import { silkNetShader } from "@/view3d/core/instruments/silkNet";
+import { silkFrameAt } from "./silkPole";
+import {
+    SILK_NETS_PER_ROW,
+    SilkMomentum,
+    silkNetFor,
+    type SilkHistory,
+} from "./silkMomentum";
 import {
     NO_FLAG_TILES,
     flagDesignKey,
@@ -287,10 +295,11 @@ const STATIC: InstanceAttribute[] = [
 /** Silks to a row of the drive texture. */
 export const SILK_DRIVES_PER_ROW = 256;
 
-const SILK_HEAD = /* glsl */ `
+/** The silks' vertex shader head: `silks` is what waves them. */
+const silkHead = (silks: string) => /* glsl */ `
 ${COMPOSED_BONE_SHADER}
 ${SILK_WAVE_SHADER}
-${silkDriveShader(SILK_DRIVES_PER_ROW)}
+${silks}
 uniform highp sampler2D uSilkDrive;
 attribute float aSlot;
 attribute vec4 aSilk;
@@ -307,6 +316,14 @@ varying vec2 vSilkPlanar;
 varying float vSilkPattern;
 varying float vSilkCut;
 `;
+
+/** Today's silk at this vertex: `silkLocal` and `silkNormal`, in its own frame. */
+const SILK_DRIVEN = /* glsl */ `vec2 silkPhases;
+  SilkDrive silkDrive = silkDriveAt(uSilkDrive, int(aDrive + 0.5), silkPhases);
+  silkPoint(position.x, position.y, aSilk.xyz, silkPhases, silkDrive, aCut, silkLocal, silkNormal);`;
+/** The same for a silk with momentum. */
+const SILK_SPRUNG = /* glsl */ `silkNetLoad(uSilkDrive, int(aDrive + 0.5));
+  silkNetPoint(position.x, position.y, aSilk.xyz, aCut, silkLocal, silkNormal);`;
 
 const SILK_FRAGMENT_HEAD = /* glsl */ `
 uniform sampler2D uSilkPatterns;
@@ -363,9 +380,21 @@ function driveUniform(material: THREE.Material): {
 /**
  * The silks' cloth material, skinned from `composer`: the wave and the
  * silk frame before skinning, the normal from the wave's derivatives. One
- * {@link SilkSet} draws with it, and gives it its drive texture.
+ * {@link SilkSet} draws with it, and gives it its drive texture. `momentum`
+ * is for silks with momentum (`silkMomentum.ts`), at the quality they are
+ * drawn at.
  */
-export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
+// eslint-disable-next-line max-lines-per-function -- one shader's edits, in its order
+export function silkMaterial(
+    composer: Composer,
+    momentum: MarcherQuality | null = null,
+): THREE.MeshStandardMaterial {
+    const net = momentum && silkNetFor(momentum);
+    const head = silkHead(
+        net
+            ? silkNetShader(net, SILK_NETS_PER_ROW)
+            : silkDriveShader(SILK_DRIVES_PER_ROW),
+    );
     const material = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         metalness: 0,
@@ -389,14 +418,12 @@ export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
         shader.uniforms.uFlagArtworkGrid = flagArtworkUniforms.uFlagArtworkGrid;
         shader.uniforms.uSilkDrive = driveUniform(material);
         shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", `#include <common>\n${SILK_HEAD}`)
+            .replace("#include <common>", `#include <common>\n${head}`)
             .replace(
                 "#include <beginnormal_vertex>",
                 `mat4 silkFrame = transpose(mat4(aFrame0, aFrame1, aFrame2, vec4(0.0, 0.0, 0.0, 1.0)));
   vec3 silkLocal, silkNormal;
-  vec2 silkPhases;
-  SilkDrive silkDrive = silkDriveAt(uSilkDrive, int(aDrive + 0.5), silkPhases);
-  silkPoint(position.x, position.y, aSilk.xyz, silkPhases, silkDrive, aCut, silkLocal, silkNormal);
+  ${net ? SILK_SPRUNG : SILK_DRIVEN}
   vec3 objectNormal = mat3(silkFrame) * silkNormal;
   vSilkColor = aColor;
   vSilkUv = position.xy;
@@ -413,11 +440,16 @@ export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
                 "objectNormal = (bakeSkin * vec4(objectNormal, 0.0)).xyz;",
             )
             // the wave and the silk frame go in before skinning; then the
-            // ground, which is under the performer's feet (y = 0 here)
+            // ground, which is under the performer's feet (y = 0 here). A
+            // silk with momentum already lies on it
             .replace(
                 "#include <skinning_vertex>",
-                `transformed = (bakeSkin * (silkFrame * vec4(silkLocal, 1.0))).xyz;
-  transformed.y = silkGround(transformed.y);`,
+                `transformed = (bakeSkin * (silkFrame * vec4(silkLocal, 1.0))).xyz;${
+                    net
+                        ? ""
+                        : `
+  transformed.y = silkGround(transformed.y);`
+                }`,
             );
         shader.fragmentShader = shader.fragmentShader
             .replace(
@@ -435,7 +467,8 @@ export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
     : silkPatternColor(vSilkUv, floor(vSilkPattern + 0.5));`,
             );
     };
-    material.customProgramCacheKey = () => "view3d-silk";
+    material.customProgramCacheKey = () =>
+        net ? `view3d-silk-${net.rows}x${net.segments}` : "view3d-silk";
     return material;
 }
 
@@ -445,6 +478,8 @@ interface SilkInstance {
     /** Which of the slot's held looks carries it (`heldLooks`). */
     held: number;
     seed: number;
+    /** The bare pole below it, m. */
+    bare: number;
     /** INSTANCE_ATTRIBUTES' static values, by name. */
     values: Record<InstanceAttribute, number[]>;
 }
@@ -478,6 +513,8 @@ export interface SilkMotionFrame {
      * it plays now.
      */
     hornAt?: (slot: number, count: number) => ChannelPlay | null | undefined;
+    /** The show's past, for silks with momentum (`silkMomentum.ts`); without it their poles have always been where they are. */
+    history?: SilkHistory;
     /**
      * Lay every silk out level beside its pole (`silkSpread`): for a
      * picture from above, where a hanging silk shows as a line.
@@ -591,6 +628,7 @@ function addSilks(
             // by slot, so a marcher added earlier in the band doesn't
             // change the wave of every silk after it
             seed: silkSeed(slot * 2 + n),
+            bare: spec.bare ?? 0,
             values: {
                 aSlot: [slot],
                 aSilk: [spec.fly, spec.header, spec.mirror, bone],
@@ -604,26 +642,6 @@ function addSilks(
             },
         }),
     );
-}
-
-/**
- * The silk frame in its performer's space: `bone` (the bone's composed
- * matrix, column-major) times the silk's bind frame (`aFrame0` to `aFrame2`,
- * the rows of a 3 × 4 affine), into `out`.
- */
-function silkFrameAt(
-    bone: Float32Array,
-    values: Record<InstanceAttribute, number[]>,
-    out: Float32Array,
-): void {
-    const rows = [values.aFrame0, values.aFrame1, values.aFrame2];
-    for (let c = 0; c < 4; c++)
-        for (let r = 0; r < 4; r++)
-            out[c * 4 + r] =
-                bone[r] * rows[0][c] +
-                bone[4 + r] * rows[1][c] +
-                bone[8 + r] * rows[2][c] +
-                (c === 3 ? bone[12 + r] : 0);
 }
 
 /** The bone at the base of the head, and how high it stands in a body, as a share of the body's height. */
@@ -690,6 +708,8 @@ export class SilkSet {
     readonly slots: readonly number[];
     /** How tall a performer stands in their own space, m: what the silks go around. */
     private readonly bodyHeight: number;
+    /** The silks' springs, for a set drawn with momentum. */
+    readonly momentum: SilkMomentum | null = null;
 
     constructor(
         skeleton: THREE.Skeleton,
@@ -698,6 +718,8 @@ export class SilkSet {
         readonly material: THREE.Material,
         /** Each show flag design's tile in the flags' texture (`flagDesigns.ts`) */
         flagTiles: FlagTiles = NO_FLAG_TILES,
+        /** Draws the silks with momentum (trial): `material` is then `silkMaterial`'s for `quality`. */
+        momentum = false,
     ) {
         this.silks = silkInstances(skeleton, looks, flagTiles);
         this.bodyHeight = bodyHeightOf(skeleton);
@@ -727,7 +749,14 @@ export class SilkSet {
             );
         });
         this.driveTexture.needsUpdate = true;
-        driveUniform(material).value = this.driveTexture;
+        if (momentum)
+            this.momentum = new SilkMomentum(
+                this.silks,
+                quality,
+                this.bodyHeight,
+            );
+        driveUniform(material).value =
+            this.momentum?.texture ?? this.driveTexture;
         if (this.silks.length === 0) return;
         const details: Detail[] =
             quality === "high" ? ["high", "low"] : ["low"];
@@ -763,7 +792,13 @@ export class SilkSet {
         count = 0,
         heading: ArrayLike<number> | null = null,
         scale: ArrayLike<number> | null = null,
+        /** Which of each slot's held looks it holds (`writeFrame`): a silk with momentum that isn't drawn isn't worked out. */
+        held: ArrayLike<number> | null = null,
     ): void {
+        if (this.momentum) {
+            this.writeMomentum(frame, bones, count, heading, scale, held);
+            return;
+        }
         const { bone, now, past, phases, rest } = this.scratch;
         for (let i = 0; i < this.silks.length; i++) {
             const s = this.silks[i];
@@ -823,6 +858,42 @@ export class SilkSet {
             );
         }
         this.driveTexture.needsUpdate = true;
+    }
+
+    /** {@link writeMotion} for silks with momentum. */
+    private writeMomentum(
+        frame: SilkMotionFrame,
+        bones: SilkBones | null,
+        count: number,
+        heading: ArrayLike<number> | null,
+        scale: ArrayLike<number> | null,
+        held: ArrayLike<number> | null,
+    ): void {
+        const m = this.momentum!;
+        if (!bones) return;
+        m.begin(frame.history ?? null);
+        const { phases } = this.scratch;
+        this.silks.forEach((s, i) => {
+            if ((held?.[s.slot] ?? 0) !== s.held) return;
+            silkPhases(
+                frame.seconds,
+                frame.distance[s.slot] ?? 0,
+                s.seed,
+                phases,
+            );
+            m.write(
+                i,
+                s,
+                frame.seconds,
+                count,
+                s.seed,
+                phases.wavePhase,
+                bones,
+                heading?.[s.slot] ?? 0,
+                scale?.[s.slot] || 1,
+            );
+        });
+        m.end();
     }
 
     /**
@@ -899,8 +970,13 @@ export class SilkSet {
 
     dispose(): void {
         this.driveTexture.dispose();
+        this.momentum?.dispose();
         const uniform = driveUniform(this.material);
-        if (uniform.value === this.driveTexture) uniform.value = null;
+        if (
+            uniform.value === this.driveTexture ||
+            uniform.value === this.momentum?.texture
+        )
+            uniform.value = null;
         for (const mesh of this.meshes) {
             mesh.geometry.dispose();
             mesh.dispose();

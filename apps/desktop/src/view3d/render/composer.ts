@@ -438,8 +438,8 @@ export class Composer {
      * One bone of slot `slot` at count clock `count`, composed on the CPU
      * into `out` (a column-major matrix from 0). `horn` is what its
      * Horn/Equipment channel plays there instead of what it plays now (null
-     * for nothing of its own); left out, the channel is as it is now. For
-     * reading where a bone was at another count (the silks, `silkSet.ts`).
+     * for nothing of its own); left out, the channel is as it is now. `feet`
+     * is the same for its Feet. For reading where a bone was at another count (the silks, `silkSet.ts`).
      */
     boneInto(
         slot: number,
@@ -447,14 +447,16 @@ export class Composer {
         bone: number,
         out: Float32Array,
         horn?: ChannelPlay | null,
+        feet?: FeetPlay,
     ): void {
         let state = this.state;
         let at = slot;
-        if (horn !== undefined) {
+        if (horn !== undefined || feet) {
             const o = stateOffset(slot);
             state = this.oneSlot ??= new Float32Array(STATE_TEXELS * 4);
             state.set(this.state.subarray(o, o + STATE_TEXELS * 4));
-            writeChannelState(state, 0, "horn", horn);
+            if (horn !== undefined) writeChannelState(state, 0, "horn", horn);
+            if (feet) writeFeetState(state, 0, feet);
             at = 0;
         }
         composeSlot(

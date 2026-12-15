@@ -46,7 +46,7 @@ import {
 import type { HeldHornEvent } from "@/view3d/core/marchers/equipmentSpans";
 import { hornPlay } from "./hornRows";
 import { pastHornEvent } from "@/view3d/core/instruments/silkDrive";
-import type { ChannelPlay } from "@/view3d/render/channelState";
+import type { ChannelPlay, FeetPlay } from "@/view3d/render/channelState";
 import { feetPlayOf, upperBodySway } from "./upperBodySway";
 
 /**
@@ -341,6 +341,9 @@ const ON_PODIUM = -4;
 /** The same, standing at attention because the podium stance isn't baked yet. */
 const ON_PODIUM_ATTENTION = -5;
 
+/** Which of a performer's held looks an event plays on. */
+const heldBy = (e: HornEvent | HeldHornEvent) => ("held" in e ? e.held : 0);
+
 /** Per-frame state: which event each marcher plays. */
 export class MarcherMotion {
     private readonly cursor: Int32Array;
@@ -607,6 +610,61 @@ export class MarcherMotion {
         if (!e) return undefined;
         const family = "held" in e ? e.family : h.family;
         return family ? hornPlay(e, family, this.bodies.bake.rows) : null;
+    }
+
+    /** The first event of the run in which slot `slot` holds the piece it holds now. */
+    private runStart(slot: number): number {
+        const events = this.horns[slot]?.events ?? [];
+        let i = Math.min(this.hornCursor[slot], events.length - 1);
+        if (i < 0) return 0;
+        const held = heldBy(events[i]);
+        while (i > 0 && heldBy(events[i - 1]) === held) i--;
+        return i;
+    }
+
+    /**
+     * What slot `slot`'s Horn/Equipment channel plays at count clock
+     * `count`, the piece it holds now taken as held all along: before it was
+     * picked up, what it was picked up in. As {@link hornPlayAt} otherwise.
+     */
+    heldPlayAt(slot: number, count: number): ChannelPlay | null | undefined {
+        const h = this.horns[slot];
+        if (!h || h.events.length === 0) return undefined;
+        const e =
+            h.events[
+                Math.max(hornEventAt(h.events, count), this.runStart(slot))
+            ];
+        const family = "held" in e ? e.family : h.family;
+        return family ? hornPlay(e, family, this.bodies.bake.rows) : null;
+    }
+
+    /**
+     * What slot `slot`'s Feet play by its plan at count clock `count`,
+     * whatever the count now; undefined while it holds a pose of its own
+     * instead (an instrument's, a podium's), or for a row not baked yet. A
+     * performer standing closed for a paused show plays their plan here.
+     */
+    feetPlayAt(slot: number, count: number): FeetPlay | undefined {
+        const plan = this.plans[slot];
+        if (!plan || plan.events.length === 0) return undefined;
+        const at = this.cursor[slot];
+        if (at === PLAYING || at === ON_PODIUM || at === ON_PODIUM_ATTENTION)
+            return undefined;
+        const c = count + STEP_AHEAD;
+        return (
+            feetPlayOf(
+                plan.events[eventIndexAt(plan, c)],
+                this.bodies.bake.rows,
+                c,
+                STEP_AHEAD,
+            ) ?? undefined
+        );
+    }
+
+    /** Changes when slot `slot`'s {@link heldPlayAt} or {@link feetPlayAt} answer differently for the same count. */
+    pastKey(slot: number): number {
+        const at = this.cursor[slot];
+        return this.runStart(slot) * 8 + (at < CLOSED ? -at : 0);
     }
 
     /** Every event of slot `slot`'s Horn/Equipment channel, in order (a hold's `to` is its `from`). */

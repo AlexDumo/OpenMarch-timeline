@@ -62,6 +62,8 @@ export interface SilkSpec {
     fly: number;
     /** Along the pole, m. */
     header: number;
+    /** How much of its pole is below it, m (none when left out): what a silk with momentum goes around. */
+    bare?: number;
     /**
      * The silk frame in the instrument frame, a rotation, row-major: its
      * columns are the silk's +X, +Y and +Z.

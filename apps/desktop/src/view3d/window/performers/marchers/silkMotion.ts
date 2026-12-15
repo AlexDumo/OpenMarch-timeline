@@ -14,6 +14,7 @@ import {
     type GroundTrack,
 } from "@/view3d/core/marchers/groundMotion";
 import {
+    countAt,
     countBefore,
     msAtCount,
     type CountClock,
@@ -27,7 +28,12 @@ import {
 } from "@/view3d/core/instruments/silkDrive";
 import { headingAt, type MarcherPlan } from "@/view3d/core/marchers/planner";
 import type { SilkMotionFrame } from "./silkSet";
-import { STEP_AHEAD, type ShowPlans } from "./marcherMotion";
+import type { SilkHistory } from "./silkMomentum";
+import {
+    STEP_AHEAD,
+    type MarcherMotion,
+    type ShowPlans,
+} from "./marcherMotion";
 
 export class SilkMotion {
     readonly frame: SilkMotionFrame;
@@ -48,6 +54,11 @@ export class SilkMotion {
         movesOf: (
             slot: number,
         ) => readonly { from: number; to: number }[] = () => [],
+        /** What the slots' channels play at any count, for silks with momentum. */
+        motion?: Pick<
+            MarcherMotion,
+            "feetPlayAt" | "heldPlayAt" | "pastKey"
+        > | null,
     ) {
         const n = plans.plans.length;
         this.secondsPerCount = (k) => secondsPerCount(clock, k);
@@ -84,9 +95,39 @@ export class SilkMotion {
             past: this.past,
             velocity: new Float32Array(n * 2),
             hornAt,
+            history: this.historyOf(motion ?? null),
             travel: new Float32Array(n),
             turn: new Float32Array(n),
             distance: new Float64Array(n),
+        };
+    }
+
+    /** The show's past for silks with momentum: how each performer stood, faced and traveled at any count, as it plays. */
+    private historyOf(
+        motion: Pick<
+            MarcherMotion,
+            "feetPlayAt" | "heldPlayAt" | "pastKey"
+        > | null,
+    ): SilkHistory {
+        const { clock, tracks } = this;
+        const v: [number, number] = [0, 0];
+        return {
+            countAt: (seconds) => countAt(clock, seconds * 1000),
+            motionAt: (slot, count, out) => {
+                const c = count + STEP_AHEAD;
+                const plan: MarcherPlan | null = this.plans.plans[slot];
+                const track = tracks[slot];
+                if (plan) out[0] = headingAt(plan, c);
+                if (track) groundVelocityAt(track, c, v);
+                else v[0] = v[1] = 0;
+                out[1] = v[0];
+                out[2] = v[1];
+            },
+            ...(motion && {
+                hornAt: (slot, count) => motion.heldPlayAt(slot, count),
+                feetAt: (slot, count) => motion.feetPlayAt(slot, count),
+                key: (slot) => motion.pastKey(slot),
+            }),
         };
     }
 

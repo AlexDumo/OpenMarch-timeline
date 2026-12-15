@@ -342,7 +342,9 @@ export class MarcherBodies {
     /** The instruments, one group per look, near and far detail (`hornSet.ts`). */
     private readonly horns: HornSet | null;
     /** The flags' silks, one cloth mesh per tier (`silkSet.ts`). */
-    private readonly silks: SilkSet | null;
+    private silks: SilkSet | null;
+    /** Builds the silks again, with momentum or without (`setSilkMomentum`). */
+    private readonly silksOf: ((momentum: boolean) => SilkSet) | null = null;
     /** The shakos' plumes, one mesh for the band (`plumeSet.ts`). */
     private readonly plumes: PlumeSet | null = null;
     private readonly blockSource: THREE.BufferGeometry | null = null;
@@ -479,6 +481,22 @@ export class MarcherBodies {
             quality,
             flagTiles,
         );
+        if (this.silks)
+            this.silksOf = (momentum) => {
+                const cloth = silkMaterial(
+                    this.composer,
+                    momentum ? quality : null,
+                );
+                this.materials.push(cloth);
+                return new SilkSet(
+                    anyBody.mesh.skeleton,
+                    looks,
+                    quality,
+                    cloth,
+                    flagTiles,
+                    momentum,
+                );
+            };
     }
 
     /**
@@ -602,6 +620,28 @@ export class MarcherBodies {
     /** The slots that carry a silk: the ones `writeFrame`'s silk motion needs. */
     get silkSlots(): readonly number[] {
         return this.silks?.slots ?? [];
+    }
+
+    /**
+     * Draws the silks with momentum, or today's way (`silkSwitch.ts`, a
+     * development switch), from the next `writeFrame` with silk motion.
+     */
+    setSilkMomentum(on: boolean): void {
+        if (!this.silks || !this.silksOf) return;
+        if ((this.silks.momentum !== null) === on) return;
+        const was = this.silks;
+        for (const m of was.meshes) this.group.remove(m);
+        const cloth = was.material;
+        was.dispose();
+        this.materials.splice(this.materials.indexOf(cloth), 1);
+        cloth.dispose();
+        this.silks = this.silksOf(on);
+        for (const m of this.silks.meshes) this.group.add(m);
+    }
+
+    /** The flags' silks, for whoever measures them; null when nobody carries one. */
+    get silkSet(): SilkSet | null {
+        return this.silks;
     }
 
     /** Sets what slot `slot`'s Feet play; call when its clip changes. */
@@ -752,6 +792,7 @@ export class MarcherBodies {
                 count,
                 heading,
                 this.scaleOf,
+                this.heldOf,
             );
         this.silks?.writeFrame(
             xz,
