@@ -86,6 +86,16 @@ const OVERSIZE = 2;
  * barrel, so it reads from above at the field's usual zoom. First take, 2026-12-14.
  */
 const FIGURE_THIN_M = 0.045;
+/**
+ * A sabre's blade is polished steel: from above, on a white field, a pale line however wide it
+ * is drawn. In its figure the pale gray parts no wider than this, m, are drawn as dark steel
+ * (`steel`), so the blade reads as a rifle's dark parts do. The figure only: the 3D View's sabre
+ * is as it was. First take, 2026-12-14.
+ */
+const STEEL_WIDTH_M = 0.07;
+/** The dark steel, sRGB, and how far a pale thin part goes toward it. */
+const STEEL = [52, 58, 72] as const;
+const STEEL_MIX = 0.8;
 /** How far apart the performers stand while baking, m: none reaches into another's square. */
 const SPACING_M = 8;
 /** A pixel counts as part of the figure from this alpha (of 255). */
@@ -356,6 +366,8 @@ export async function bakeFigures(
             renderer.render(scene, camera);
             smallCtx.clearRect(0, 0, PX, PX);
             smallCtx.drawImage(canvas, 0, 0, PX, PX);
+            if (looks[i].options.carry?.model === "sabre")
+                steel(smallCtx, PX, (STEEL_WIDTH_M / 2) * FIGURE_PX_PER_METER);
             edge(smallCtx, PX, FIGURE_EDGE_M * FIGURE_PX_PER_METER);
             out.push(await wait("draw", cropped(smallCtx)));
             await wait("crop", nextTurn());
@@ -414,6 +426,67 @@ async function cropped(
             cy: PX / 2 - y0,
         },
     };
+}
+
+/**
+ * Darkens the figure's thin pale parts to steel: the pixels a disk of `radius` pixels can't
+ * reach from inside the figure (what an opening removes), where they are light and nearly gray.
+ * Skin, cloth and anything a hand's width or more across stay as drawn.
+ */
+function steel(
+    ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
+    px: number,
+    radius: number,
+) {
+    const read = canvas2d(px, px);
+    const readCtx = context2d(read, true);
+    readCtx.drawImage(ctx.canvas, 0, 0);
+    const image = readCtx.getImageData(0, 0, px, px);
+    const data = image.data;
+    const r = Math.max(1, Math.round(radius));
+    const inside = new Uint8Array(px * px);
+    for (let k = 0; k < px * px; k++)
+        inside[k] = data[k * 4 + 3] >= 128 ? 1 : 0;
+    // an opening by a square of side 2r + 1: least, then most, along x then y
+    const pass = (from: Uint8Array, least: boolean, step: number) => {
+        const to = new Uint8Array(px * px);
+        for (let y = 0; y < px; y++)
+            for (let x = 0; x < px; x++) {
+                const at = y * px + x;
+                const along = step === 1 ? x : y;
+                let v = least ? 1 : 0;
+                for (let o = -r; o <= r; o++) {
+                    const a = along + o;
+                    const w = a < 0 || a >= px ? 0 : from[at + o * step];
+                    if (least ? !w : w) {
+                        v = least ? 0 : 1;
+                        break;
+                    }
+                }
+                to[at] = v;
+            }
+        return to;
+    };
+    const opened = pass(
+        pass(pass(pass(inside, true, 1), true, px), false, 1),
+        false,
+        px,
+    );
+    for (let k = 0; k < px * px; k++) {
+        if (!inside[k] || opened[k]) continue;
+        const red = data[k * 4];
+        const green = data[k * 4 + 1];
+        const blue = data[k * 4 + 2];
+        const most = Math.max(red, green, blue);
+        const least = Math.min(red, green, blue);
+        // light and nearly gray: polished metal
+        if (most < 120 || most - least > 0.22 * most) continue;
+        for (let c = 0; c < 3; c++)
+            data[k * 4 + c] += (STEEL[c] - data[k * 4 + c]) * STEEL_MIX;
+    }
+    readCtx.putImageData(image, 0, 0);
+    ctx.clearRect(0, 0, px, px);
+    ctx.drawImage(read, 0, 0);
 }
 
 /**

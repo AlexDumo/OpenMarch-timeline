@@ -879,16 +879,23 @@ describe("silks over a real bake", () => {
      */
     const MOST_TURN = 20;
 
+    // Double time (two turns a count: its pole alone turns 12 degrees a
+    // frame) and the flutter are over the 20: 21.8 where double time stops
+    // and 20.4 where the flutter ends. They were 23.5 and 24.0 before this
+    // test held them, and are held where they are, not where they should be.
     it.each([
-        ["a toss", "builtin:flag.toss", { turns: 2 }],
-        ["a pop", "builtin:flag.pop", {}],
-        ["a drop spin", "builtin:flag.dropSpin", {}],
+        ["a toss", "builtin:flag.toss", { turns: 2 }, MOST_TURN],
+        ["a pop", "builtin:flag.pop", {}, MOST_TURN],
+        ["a drop spin", "builtin:flag.dropSpin", {}, MOST_TURN],
+        ["double time", "builtin:flag.doubleTime", {}, 22.5],
+        ["a flutter", "builtin:flag.flutter", {}, 21],
     ])(
         "comes around at a bounded rate through %s: its prep, its air and its catch",
-        async (_, value, settings) => {
+        async (_, value, settings, most) => {
             const { events, at, set } = await staged(value, settings);
             const work = events.find((e) => e.work)!;
-            const release = work.work!.release;
+            // a move with no release (a spin) is all air
+            const release = work.work!.release ?? work.from;
             // frame by frame at 60 a second: degrees the free end turns
             const prep = mostTurn(at, work.from - 0.25, release);
             const air = mostTurn(at, release, work.to - 0.25);
@@ -907,17 +914,19 @@ describe("silks over a real bake", () => {
                 caught.worst,
                 `catch, at count ${caught.where}`,
             ).toBeLessThan(STOP_TURN);
-            expect(air.worst, `air, at count ${air.where}`).toBeLessThan(
-                MOST_TURN,
-            );
+            expect(air.worst, `air, at count ${air.where}`).toBeLessThan(most);
             set.dispose();
         },
     );
 
-    /** How far inside the performer's body (`SILK_BODY`) a point in their own space is, m: less than 0 outside. */
+    /**
+     * How far inside the performer's body (`SILK_BODY`) a point in their own
+     * space is, m, along the way out from the upright or the head's middle:
+     * less than 0 outside. The performer faces along Z, shoulders along X.
+     */
     function inBody(p: THREE.Vector3, height: number): number {
         const B = SILK_BODY;
-        const t = Math.min(Math.max(p.y, 0), B.top * height);
+        const t = Math.min(Math.max(p.y, 0), B.shoulders * height);
         const k = Math.min(
             Math.max(
                 (t - B.hips[0] * height) / ((B.hips[1] - B.hips[0]) * height),
@@ -925,8 +934,15 @@ describe("silks over a real bake", () => {
             ),
             1,
         );
-        const r = (B.legs + (B.trunk - B.legs) * k * k * (3 - 2 * k)) * height;
-        return r - Math.hypot(p.x, p.y - t, p.z);
+        const blend = k * k * (3 - 2 * k);
+        const across = (B.legs[0] + (B.trunk[0] - B.legs[0]) * blend) * height;
+        const deep = (B.legs[1] + (B.trunk[1] - B.legs[1]) * blend) * height;
+        const far = Math.hypot(p.x, p.y - t, p.z);
+        const size = Math.hypot(p.x / across, (p.y - t) / deep, p.z / deep);
+        const column = size > 1e-6 ? far * (1 / size - 1) : deep;
+        const head =
+            B.headSize * height - Math.hypot(p.x, p.y - B.head * height, p.z);
+        return Math.max(column, head);
     }
 
     /**
@@ -951,16 +967,20 @@ describe("silks over a real bake", () => {
         return { inside, deepest };
     }
 
-    // Before the silk went around its performer these were 757 (the
-    // carve), 1,050 (the drop spin) and 330 (the catch) points. What is
-    // left is cloth by a pole that is itself inside the round body (a
-    // pole spun in front of the chest is): it can't reach the surface and
-    // stay as long as it is cut.
+    // Counted against the body as it is now (a column wider across than
+    // deep, and a head). With nothing moving the silk out of it these are
+    // 435 (the carve), 623 (the drop spin), 173 (the catch), 131 (the
+    // flutter) and 1,185 (double time) points; with the round body the silk
+    // went around before this one, 222, 155, 64, 65 and 512. What is left is cloth by
+    // a pole that is itself inside the body (a pole spun in front of the
+    // chest is): it can't reach the surface and stay as long as it is cut.
     it.each([
         ["the cone", "builtin:flag.cone", {}, false, 1],
-        ["the carve", "builtin:flag.carve", {}, false, 250],
-        ["the drop spin", "builtin:flag.dropSpin", {}, false, 350],
-        ["a toss's catch", "builtin:flag.toss", { turns: 2 }, true, 100],
+        ["the carve", "builtin:flag.carve", {}, false, 180],
+        ["the drop spin", "builtin:flag.dropSpin", {}, false, 180],
+        ["a toss's catch", "builtin:flag.toss", { turns: 2 }, true, 80],
+        ["the flutter", "builtin:flag.flutter", {}, false, 60],
+        ["double time", "builtin:flag.doubleTime", {}, false, 400],
     ] as const)(
         "goes around its performer, not through them, in %s",
         async (_, value, settings, caught, most) => {
@@ -1030,6 +1050,92 @@ describe("silks over a real bake", () => {
             expect(start.least).toBeGreaterThan(0.3);
             expect(end.least).toBeGreaterThan(0.3);
             expect(start.thin + end.thin).toBe(0);
+            set.dispose();
+        },
+    );
+
+    /**
+     * How much of the silk shows from the front, from the side and from
+     * above at count clock `c`, each a share of its cloth's own area (1 is
+     * the whole cloth square to the eye), and its width (`leastWidth`'s).
+     */
+    function seen(
+        at: (c: number) => {
+            grid: () => THREE.Vector3[][];
+            point: (u: number, v: number) => THREE.Vector3;
+        },
+        c: number,
+    ) {
+        const g = at(c).grid();
+        const area = new THREE.Vector3();
+        let all = 0;
+        const e1 = new THREE.Vector3();
+        const e2 = new THREE.Vector3();
+        for (let j = 0; j < 8; j++)
+            for (let i = 0; i < 8; i++)
+                for (const [a, b, d] of [
+                    [g[j][i], g[j][i + 1], g[j + 1][i]],
+                    [g[j + 1][i + 1], g[j + 1][i], g[j][i + 1]],
+                ]) {
+                    e1.subVectors(b, a).cross(e2.subVectors(d, a));
+                    area.x += Math.abs(e1.x) / 2;
+                    area.y += Math.abs(e1.y) / 2;
+                    area.z += Math.abs(e1.z) / 2;
+                    all += e1.length() / 2;
+                }
+        const cloth = 1.37 * 0.9;
+        return {
+            front: area.z / cloth,
+            side: area.x / cloth,
+            top: area.y / cloth,
+            all: all / cloth,
+        };
+    }
+
+    /**
+     * Frames (sixtieths of a second) from count clock `from` to `to` in
+     * which under a quarter of the cloth shows from the front and from the
+     * side both (`seen`): the silk on edge to both, or closed along its
+     * pole. And the least it shows from the better of the two.
+     */
+    function hiddenFrames(
+        at: Parameters<typeof seen>[0],
+        from: number,
+        to: number,
+    ) {
+        let hidden = 0;
+        let least = 1;
+        for (let c = from; c <= to + 1e-9; c += SIXTIETH) {
+            const v = seen(at, c);
+            const shown = Math.max(v.front, v.side);
+            least = Math.min(least, shown);
+            if (shown < 0.25) hidden++;
+        }
+        return { hidden, least };
+    }
+
+    // Before the air took the whole cloth at once, and a fast spin's newest
+    // stream was read over its last read: 9 frames of a drop spin out of
+    // carry (the least shown 0.11) and 30 of double time (0.10). The
+    // flutter's 9 are after it ends: its pole comes down along its own
+    // length, nearly falling, and the silk closes along it.
+    it.each([
+        ["a drop spin out of carry", "builtin:flag.dropSpin", 1, 0.3],
+        ["double time", "builtin:flag.doubleTime", 8, 0.15],
+        ["a flutter", "builtin:flag.flutter", 12, 0.05],
+    ])(
+        "shows its face to the front or the side through %s",
+        async (_, value, most, atLeast) => {
+            const { events, at, set } = await staged(value, {});
+            const work = events.find((e) => e.work)!;
+            const got = hiddenFrames(at, work.from - 0.25, work.to + 1);
+            if (process.env.SILK_TURNS)
+                // eslint-disable-next-line no-console -- the measurement this test exists to report
+                console.info(
+                    `${value}: ${got.hidden} frames show under a quarter of the cloth from the front and the side, the least ${got.least.toFixed(2)}`,
+                );
+            expect(got.hidden).toBeLessThan(most);
+            expect(got.least).toBeGreaterThan(atLeast);
             set.dispose();
         },
     );

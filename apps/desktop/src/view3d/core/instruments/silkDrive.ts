@@ -15,6 +15,7 @@
  * RGBA texels a silk ({@link writeSilkDrive}). Pure: no three.js.
  */
 import {
+    SILK_FIGURE,
     SILK_NO_GROUND,
     SILK_PHYSICS,
     silkHang,
@@ -95,6 +96,7 @@ const S = {
         hang: [1, 0, 0],
         body: [0, 0, 0, 0],
         fan: 0,
+        side: [1, 0, 0],
     } as SilkDriveInput,
     axes: [
         [0, 0, 0],
@@ -144,6 +146,9 @@ export function silkDrive(
     const body = (out.body ??= [0, 0, 0, 0]) as number[];
     body[0] = body[1] = body[2] = body[3] = 0;
     out.fan = 0;
+    const side = (out.side ??= [1, 0, 0]) as number[];
+    side[0] = 1;
+    side[1] = side[2] = 0;
     const faceBias = (mirror < 0 ? -1 : 1) * SILK_PHYSICS.faceBias;
     const hang = (out.hang ??= [0, 0, 0]) as number[];
     const tops = out.tops as number[][];
@@ -180,6 +185,10 @@ export function silkDrive(
     body[1] = inv[10];
     body[2] = inv[11];
     body[3] = height;
+    // shoulder to shoulder: the performer's own X
+    turnInto(inv, 1, 0, 0, side, 0);
+    const sl = Math.hypot(side[0], side[1], side[2]) || 1;
+    for (let k = 0; k < 3; k++) side[k] /= sl;
     turnInto(inv, 0, -1, 0, down, 0);
     const l = Math.hypot(down[0], down[1], down[2]) || 1;
     for (let k = 0; k < 3; k++) down[k] /= l;
@@ -208,16 +217,17 @@ export function silkDrive(
     return out;
 }
 
-/** How far a 2D figure's silk is fanned about its pole, radians from the hoist's top to its bottom: 80 degrees. */
-export const SILK_FIGURE_FAN = 1.4;
+/** How far a 2D figure's silk is fanned about its pole (`SILK_FIGURE`). */
+export const SILK_FIGURE_FAN = SILK_FIGURE.fan;
 
 /**
  * Lays a drive's silk out for a picture from above (a 2D figure): hanging,
  * a silk is a sheet on edge and shows as a line. Its hang becomes the level
  * way square to the pole, on the side away from the performer (under an
  * upright pole, which has none, the level way out along its fly), and its
- * strips are fanned about the pole ({@link SILK_FIGURE_FAN}), so under an
- * upright pole too it shows its face: a wedge of its colors.
+ * strips are fanned about the pole, so under an upright pole too it shows
+ * its face: a wedge of its colors. The shader then draws it as a symbol,
+ * short and near its performer (`SILK_FIGURE`).
  */
 export function silkSpread(d: SilkDriveInput, header: number): void {
     d.fan = SILK_FIGURE_FAN;
@@ -252,8 +262,8 @@ function finite(m: Matrix): boolean {
     return true;
 }
 
-/** RGBA texels a silk takes in the drive texture: one for each read's top, one for its bottom, one for the hang and one for the body. */
-export const SILK_DRIVE_TEXELS = 2 * SILK_PHYSICS.reads + 2;
+/** RGBA texels a silk takes in the drive texture: one for each read's top, one for its bottom, one for the hang and two for the body. */
+export const SILK_DRIVE_TEXELS = 2 * SILK_PHYSICS.reads + 3;
 /** Floats a silk takes in the drive texture. */
 export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
 
@@ -271,7 +281,8 @@ export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
  * | 4     | tops[4]  | belly phase |     | 9     | bottoms[4]  | fan    |
  *
  * in texel 10 the hang, and in texel 11 the body (where the feet stand,
- * and the height in the fourth float; all 0 for none). `mirror` (−1 for a mirror image) is for a drive
+ * and the height in the fourth float; all 0 for none), and in texel 12 the
+ * way across the body. `mirror` (−1 for a mirror image) is for a drive
  * with no hang of its own: it is given the one from its pole as it stands.
  */
 export function writeSilkDrive(
@@ -304,6 +315,9 @@ export function writeSilkDrive(
     data[o + 2 * n * 4 + 3] = 0;
     for (let k = 0; k < 4; k++)
         data[o + (2 * n + 1) * 4 + k] = d.body?.[k] ?? 0;
+    for (let k = 0; k < 3; k++)
+        data[o + (2 * n + 2) * 4 + k] = d.side?.[k] ?? (k === 0 ? 1 : 0);
+    data[o + (2 * n + 2) * 4 + 3] = 0;
 }
 
 /** The drive and phases {@link writeSilkDrive} wrote at float `o` of `data`. */
@@ -328,6 +342,7 @@ export function readSilkDrive(
             hang: v(2 * n),
             body: [...v(2 * n + 1), w(2 * n + 1)],
             fan: w(n + 4),
+            side: v(2 * n + 2),
         },
         wavePhase: w(3),
         bellyPhase: w(4),
@@ -356,6 +371,7 @@ SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
   d.fan = bottom[4];
   d.hang = texelFetch(tex, at + ivec2(2 * READS, 0), 0).xyz;
   d.body = texelFetch(tex, at + ivec2(2 * READS + 1, 0), 0);
+  d.side = texelFetch(tex, at + ivec2(2 * READS + 2, 0), 0).xyz;
   phases = vec2(top[3], top[4]);
   return d;
 }
