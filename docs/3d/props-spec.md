@@ -945,6 +945,81 @@ coupling and droop) it is **pending the ADR owner's agreement**._
     thin pale parts (the blade) as dark steel, in the bake only.
 - Grid 12 × 8 at `low` [18].
 
+### Silk with momentum (trial)
+
+A second way to work out the flags' silks, beside the one above and not in its
+place. It is drawn only where the development switch turns it on: `?silk=momentum` in
+the address of the web preview or the guard move scrub page (`--silk momentum` for its
+sheets), or `silkMomentum(true)` in the 3D View window's console, where
+`silkMomentum()` goes back and forth. Development builds, the web preview and lab
+builds have the switch; it is not saved and changes nothing in a show
+(`silkSwitch.ts`). The 2D figures keep today's silk.
+
+- **Springs (`silkSprings.ts`).** The cloth is 4 strips down the hoist of 5 segments
+  each (3 of 4 at `low`). Each segment has a direction and a speed. Gravity less the
+  pole's own acceleration, the air on its strip, the sleeve, the segment before it and
+  the strips beside it pull on the direction, and it swings on past where they would
+  have it. A direction turns on a ball and may not come within a cone of its pole, so a
+  silk goes around a pole that turns over, the sleeve first and the fly edge last.
+- **The same at every count.** The springs are replayed over the last 2 to 4 seconds of
+  the show, through its tempo, in 1/40 s steps at fixed moments. The past is read from
+  the plan (the Feet, the Horn/Equipment channel, the heading, the travel), never from
+  what was last drawn. Played, each frame goes on from the last step; jumped to, the
+  window is replayed. The numbers are the same either way.
+- **No special cases.** There is no wag, spun, stop clock, stream, hang memory or rule
+  for standing and traveling. What is given is the pull toward the fly's own side of
+  the pole (none where the pole leans, so cloth falls to the low side) and away from the
+  performer.
+- **Surface (`silkNet.ts`).** A smooth sheet through the segments' ends, with folds where
+  the strips come together and a wave of 12 to 40% of today's. It takes the same grid,
+  Cuts, Artwork, mirror images, tiers, draw calls and 14 attributes, and 23 texels
+  a silk (15 at `low`).
+- **The performer.** Each segment is stopped at the body above (trunk, legs and head,
+  no arms), loses the speed it came in with and goes around on the side it comes from.
+  The surface is then kept out vertex by vertex. A hoist the pole carries through the
+  performer stays on its pole.
+- **The ground.** The cloth lies out along the ground at its whole length, the way it
+  was going, loses its speed there and drags. The surface bends up from it and stays
+  0.9 in above, so nothing is cut off at a floor. The 6 ft flag's pole is 3 ft 10 in up
+  at flat right and 3 ft 11 in at flat left, and its fly is 4 ft 6 in, so 7 to 8 in of it
+  lie on the turf.
+- **Measured** at 120 bpm and 60 frames a second (`silkMomentum.test.ts` holds it to
+  most of this). Moves and flats out of ten positions, standing and marching twelve
+  ways, 5,733 preps, works and catches in all: 24 turn faster than the bars above,
+  where today's has 2,036. Both kinds are the pole turning over its own silk: a drop
+  spin out of a slam (23 degrees a frame, its pole 33) and the prep of a pop out of the
+  overhead flat (17, its pole 17). 3 points are in the body, where today's has about
+  94,000. Standing, out of carry:
+
+  | Move                 | Most turn, today → trial (degrees a frame) |
+  | -------------------- | ------------------------------------------ |
+  | Into flat right      | 8.7 → 3.3                                  |
+  | Into flat left       | 9.5 → 9.9                                  |
+  | Into a slam          | 20.2 → 5.8                                 |
+  | Drop spin            | 14.3 → 8.1                                 |
+  | Double time          | 21.7 → 13.1                                |
+  | Cone                 | 20.3 → 9.2                                 |
+  | Carve                | 15.9 → 8.5                                 |
+  | Flutter              | 14.0 → 7.3                                 |
+  | Pop                  | 13.8 → 8.4                                 |
+  | Toss, a 1 to a 4     | 19.0 to 41.9 → 7.0 to 13.7                 |
+  | 45 and parallel toss | 13.1 and 20.6 → 5.1 and 7.7                |
+
+  After a drop spin the middle of the fly swings 15 degrees past its rest, its end 33,
+  and it is still within half a second. After a double toss it takes 1.2 seconds.
+
+- **Cost:** 40 flags take 0.6 ms of CPU a frame where today's take 0.3 (0.4 at `low`),
+  on an M1 Pro. A jump replays them all: 22 ms once (15 at `low`).
+- **Constants:** `SILK_SPRINGS` and `SILK_CLOTH`. All are first takes, tuned by eye.
+- **Known gaps:**
+  - At flat right the swing dies in the turf: 5 degrees past, not 15.
+  - A still silk in carry hangs wide, 30 degrees below level.
+  - In double time out of the back angle, and for a frame or so in some carves, cloth
+    that has folded over lies across the bare pole below the sleeve.
+  - A strip can be drawn up to 14% long where it folds or is pushed around the performer.
+  - Cloth over the edge of a platform lies at the deck's height past the edge.
+  - Arms go through it.
+
 ### Rendering [02, 15, 18]
 
 - Silks get their **own instanced mesh** with a cloth material (metalness 0,
