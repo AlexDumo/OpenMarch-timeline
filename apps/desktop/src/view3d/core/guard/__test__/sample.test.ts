@@ -13,6 +13,7 @@ import { angleBetween, frameOf, toFrame } from "../frame";
 import { holdOf } from "../index";
 import { sectionOf } from "../section";
 import type { GuardMove } from "../move";
+import { checkMove } from "./checkMove";
 import { READY_ARMS } from "../pose";
 import {
     HANDS_EARLY,
@@ -22,6 +23,7 @@ import {
     sampleChange,
     sampleMove,
     tossTurns,
+    wholeLoopCounts,
     type MoveContext,
 } from "../sample";
 import {
@@ -29,10 +31,12 @@ import {
     CATCH,
     CAUGHT,
     DIP,
+    HIGH,
     RELEASE,
     SPIN,
     SPIN_CENTER,
     TOSS,
+    WAY_SPIN,
     tossWith,
 } from "./fixtures";
 
@@ -471,6 +475,129 @@ describe("a spin", () => {
                 add(SPIN_CENTER, mul(z, 0.1)),
             );
         }
+    });
+});
+
+describe("a spin without `enters` that has a way for one position", () => {
+    const way = WAY_SPIN.ways!.positions[0];
+    const at = (
+        move: GuardMove,
+        from: Hold,
+        to: Hold,
+        length: number,
+        t: number,
+    ) => sampleMove(move, { length, from, to }, t);
+    /** The pose a list of keys has at one of its own keys' times, as a hold. */
+    const keyed = (key: (typeof way.in)[number]) =>
+        sampleMove(
+            { ...SPIN, keys: [key, { ...key, at: key.at + 1 }], loop: 1 },
+            { length: 4, from: HIGH, to: HIGH },
+            2,
+        ).hold.instrument;
+
+    /** Whether two pieces are on the same line, origin and direction. */
+    const sameLine = (a: Hold["instrument"], b: Hold["instrument"]) =>
+        [...a.origin, ...a.bellAxis].every(
+            (v, i) => Math.abs(v - [...b.origin, ...b.bellAxis][i]) < 1e-6,
+        );
+
+    it("passes the keys' checks: a spin needs no `enters` to have ways", () => {
+        expect(WAY_SPIN.enters).toBeUndefined();
+        checkMove(WAY_SPIN, { from: HIGH, to: HIGH, lengths: [2, 4] });
+    });
+
+    it("out of and into that position it turns from the first click to the last, with no loop between when the cue is as long as its ways", () => {
+        expect(wholeLoopCounts(WAY_SPIN, { from: HIGH, to: HIGH })).toBe(2);
+        expect(at(WAY_SPIN, HIGH, HIGH, 2, 0).hold).toEqual(HIGH);
+        expect(at(WAY_SPIN, HIGH, HIGH, 2, 2).hold).toEqual(HIGH);
+        for (const t of [0.05, 0.5, 0.95, 1.05, 1.5, 1.95])
+            expect(at(WAY_SPIN, HIGH, HIGH, 2, t).turnRate).toBeCloseTo(1, 6);
+        // the way's own keys, at their own times: in, then out
+        for (const key of way.in.slice(1, -1))
+            expect(at(WAY_SPIN, HIGH, HIGH, 2, key.at).hold.instrument).toEqual(
+                keyed(key),
+            );
+        for (const key of way.out.slice(1, -1))
+            expect(
+                at(WAY_SPIN, HIGH, HIGH, 2, 1 + key.at).hold.instrument,
+            ).toEqual(keyed(key));
+    });
+
+    it("with room it loops between its ways, whole loops, and is in the position early for what is left", () => {
+        // in 1, one loop of 2, out 1, and half a count already in the position
+        const rate = (t: number) => at(WAY_SPIN, HIGH, HIGH, 4.5, t).turnRate;
+        expect(rate(0.5)).toBeCloseTo(1, 6);
+        expect(rate(2)).toBeCloseTo(0.5, 6);
+        expect(rate(3.5)).toBeCloseTo(1, 6);
+        expect(rate(4.25)).toBe(0);
+        expect(
+            sameLine(
+                at(WAY_SPIN, HIGH, HIGH, 4.5, 4.25).hold.instrument,
+                HIGH.instrument,
+            ),
+        ).toBe(true);
+    });
+
+    it("a way at one end leaves the other its quarter-count blend", () => {
+        expect(wholeLoopCounts(WAY_SPIN, { from: HIGH, to: VERTICAL })).toBe(1);
+        expect(wholeLoopCounts(WAY_SPIN, { from: VERTICAL, to: HIGH })).toBe(1);
+        // in over a count, one loop, and into vertical over the cue's last quarter count
+        const inThenBlend = (t: number) => at(WAY_SPIN, HIGH, VERTICAL, 3, t);
+        expect(inThenBlend(0.5).hold.instrument).toEqual(keyed(way.in[2]));
+        expect(inThenBlend(0.5).turnRate).toBeCloseTo(1, 6);
+        expect(inThenBlend(2).turnRate).toBeCloseTo(0.5, 6);
+        expect(inThenBlend(3).hold).toEqual(VERTICAL);
+        // the blend only reaches into the last quarter count
+        expect(
+            sameLine(
+                inThenBlend(2.7).hold.instrument,
+                at(SPIN, VERTICAL, VERTICAL, 4, 1.7).hold.instrument,
+            ),
+        ).toBe(true);
+        expect(
+            sameLine(
+                inThenBlend(2.9).hold.instrument,
+                at(SPIN, VERTICAL, VERTICAL, 4, 1.9).hold.instrument,
+            ),
+        ).toBe(false);
+        // out of vertical by the blend, and out to the position by its way
+        const blendThenOut = (t: number) => at(WAY_SPIN, VERTICAL, HIGH, 3, t);
+        expect(blendThenOut(0).hold).toEqual(VERTICAL);
+        expect(blendThenOut(2.5).hold.instrument).toEqual(keyed(way.out[2]));
+        expect(blendThenOut(2.5).turnRate).toBeCloseTo(1, 6);
+        expect(blendThenOut(3).hold).toEqual(HIGH);
+    });
+
+    it("and a position in `entersFor` its plain change, beside the way", () => {
+        const both: GuardMove = {
+            ...WAY_SPIN,
+            entersFor: { "rifle.vertical": 0.5 },
+        };
+        expect(wholeLoopCounts(both, { from: VERTICAL, to: HIGH })).toBe(1.5);
+        expect(wholeLoopCounts(both, { from: HIGH, to: VERTICAL })).toBe(1.5);
+        expect(wholeLoopCounts(both, { from: VERTICAL, to: VERTICAL })).toBe(3);
+        // half a count changing with nothing turning, then the way out
+        const s = (t: number) => at(both, VERTICAL, HIGH, 1.5, t);
+        expect(s(0.25).turnRate).toBe(0);
+        expect(s(0.5).hold.instrument.origin[1]).toBeCloseTo(SPIN_CENTER[1], 6);
+        expect(s(1).turnRate).toBeCloseTo(1, 6);
+        expect(s(1).hold.instrument).toEqual(keyed(way.out[2]));
+        expect(s(1.5).hold).toEqual(HIGH);
+    });
+
+    it("between two positions it has no way for, and in a cue with no room for its ways, it samples as the spin without them", () => {
+        const same = (from: Hold, to: Hold, length: number) => {
+            for (let t = 0; t <= length + 1; t += 1 / 16)
+                expect(at(WAY_SPIN, from, to, length, t)).toEqual(
+                    at(SPIN, from, to, length, t),
+                );
+        };
+        same(RIGHT_FLAT, VERTICAL, 4);
+        same(VERTICAL, VERTICAL, 3);
+        // two ways of a count each do not fit a count and a half
+        same(HIGH, HIGH, 1.5);
+        // and one way does not fit half a count
+        same(HIGH, VERTICAL, 0.5);
     });
 });
 

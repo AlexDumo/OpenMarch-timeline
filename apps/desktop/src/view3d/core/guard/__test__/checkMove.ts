@@ -243,8 +243,7 @@ function checkWays(
     checkTrack: (track: readonly MoveKey[], name: string) => void,
     fail: (m: string) => never,
 ): void {
-    if (move.kind !== "spin" || move.enters === undefined)
-        fail("only a spin that enters has ways in and out");
+    if (move.kind !== "spin") fail("only a spin has ways in and out");
     const loop = move.loop ?? 0;
     const ends = (track: readonly MoveKey[]) => [
         frameOf(track[0].piece),

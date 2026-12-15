@@ -275,19 +275,34 @@ and is still on the catch grips on time.
   on its own: the other end, and the spin over any other two positions,
   blends over its quarter count as it always did. `wholeLoopCounts` adds
   those counts for each such end.
-- `ways`: optional, only with `enters`, for a spin that can turn its way
-  in from another position and out to it (`SpinWays` in `move.ts`; the
-  rifle's spins over its other flat). `positions` has an `in` and an
-  `out` list of keys for each such position: `in` starts at that
-  position's own pose (the player knows the position by it) and ends at
-  the handover, a pose of the move's own with the piece as the loop's
-  first key has it; `out` runs the other way. `fromHandover`,
-  `toHandover` and `betweenHandovers` are the loop written to start or
-  end at the handover, for the loop next to a way. Every list runs from 0. Cued over a position with a way, the spin plays `in` instead of the
-  change, loops, and plays `out`; a cue with no room for its ways changes
-  in and out over `enters` as a spin without them. `wholeLoopCounts`
-  (`sample.ts`) gives the counts one whole turn takes out of a position
-  and into another, ways counted.
+- `ways`: optional, for a spin that can turn its way in from another
+  position and out to it (`SpinWays` in `move.ts`; the rifle's spins over
+  its other flat). `positions` has an `in` and an `out` list of keys for
+  each such position: `in` starts at that position's own pose (the player
+  knows the position by it, so its first key must pose exactly as the
+  position's hold does) and ends at the handover, a pose of the move's own
+  with the piece as the loop's first key has it; `out` runs the other way
+  and its last key is the position's pose. `fromHandover`, `toHandover`
+  and `betweenHandovers` are the loop written to start or end at the
+  handover, for the loop next to a way; a spin whose handover is its own
+  first key gives its own `keys` for all three. Every list runs from 0,
+  and a way may be any length.
+  - With `enters`: cued over a position with a way, the spin plays `in`
+    instead of the change, loops, and plays `out`; a cue with no room for
+    its ways changes in and out over `enters` as a spin without them.
+  - Without `enters` (2026-12-14): each position has one of three things.
+    Nothing said: the quarter-count blend. Listed in `entersFor`: a plain
+    change of those counts. A way in `ways.positions`: the way. The two
+    ends are on their own, so a way in may meet a blend or a change out.
+    A way's own turn stands for the loop: a cue as long as its ways turns
+    with no loop between them. A cue with no room for its ways plays as
+    the spin does without them, so a position may be in `entersFor` too,
+    for that case. After the way out the performer is in the position
+    for whatever is left of the cue.
+  - `wholeLoopCounts` (`sample.ts`) gives the counts one whole turn takes
+    out of a position and into another: with a way at either end, the
+    ways' counts and the other end's `entersFor` change; the planner's
+    floor for a spin that gives room to a toss's prep is this number.
 
 **At the ends.** A toss leaves the position before through its prep keys
 (from `-lead`) and ends at its catch, in its catch position: there is no
@@ -449,9 +464,9 @@ planner takes the room from what is before: a change of position ends that
 much sooner (one that would be left shorter than a snap moves sooner
 whole, as far back as the performer was at rest), and a spin settles that
 much sooner, its length shorter by it, as long as it still turns one whole
-loop (`wholeLoopCounts`, which counts a spin's changes in and out: a
-two-count flag double time or a three-count rifle flourish has nothing to
-give). A spin that can't give the room plays whole. Behind a catch
+loop (`wholeLoopCounts`, which counts a spin's changes and ways in and
+out: a three-count rifle flourish has nothing to give, and a two-count
+flag double time gives its second loop). A spin that can't give the room plays whole. Behind a catch
 the catch stays on its beat, and with less than the least prep between it
 and the release the toss is left out. So is one on the first count of the
 show, and one behind anything else with nothing to give. A toss left out

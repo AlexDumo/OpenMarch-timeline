@@ -171,6 +171,76 @@ describe("silkDrive", () => {
         expect(m[2]).toBeCloseTo(-silkHang([0, -1, 0])[2], 9);
     });
 
+    it("tells a fast spin, a wag and one quick move apart by how the pole turned between its reads", () => {
+        // still, and a drop spin's turn a second: neither
+        const still = silkDrive(...read(() => frame(0)), H);
+        expect([still.wag, still.spun]).toEqual([0, 0]);
+        const drop = silkDrive(...read((t) => frame(-2 * Math.PI * t)), H);
+        expect([drop.wag, drop.spun]).toEqual([0, 0]);
+        // double time's two turns a second: a fast spin, from its first read
+        const double = (t: number) => frame(-4 * Math.PI * t);
+        expect(silkDrive(...read(double), H).spun).toBe(1);
+        expect(
+            silkDrive(...read((t) => double(Math.min(t, 0.12))), H).spun,
+        ).toBe(1);
+        // and remembered once it has stopped, as long as two reads running were in it
+        const stopped = (ago: number) =>
+            silkDrive(...read((t) => double(Math.max(t - ago, 0))), H).spun;
+        expect(stopped(0.2)).toBe(1);
+        expect(stopped(0.5)).toBe(0);
+        // one quick move between two reads is a spin only while it is the last read
+        const flick = (ago: number) =>
+            silkDrive(
+                ...read((t) =>
+                    frame(-1.4 * Math.min(Math.max((t - ago) / 0.1, 0), 1)),
+                ),
+                H,
+            ).spun;
+        expect(flick(0)).toBeGreaterThan(0.9);
+        expect(flick(0.13)).toBe(0);
+        // a flutter: 32 degrees each side, there and back twice a count at 120
+        const wag = (t: number) =>
+            frame(0.56 * Math.sin(2 * Math.PI * (t / 0.5)));
+        const fluttered = silkDrive(...read(wag), H);
+        expect(fluttered.wag).toBe(1);
+        expect(fluttered.spun).toBe(0);
+    });
+
+    it("leaves a fast spin's reads out of how it hangs, and hangs a wagging pole's silk from where it stands on the whole", () => {
+        const rest = [...silkDrive(...read(() => frame(0)), H).hang!];
+        // stopped a moment ago out of two turns a second: only the still reads count
+        const spun = silkDrive(
+            ...read((t) => frame(-4 * Math.PI * Math.max(t - 0.13, 0))),
+            H,
+        );
+        close(spun.hang!, rest, 6);
+        // wagging about upright: as it hangs from an upright pole, whichever side it is on
+        for (const phase of [0, 0.1, 0.2, 0.3]) {
+            const d = silkDrive(
+                ...read((t) =>
+                    frame(0.56 * Math.sin(2 * Math.PI * ((t + phase) / 0.5))),
+                ),
+                H,
+            );
+            expect(d.wag).toBe(1);
+            const now = frame(0.56 * Math.sin(2 * Math.PI * (phase / 0.5)));
+            // the upright pole's hang, told in the frame the pole is in now
+            const c = now[0];
+            const sn = now[1];
+            const want = [
+                c * rest[0] + sn * rest[1],
+                -sn * rest[0] + c * rest[1],
+                rest[2],
+            ];
+            const dot =
+                d.hang![0] * want[0] +
+                d.hang![1] * want[1] +
+                d.hang![2] * want[2];
+            // within 25 degrees: the pole's mean over six reads is near upright, not on it
+            expect(dot).toBeGreaterThan(Math.cos((25 * Math.PI) / 180));
+        }
+    });
+
     it("gives the same drive for the same frames, whatever it worked out before", () => {
         const at = (t: number) => frame(0.4 - 2 * t, [0.2 * t, 1.4, t * t]);
         const whole = (d: SilkDriveInput) => ({
@@ -260,8 +330,8 @@ describe("silkSpread", () => {
 });
 
 describe("the drive texture", () => {
-    it("holds a drive and its phases in twelve texels, and reads them back", () => {
-        expect(SILK_DRIVE_TEXELS).toBe(12);
+    it("holds a drive and its phases in thirteen texels, and reads them back", () => {
+        expect(SILK_DRIVE_TEXELS).toBe(13);
         const d: SilkDriveInput = {
             tops: [0, 1, 2, 3, 4].map((j) => [100 + j, 110 + j, 120 + j]),
             bottoms: [0, 1, 2, 3, 4].map((j) => [200 + j, 210 + j, 220 + j]),
@@ -271,6 +341,9 @@ describe("the drive texture", () => {
             hang: [22, 23, 24],
             body: [25, 26, 27, 28],
             fan: 29,
+            side: [30, 31, 32],
+            wag: 0.25,
+            spun: 0.75,
         };
         const data = new Float32Array(SILK_DRIVE_FLOATS * 3);
         writeSilkDrive(data, SILK_DRIVE_FLOATS, d, 19, 20);
@@ -287,15 +360,18 @@ describe("the drive texture", () => {
             new Array(SILK_DRIVE_FLOATS).fill(0),
         );
         // texel by texel, as the shader unpacks them
-        expect(Array.from(data.subarray(48, 96))).toEqual([
+        expect(
+            Array.from(data.subarray(SILK_DRIVE_FLOATS, 2 * SILK_DRIVE_FLOATS)),
+        ).toEqual([
             // the tops, with the drift and the phases
             100, 110, 120, 16, 101, 111, 121, 17, 102, 112, 122, 18, 103, 113,
             123, 19, 104, 114, 124, 20,
             // the bottoms, with the way down and the height
             200, 210, 220, 13, 201, 211, 221, 14, 202, 212, 222, 15, 203, 213,
             223, 21, 204, 214, 224, 29,
-            // the hang, and the body with its height
-            22, 23, 24, 0, 25, 26, 27, 28,
+            // the hang with the wag, the body with its height, and the way
+            // across it with the fast spin
+            22, 23, 24, 0.25, 25, 26, 27, 28, 30, 31, 32, 0.75,
         ]);
         // a silk with no ground under it is given one far below, and one with no hang of its
         // own the hang from its pole as it stands: a mirror image's out of its other face
@@ -307,11 +383,16 @@ describe("the drive texture", () => {
             expect(data[40 + k]).toBeCloseTo(hang[k], 6);
         writeSilkDrive(data, 0, bare, 0, 0, -1);
         expect(data[42]).toBeCloseTo(-hang[2], 6);
-        // and no body
-        expect(Array.from(data.subarray(44, 48))).toEqual([0, 0, 0, 0]);
+        // and no body, across the silk's own X
+        expect(Array.from(data.subarray(44, 52))).toEqual([
+            0, 0, 0, 0, 1, 0, 0, 0,
+        ]);
         const glsl = silkDriveShader(256);
-        expect(glsl).toContain("(silk % 256) * 12");
+        expect(glsl).toContain("(silk % 256) * 13");
+        expect(glsl).toContain("d.side = side.xyz;");
         expect(glsl).toContain("d.body = texelFetch(");
+        expect(glsl).toContain("d.wag = hang.w;");
+        expect(glsl).toContain("d.spun = side.w;");
         expect(glsl).toContain("d.top[j] = a.xyz;");
         expect(glsl).toContain("phases = vec2(top[3], top[4]);");
     });

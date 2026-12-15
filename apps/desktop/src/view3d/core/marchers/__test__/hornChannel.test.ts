@@ -1399,7 +1399,6 @@ describe("planHorn: a move with a least prep (coordinator, 2026-12-14: the paral
 
     it.each([
         // half a count in, one loop, half a count out: exactly its cue, nothing to spare
-        ["flag", "flag.doubleTime", 2, "flag.parallelToss", 0.75],
         ["rifle", "rifle.flourish", 3, "rifle.parallelToss", 0.5],
     ] as const)(
         "%s: a %s cue of one whole loop (%i counts) ending on the release plays whole, and the toss is the one left out (app run 3)",
@@ -1449,6 +1448,8 @@ describe("planHorn: a move with a least prep (coordinator, 2026-12-14: the paral
     );
 
     it.each([
+        // the flag's double time blends in and out (no `enters` since 2026-12-14): one loop is one count
+        ["flag", "flag.doubleTime", 2, "flag.parallelToss", 0.75],
         ["flag", "flag.doubleTime", 3, "flag.parallelToss", 0.75],
         ["rifle", "rifle.flourish", 5, "rifle.parallelToss", 0.5],
     ] as const)(

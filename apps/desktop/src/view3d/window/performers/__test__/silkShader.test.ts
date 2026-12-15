@@ -153,6 +153,34 @@ function standingIn(drive: SilkDriveInput): SilkDriveInput {
     };
 }
 
+/**
+ * A six-foot silk's pole turning in its own plane about a point 0.5 m below
+ * its hoist at `rate` rad/s, from `since` s ago (still before) until
+ * `stopped` s ago, and how far the silk remembers that as a fast spin
+ * (`remembered`, as the drive's own turning would say).
+ */
+function spun(
+    rate: number,
+    remembered: number,
+    since = 10,
+    stopped = 0,
+): SilkDriveInput {
+    const d = silkRestDrive(0.9);
+    const end = (y: number, back: number) => {
+        // where the pole's point `y` was `back` s ago, in the frame it is in now
+        const a = rate * Math.max(Math.min(back, since) - stopped, 0);
+        const r = y + 1.4;
+        return [r * Math.sin(a), -1.4 + r * Math.cos(a), 0.02 * back];
+    };
+    return {
+        ...d,
+        tops: d.tops.map((_, j) => end(0, 0.12 * (j + 1))),
+        bottoms: d.bottoms.map((_, j) => end(-0.9, 0.12 * (j + 1))),
+        down: [0.6, -0.8, 0],
+        spun: remembered,
+    };
+}
+
 function tumbling(seed: number, header: number, reach = 0.25): SilkDriveInput {
     let x = seed;
     const r = () => {
@@ -295,7 +323,12 @@ const CASES: Case[] = [
         mirror: 1,
         cut: 0,
         silk: 14,
-        drive: { ...silkRestDrive(0.9), body: [0.5, -1.2, 0.06, 1.75] },
+        drive: {
+            ...silkRestDrive(0.9),
+            body: [0.5, -1.2, 0.06, 1.75],
+            // shoulders askew of the silk
+            side: [0.6, 0, 0.8],
+        },
         wavePhase: 2.9,
         bellyPhase: 0.7,
     },
@@ -319,9 +352,52 @@ const CASES: Case[] = [
             ...silkRestDrive(0.9, [0.3, -0.9, 0.316]),
             hang: [0.72, 0, -0.69],
             fan: 1.4,
+            // its performer near enough that the symbol's reach draws it in
+            body: [0.25, -1.3, 0.2, 1.75],
+            side: [0.8, 0.267, 0.538],
         },
         wavePhase: 2.1,
         bellyPhase: 5.2,
+    },
+    {
+        name: "spun fast and steadily: the air has all of it, read over the last read",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 17,
+        drive: spun(11, 1),
+        wavePhase: 1.3,
+        bellyPhase: 2.6,
+    },
+    {
+        name: "a spin just begun: the newest stream fast, the oldest still",
+        size: SIX_FT,
+        mirror: -1,
+        cut: 0,
+        silk: 18,
+        drive: spun(9, 0.4, 0.3),
+        wavePhase: 4.1,
+        bellyPhase: 0.2,
+    },
+    {
+        name: "a fast spin just stopped: the air lets go with its newest stream",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 19,
+        drive: spun(12, 1, 10, 0.17),
+        wavePhase: 2.2,
+        bellyPhase: 3.9,
+    },
+    {
+        name: "wagging in fast air: each stream for itself all the same",
+        size: SIX_FT,
+        mirror: -1,
+        cut: 0,
+        silk: 20,
+        drive: { ...tumbling(53, 0.9, 0.3), wag: 0.8 },
+        wavePhase: 5.0,
+        bellyPhase: 1.7,
     },
     {
         name: "the swing cut's mirror image, tumbling, in the third row",
