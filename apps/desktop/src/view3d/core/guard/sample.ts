@@ -30,7 +30,7 @@ import {
     type Frame,
     type Quat,
 } from "./frame";
-import type { GuardMove, Plane } from "./move";
+import type { GuardMove, MoveKey, Plane } from "./move";
 import {
     READY_ARMS,
     balancePoint,
@@ -563,6 +563,148 @@ function sameHold(a: Hold, b: Hold): boolean {
     );
 }
 
+/** The counts a list of keys that runs from 0 takes. */
+const spanOf = (keys: readonly MoveKey[]) => keys[keys.length - 1].at;
+
+/** How fast `keys` turn the piece at count `x` of them, turns per count: measured inside them, so it is whole at their two ends too. */
+function trackRate(keys: readonly MoveKey[], plane: Plane, x: number): number {
+    const [from, to] = [
+        Math.max(0, x - RATE_STEP),
+        Math.min(spanOf(keys), x + RATE_STEP),
+    ];
+    if (!(to > from)) return 0;
+    const step = compose(
+        trackPose(keys, to).frame.q,
+        conj(trackPose(keys, from).frame.q),
+    );
+    return turnsIn(plane, step) / (to - from);
+}
+
+/**
+ * How a spin that enters (`GuardMove.enters`) spends a cue: a change of
+ * position at an end that needs one, a way in and a way out at an end that
+ * has one (`GuardMove.ways`), and whole loops between.
+ */
+interface SpinPlan {
+    /** Counts of each end's change of position; 0 at an end without one. */
+    changeIn: number;
+    changeOut: number;
+    /** The way in's keys and the way out's, at an end that has one. */
+    wayIn?: readonly MoveKey[];
+    wayOut?: readonly MoveKey[];
+    /** Whole loops between. */
+    loops: number;
+}
+
+function spinPlan(
+    move: GuardMove,
+    enters: number,
+    { length, from, to }: Pick<MoveContext, "length" | "from" | "to">,
+): SpinPlan {
+    const loop = move.loop ?? 0;
+    const is = (hold: Hold, key: MoveKey) =>
+        sameHold(hold, holdOfPose(poseOfKey(key), to));
+    const [fromHome, toHome] = [is(from, move.keys[0]), is(to, move.keys[0])];
+    // a change at each end that needs one, each half the cue at most
+    const change = Math.min(enters, length / 2);
+    const plan = (ways: GuardMove["ways"]): SpinPlan | null => {
+        const wayIn = fromHome
+            ? undefined
+            : ways?.positions.find((way) => is(from, way.in[0]))?.in;
+        const wayOut = toHome
+            ? undefined
+            : ways?.positions.find((way) => is(to, way.out[way.out.length - 1]))
+                  ?.out;
+        const changeIn = fromHome || wayIn ? 0 : change;
+        const changeOut = toHome || wayOut ? 0 : change;
+        const room =
+            length -
+            changeIn -
+            changeOut -
+            (wayIn ? spanOf(wayIn) : 0) -
+            (wayOut ? spanOf(wayOut) : 0);
+        if (room < -1e-9) return null;
+        const loops = loop > 0 ? Math.floor(room / loop + 1e-9) : 0;
+        // One way and no loop beside it: nothing takes the piece between
+        // the handover and the first key's own position at the other end.
+        if (loops === 0 && ((wayIn && toHome) || (wayOut && fromHome)))
+            return null;
+        return { changeIn, changeOut, wayIn, wayOut, loops };
+    };
+    // with no room for its ways it changes in and out, which always fits
+    return (move.ways && plan(move.ways)) || plan(undefined)!;
+}
+
+/**
+ * The counts a spin needs to turn one whole loop out of `from` and back
+ * into `to`. Without `enters` that is its loop. A spin that enters adds a
+ * change of `enters` counts at each end that is not its first key's own
+ * position (`sampleEnteredSpin`): a cone out of front angle is its 4
+ * counts, out of carry 5. An end with a way (`GuardMove.ways`) takes the
+ * way's counts instead, and the way's own turn then stands for the loop,
+ * unless the other end is the first key's own position: the rifle's left
+ * spin is 2 counts over right flat (in and out), and 2 from right flat
+ * into left flat (in and one loop). Not whole: the editor rounds it up to
+ * the counts a cue takes. 0 for a toss.
+ */
+export function wholeLoopCounts(
+    move: GuardMove,
+    { from, to }: Pick<MoveContext, "from" | "to">,
+): number {
+    if (move.kind !== "spin") return 0;
+    const loop = move.loop ?? 0;
+    if (move.enters === undefined) return loop;
+    const enters = move.enters;
+    // long enough for any way, so the plan says which ends have one
+    const { changeIn, changeOut, wayIn, wayOut } = spinPlan(move, enters, {
+        length: 1e6,
+        from,
+        to,
+    });
+    const ends =
+        (wayIn ? spanOf(wayIn) : changeIn > 0 ? enters : 0) +
+        (wayOut ? spanOf(wayOut) : changeOut > 0 ? enters : 0);
+    const turnsInWays =
+        (wayIn || wayOut) && (wayIn ? changeOut > 0 || wayOut : changeIn > 0);
+    return ends + (turnsInWays ? 0 : loop);
+}
+
+/** What a planned spin plays: each loop's keys, and the poses its turning starts from and ends in. */
+function spinTracks(
+    move: GuardMove,
+    { wayIn, wayOut, loops }: Pick<SpinPlan, "wayIn" | "wayOut" | "loops">,
+) {
+    const first = poseOfKey(move.keys[0]);
+    const ways = move.ways;
+    /** The keys of loop `i` of the cue's: its own, or beside a way the ones that start or end at the handover. */
+    const loopKeys = (i: number) => {
+        const [starts, ends] = [wayIn && i === 0, wayOut && i === loops - 1];
+        if (!ways || !(starts || ends)) return move.keys;
+        return starts && ends
+            ? ways.betweenHandovers
+            : starts
+              ? ways.fromHandover
+              : ways.toHandover;
+    };
+    // the poses the turning starts from and ends in
+    const begins = wayIn
+        ? poseOfKey(wayIn[0])
+        : loops > 0
+          ? poseOfKey(loopKeys(0)[0])
+          : wayOut
+            ? poseOfKey(wayOut[0])
+            : first;
+    const lastKey = (keys: readonly MoveKey[]) => keys[keys.length - 1];
+    const settles = wayOut
+        ? poseOfKey(lastKey(wayOut))
+        : loops > 0 && loopKeys(loops - 1) !== move.keys
+          ? poseOfKey(lastKey(loopKeys(loops - 1)))
+          : loops === 0 && wayIn
+            ? poseOfKey(lastKey(wayIn))
+            : first;
+    return { loopKeys, begins, settles };
+}
+
 /**
  * A spin that enters (`GuardMove.enters`): its first key is a position's
  * own grips. Out of another position the performer changes into them over
@@ -570,6 +712,12 @@ function sameHold(a: Hold, b: Hold): boolean {
  * the spin turns from there; into another position after, the same over
  * the cue's last `enters` counts. Between, whole loops from the first key
  * and the first key's pose for what is left.
+ *
+ * Out of or into a position the spin has a way for (`GuardMove.ways`), the
+ * way's keys play in place of that end's change, so the piece turns from
+ * the first click or to the last, and the loop beside a way is the one
+ * that starts or ends at the handover. What is left of the cue after its
+ * whole loops it stands in the pose the turning ended in.
  */
 function sampleEnteredSpin(
     move: GuardMove,
@@ -580,8 +728,6 @@ function sampleEnteredSpin(
     const { length } = ctx;
     const loop = move.loop ?? 0;
     const plane = move.plane ?? "toaster";
-    const first = poseOfKey(move.keys[0]);
-    const home = holdOfPose(first, ctx.to);
     const sample = (hold: Hold, on: Pose["on"], turnRate = 0): MoveSample => ({
         hold,
         inAir: false,
@@ -589,30 +735,57 @@ function sampleEnteredSpin(
         turnRate,
         plane,
     });
+    const posed = (pose: Pose, turnRate = 0) =>
+        sample(holdOfPose(pose, ctx.to), pose.on, turnRate);
     if (t <= 0) return sample(ctx.from, poseOfHold(ctx.from).on);
     if (t >= length) return sample(ctx.to, poseOfHold(ctx.to).on);
-    // a change at each end that needs one, each half the cue at most
-    const change = Math.min(enters, length / 2);
-    const starts = sameHold(ctx.from, home) ? 0 : change;
-    const ends = sameHold(ctx.to, home) ? length : length - change;
+    const { changeIn, changeOut, wayIn, wayOut, loops } = spinPlan(
+        move,
+        enters,
+        ctx,
+    );
+    const { loopKeys, begins, settles } = spinTracks(move, {
+        wayIn,
+        wayOut,
+        loops,
+    });
+    const [starts, ends] = [changeIn, length - changeOut];
     if (t < starts) {
-        const { hold, on } = changeSample(ctx.from, home, t / change);
+        const { hold, on } = changeSample(
+            ctx.from,
+            holdOfPose(begins, ctx.to),
+            t / changeIn,
+        );
         return sample(hold, on);
     }
     if (t > ends) {
-        const { hold, on } = changeSample(home, ctx.to, (t - ends) / change);
+        const { hold, on } = changeSample(
+            holdOfPose(settles, ctx.to),
+            ctx.to,
+            (t - ends) / changeOut,
+        );
         return sample(hold, on);
     }
-    const spun =
-        loop > 0 ? Math.floor((ends - starts) / loop + 1e-9) * loop : 0;
-    const x = t - starts;
-    const spinning = x > 0 && x < spun;
-    const pose = spinning ? trackPose(move.keys, x % loop) : first;
-    return sample(
-        holdOfPose(pose, ctx.to),
-        pose.on,
-        spinning ? loopRate(move, loop, plane, x) : 0,
-    );
+    let x = t - starts;
+    if (!(x > 0)) return posed(begins);
+    if (wayIn) {
+        if (x < spanOf(wayIn))
+            return posed(trackPose(wayIn, x), trackRate(wayIn, plane, x));
+        x -= spanOf(wayIn);
+    }
+    if (x < loops * loop) {
+        const keys = loopKeys(Math.floor(x / loop));
+        return posed(
+            trackPose(keys, x % loop),
+            keys === move.keys
+                ? loopRate(move, loop, plane, x)
+                : trackRate(keys, plane, x % loop),
+        );
+    }
+    x -= loops * loop;
+    if (wayOut && x < spanOf(wayOut))
+        return posed(trackPose(wayOut, x), trackRate(wayOut, plane, x));
+    return posed(settles);
 }
 
 function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {

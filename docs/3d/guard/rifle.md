@@ -23,12 +23,14 @@ The code is `apps/desktop/src/view3d/core/guard/rifle.ts`, its tests
 | `rifle.leftSpin`       | spin     | box C      | first take                                         |
 | `rifle.doubleTime`     | spin     | 2026-12-14 | first take; two turns a count                      |
 | `rifle.leftDoubleTime` | spin     | 2026-12-14 | first take; the left spin at twice its speed       |
-| flourish               | spin     | not built  | see "Not built"                                    |
+| `rifle.overheadFlat`   | position | 2026-12-14 | first take; both hands under, over the head        |
+| `rifle.flourish`       | spin     | 2026-12-14 | first take; an invented form, see below            |
 | parallel toss          | toss     | not built  | see "Not built"                                    |
 
 New cue values go last in the rifle's list (`rifle.rightShoulder`, label
 "Shoulder", `rifle.leftSpin`, label "L spin", then `rifle.doubleTime`,
-"Double", and `rifle.leftDoubleTime`, "L double"): shows store the ids, so
+"Double", `rifle.leftDoubleTime`, "L double", `rifle.overheadFlat`,
+"Overhead", and `rifle.flourish`, "Flourish"): shows store the ids, so
 the list is in the order values were added, not grouped by kind.
 
 ## Right shoulder (first take, 2026-12-12)
@@ -166,67 +168,155 @@ out of the same flats, about the same grips, the same way round.
 
 ## A spin out of another position
 
-Both spins start in their own flat's grips (`GuardMove.enters`, half a
+Every spin starts in its own flat's grips (`GuardMove.enters`, half a
 count). Cued over that flat, a spin turns from its first click to its last.
-Cued over any other position, the performer first changes into the flat's
-grips over half a count, as a change of position goes (the hands going
-round the rifle one at a time when they trade faces), the spin turns for
-the whole turns that fit, and the last half count changes into the position
-after. So a two-count drop spin cued over left flat turns once, and a
-one-count one does not turn at all.
+Cued over vertical or right shoulder, the performer first changes into the
+flat's grips over half a count, as a change of position goes, the spin
+turns for the whole turns that fit, and the last half count changes into
+the position after.
 
-Why: a spin's usual quarter-count blend cannot do it. Out of the other
+Why a change and not a spin's usual quarter-count blend: out of the other
 flat both hands trade faces, and that takes two trips round the wood with
 the other hand holding. In a quarter count the hand turns 47 to 54 degrees
 a sample (the limit is 40), and the pushing hand is off the rifle then, so
 nobody would be holding it.
 
-### The rifle waits when a spin is cued over the other flat (open, 2026-12-14)
+### Over the other flat: in and out through a turn in the other hand (first take, 2026-12-14)
 
-Seen in the app: at the library's two counts, a left spin or left double
-time over right flat (the default) has the rifle still for half the cue.
-Measured, the share of the cue the rifle is moving and its turns, out of
-each position and back to it:
+The coordinator's call of 2026-12-14, a first take and not an owner
+ruling. Before it, a left spin or left double time cued over right flat
+(the default), or a drop spin or double time over left flat, held the
+rifle still for half of a two-count cue while the hands traded.
+
+Now the spin has a way in and a way out (`GuardMove.ways`), each a count
+long, and the rifle turns from the first click to the last:
+
+- **In.** The hand that already has the rifle under it keeps it and
+  turns it about its own grip, the way the spin turns, a turn a count.
+  The spin's own hand, which was on top of its end, steps back off it,
+  goes low across the front of the body and comes up under its grip, and
+  takes the rifle on its under face 5/16 of a count in. It brings its
+  grip to its own place by the half turn and turns the rifle from there
+  as the spin does. The first hand lets go as the other takes it, goes
+  down to the side, and is back under its grip as the rifle comes level
+  on the count. That pose, the rifle level and both hands under it, is
+  the handover.
+- **Out.** From the handover, one turn about the other hand's grip, the
+  spin's own hand letting go and coming down on top of its end for the
+  last click: the other flat.
+- **Between**, the spin's own loops. The loop after the way in starts
+  from the handover (the pushing hand under its end, not on top) and the
+  loop before the way out ends there.
+
+At two counts over the other flat that is the way in and the way out, two
+turns in all. A cue from the other flat into the spin's own flat is the
+way in and one loop. A cue too short for the ways (under two counts over
+the other flat) changes in and out over half a count as before.
+
+Share of a two-count cue the rifle is moving, and its turns, out of each
+position and back to it:
 
 | Spin, 2 counts   | right flat | left flat | vertical  | right shoulder |
 | ---------------- | ---------- | --------- | --------- | -------------- |
-| drop spin        | 100%, 2    | 50%, 1    | 100%, 1.7 | 100%, 1.7      |
-| double time      | 100%, 4    | 50%, 2    | 100%, 2.7 | 100%, 2.7      |
-| left spin        | 50%, 1     | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
-| left double time | 50%, 2     | 100%, 4   | 100%, 2.7 | 100%, 2.7      |
+| drop spin        | 100%, 2    | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
+| double time      | 100%, 4    | 100%, 3   | 100%, 2.7 | 100%, 2.7      |
+| left spin        | 100%, 2    | 100%, 2   | 100%, 1.7 | 100%, 1.7      |
+| left double time | 100%, 3    | 100%, 4   | 100%, 2.7 | 100%, 2.7      |
 
-At three counts the 50% is 67%, at four 75%. The two flats share one
-line, so the half count of hands trading shows as a still rifle.
+What to know about it:
 
-Not fixed, and why none of the three ways out passes without loosening a
-limit:
+- **Double time's way in is at single speed**: one turn in its count,
+  then two turns a count from the handover. At two turns a count the hand
+  that takes the rifle has to chase its grip at 0.064 m a sample and the
+  take jumps; it was not forced.
+- **The turns in the other hand go about that hand's grip**, not the
+  spin's: about the neck for the left spins, about the fore-end for the
+  drop spins. So for that count the rifle turns a hand's reach to the
+  side of where the spin turns it, and the long end sweeps wider (the
+  left spin's muzzle comes down to about 2 ft on the way out).
+- **Tried and dropped**: a quarter-turn handover on the way out (the
+  hand that holds is sunk in the wood's edge there, and the check for a
+  hand passing through the piece refuses the other hand's trade); taking
+  the rifle under a rising fore-end at the end of the turn (out of the
+  left arm's reach); the taking hand going straight after its grip (it
+  passes a hand's width in front of its own shoulder and the forearm
+  turns 40 degrees in a sample, the limit; the low road is 35 at most).
+- Vertical and right shoulder have no way; they still change over half
+  a count.
 
-- **Turning during the change.** Both hands have to trade faces, one at a
-  time, the other holding. While a hand goes round a turning rifle it is
-  carried in the rifle's frame and swings out of reach; and the hand that
-  will spin can only take over where its grip point stands still, which
-  is when the rifle is level again, a whole turn later.
-- **A shorter change.** The trade passes the arms' limit of 40 degrees a
-  sample down to 0.4 of a count (31 and 37 degrees, the two ways); at a
-  third of a count it is 38 and 42. A spin turns whole turns only, so at
-  two counts 0.4 either side still leaves one turn and a still rifle for
-  the other count.
-- **The left spins out of right flat's grips**, as the sabre's now are.
-  In right flat the rifle's left hand is on top of the tip's edge, so a
-  spin in the left hand from there turns the rifle about its muzzle, the
-  butt sweeping from 9 inches off the ground to over 6 ft: not a left
-  spin. Turned in the right hand at the neck instead it is a drop spin
-  backward, not a left spin, and the left hand on top of the tip is in
-  the way of a tip that comes up. And either way the wait only moves to
-  left flat: whichever flat a spin's grips are, the other flat needs the
-  trade.
+## Overhead flat (first take, 2026-12-14)
 
-What would fix it is in shared code or is the owner's call: a way in
-through a turn in the other hand (the first turn in the hand that already
-has the rifle while the other goes round, the spin's own hand taking over
-as the rifle comes level), which the move format can't say today; or the
-rule that a left spin is cued from left flat, with the lane offering left
-flat before it. `enters` is unchanged at half a count.
+The coordinator's call of 2026-12-14, a first take and not an owner
+ruling: a position of its own, placeable like any other, and where a
+parallel toss would be caught.
+
+- The rifle is flat and level over the head, top up, the tip to the
+  performer's left. Its line is at 5 ft 11 in, 1.5 inches over the top of
+  the head, and 8 inches in front of the body's center.
+- **Both hands are under it, palms up**: the right under the neck as in
+  right flat, the left under the fore-end as in left flat, each as far
+  from the center line. The call asked for the owner's catch grips (right
+  flat's, the left on top of the tip). Over the head the arms come up
+  under the rifle, and a hand laid on top of it is bent a quarter turn
+  forward off its forearm; hooked over from behind instead, the trade to
+  the toss's release grips turned the hand 53 degrees in a sample (limit
+  40). With both under, one hand trades faces on the way to either flat.
+- It is forward of straight up on purpose. Straight over the head (0.14 m
+  forward) the upper arms turn 40 degrees in a sample in a spin's
+  half-count change down to a flat; at 0.2 m forward the most any move out
+  of the position turns an arm is 35.
+- Every rifle move plays out of it and passes the move and arm checks: the
+  toss with every prep, and the four spins (they change into their flat
+  over half a count; there is no way in from here).
+
+## Flourish (first take, 2026-12-14; an invented form)
+
+**This move is invented.** The reference pack names a rifle flourish and
+describes none ("flourishes" is a chapter title, and one line has a catch
+"slurred into a flourish with a turn"). The form below is the
+coordinator's call of 2026-12-14: not taken from a source, and not an
+owner ruling. It should be the first thing replaced when someone who
+teaches rifle says what a flourish is.
+
+- A figure eight in the right hand, which has the rifle at its balance
+  point (the bolt plate), two counts a figure: a loop on the performer's
+  right, then a loop on their left, one turn of the rifle about the hand
+  in each. In a loop the muzzle starts up and goes forward, down, back and
+  up.
+- Each loop is in an upright plane turned 50 degrees out from
+  front-to-back, so the two planes cross in front of the performer: the
+  end that points forward points across the body, and the end that points
+  back goes out past that side's shoulder. A rifle held at its balance
+  point is as long behind the hand as in front of it; in a plane straight
+  front-to-back the back end would go through the body. The plane turns
+  out sooner than the hand gets across, so the butt, coming back and down
+  at the start of the left loop, already points out past the hanging left
+  arm.
+- The hand is at 4 ft 10 in, 1 ft in front of the body, in front of the
+  right shoulder for the right loop and 5 inches across the center line
+  for the left one. It is that high because of the low end: with the hand
+  at the chest the muzzle would come down onto a lifted knee. So the
+  rifle crosses in front of the face.
+- The right hand is on the rifle's under face, palm up, the fingers across
+  the rifle; the rifle turns in a loose grip.
+- **The left hand is not by the side the whole time.** The figure starts
+  and ends with the left hand under the fore-end, as left flat has it. It
+  lets go as the muzzle drops, is by the side from 5/16 of a count in
+  until 5/16 from the end, and comes back up for the fore-end to come down
+  into. The call asked for the left arm by the side; with the rifle in one
+  hand on the figure's first click, a performer coming from left flat had
+  no hand on the rifle for half a count (the right hand trades faces, and
+  the left had already gone). With both hands under it there, one hand
+  holds while the other changes, out of every position.
+- Half a count to change into its first key and half a count back
+  (`enters`), so a three-count cue is one figure eight and a shorter one
+  never turns: the cue value's `minLength` is 3, as the sabre's is.
+- Checked as the sabre's is (`rifle.test.ts`): while it turns the rifle,
+  as its line from butt plate to muzzle, stays 0.15 m or more from the
+  shoulders, the head, the hanging left arm and the legs, standing or with
+  a knee lifted. The changes in and out are not held to that: the rifle's
+  own positions are nearer a lifted knee (vertical's butt is 0.1 m from
+  one).
 
 ## Not built
 
@@ -242,61 +332,51 @@ flat before it. `enters` is unchanged at half a count.
   says: the right hand comes up from underneath to the neck, the left down
   from on top to the tip, both on the grips a quarter count before the
   rifle lands.
-- **The drop spin's hand trade** (second look, 2026-12-14). Nothing
-  changed. What reads wrong is the same two things: a hand trading faces
-  on the way into a spin from the other flat turns over beside the wood
-  (above), and the spinning hand sinks into the wood's edge as the rifle
-  rolls over it, because a key can place a hand over or under the rifle
-  but not beside it. The first has no room under the arms' limit; the
-  second needs the move format to place a hand beside the piece, which is
-  shared code the rifle should not change alone.
-- **Parallel toss.** Tried twice, still not built. Both calls below are
-  first takes (2026-12-14), not owner-ruled.
-  - _First call: a catch position of its own, the rifle's height table._
-    The rifle flat and level in front of the chest in the owner's catch
-    grips (left on top at the tip's edge, right under the neck). A level
+- **The drop spin's hand trade** (third look, 2026-12-14). Nothing
+  changed in the plain drop spin. What reads wrong is the same: the
+  spinning hand sinks into the wood's edge as the rifle rolls over it,
+  because a key can place a hand over or under the rifle but not beside
+  it. The ways in and out (above) did not need a hand beside the piece,
+  so no such key was added and the trade is as it was.
+- **Parallel toss.** Tried three times, still not built. All three calls
+  are first takes (2026-12-14), not owner-ruled.
+  - _First call: a catch at the chest, the rifle's height table._ A level
     rifle turning about its bolt reaches 0.43 m (butt) and 0.49 m (muzzle)
-    and points both ends at the performer every turn. With both hands on
-    those grips the bolt is 0.45 to 0.51 m in front of the body at most,
-    so the ends come to the body's center plane; at the table's 5 ft and
-    6 ft they do so at 4 ft 10 in to 5 ft 3 in: through the top of the
-    chest, the neck and the chin.
-  - _Second call: heights of its own._ Built on a branch and measured:
-    chest flat as the catch position, 7 ft for a 1 and 9 ft for a 2 (the
-    lowest, in half feet, that carry every pass a hand's width over the
-    head, a cue dragged short included; two is as far as the written
-    technique takes a parallel toss). **With half a count of prep or more
-    it clears the body** out of every rifle position, and reads as a
-    helicopter over the head caught flat at the chest. It fails in two
-    places, and no limit was changed to get past them:
-    1. _A toss right behind another move._ With a quarter count of prep
-       or none the rifle leaves from the position itself, or part way out
-       of it: from a flat, 0.22 m in front of the body at the waist. It
-       then turns through the chest and the head on its way up (a 1 out
-       of right flat with no prep is in the chest at 4 ft 10 in, a 2 at
-       4 ft 5 in). Every toss has to play with those short preps. Heights
-       that clear it are 9.5 ft and 12.5 ft, which is about a rifle 4's and 5's height for a single and a double.
-    2. _The arms, with the whole prep._ Out of right shoulder the right
-       hand turns 44 degrees in a sample in the first half count of the prep
-       (limit 40), and out of right flat the left hand is turned 116
-       degrees about its length (limit 100). These are tuning, not
-       geometry, and were not chased once the first failure stood.
-    - Even at 9.5 ft and 12.5 ft one case still fails: thrown from
-      vertical with no prep, the rifle makes a quarter turn more than its
-      number as it tips level, and the turn check refuses it.
-  - What would let it in, for the owner to choose: a
-    rule that a parallel toss always has its half count of prep (the
-    planner would hold it back or drop it when there isn't one), or the
-    9.5 ft and 12.5 ft table with the vertical case looked at in the
-    sampler. The work is on the local branch `3d/guard-rifle-parallel-wip`
-    (one commit on top of this one; it does not pass and is not for
-    merging as it is).
-- **Flourish.** Still not built. The reference pack has no form to
-  choose from: "flourishes" appears only as a chapter title for rifle,
-  flag and sabre, and once as "the catch slurred into a flourish with a
-  turn", with no description of what the rifle or the hands do. Building
-  one would be inventing choreography. It needs the owner, or a watched
-  reference, to say what a flourish is here.
+    and points both ends at the performer every turn; at the table's 5 ft
+    and 6 ft they go through the chest, the neck and the chin.
+  - _Second call: a catch at the chest, heights of its own_ (7 ft and
+    9 ft). With half a count of prep or more it clears the body. With a
+    quarter count or none the rifle leaves from the position itself, at
+    the waist, and turns through the chest and head on its way up. That
+    work is on the local branch `3d/guard-rifle-parallel-wip` (it does not
+    pass and is not for merging).
+  - _Third call: released and caught over the head_ (overhead flat, which
+    is built, above). This takes care of the way down, so the heights can
+    be modest. It does not take care of the way up with too little prep,
+    and nothing inside the rules does:
+    - A toss is released on its click (owner, 2026-12-12), from wherever
+      its prep got it. With no prep that is the position itself: a flat,
+      at the waist.
+    - A rifle in the air turns at one rate. Out of a flat it is inside the
+      torso once it has turned about 27 degrees and inside the head at
+      about 35, unless it is over the head by then. A single has turned
+      that far 8 to 10 hundredths of the way through its flight, and
+      would have to have risen 0.7 m (2 ft 4 in) by then: a peak of about
+      12 ft for a 1. The same arithmetic as the second call's 9.5 ft and
+      12.5 ft, and not a modest height.
+    - With a quarter count of prep the toss is released half way out of
+      the position (a prep leaves a position over half a count), at chest
+      height, and the same happens.
+      So it would pass with half a count of prep or more out of every
+      position, and with any prep out of overhead flat, and fail with a
+      quarter count or none out of the other four. The registry's own test
+      plays every toss with no prep out of every position, so it was not
+      registered, and no check was changed to let it in. A wrong move is
+      worse than a missing one.
+  - What would let it in is not the rifle's to decide: the planner giving
+    a parallel toss half a count of prep always (cut from the move before
+    it), or leaving the toss out when there isn't that much. Either is in
+    shared planner code (`equipmentSpans.ts`).
 
 ## For the owner to look at
 
@@ -305,18 +385,26 @@ flat before it. `enters` is unchanged at half a count.
 3. The drop spin: where it turns (right hip, not the center line), the
    right hand staying on the neck, the left arm down by the side.
 4. The left spin: whether "left spin" is this, and its flat left palm.
-5. A spin cued over another position spending half a count changing first.
+5. A spin over the other flat: in and out through a turn in the other hand
+   (double time's way in at single speed). Over vertical and right shoulder
+   it still spends half a count changing first.
 6. Double time: whether it is two turns a count (and the drop spin one),
    and the right palm standing in for the alternating grips.
-7. Parallel toss: whether it may require half a count of prep, or should
-   go as high as 9.5 ft and 12.5 ft, or stay out.
-8. Flourish: what the move is.
+7. Parallel toss: whether it may always take half a count of prep from the
+   move before it, or stay out.
+8. Flourish: what the move really is; this one is invented. And the left
+   hand coming back to the fore-end every two counts.
+9. Overhead flat: both hands under the rifle, and 8 inches forward of
+   straight up.
 
 ## Shared files this box touched
 
-- `core/guard/move.ts`: `GuardMove.enters` (optional, spins only).
+- `core/guard/move.ts`: `GuardMove.enters` (optional, spins only), and
+  `GuardMove.ways` with `SpinWays` (optional, only with `enters`).
 - `core/guard/sample.ts`: `sampleEnteredSpin`, used only when a spin sets
-  `enters`.
+  `enters`. It plays a way in or out where the spin has one for that end's
+  position (`spinPlan`), and `wholeLoopCounts` counts a way's length in
+  place of `enters` there. A spin without `ways` samples as before.
 - `core/guard/pose.ts`: in `changePose`, a hand that is on the piece at one
   end and away from it at the other goes straight through body space
   instead of being carried in the piece's frame. Carried, an arm hanging at
