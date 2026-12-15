@@ -252,19 +252,46 @@ function segmentsWithout(
     return out;
 }
 
+/** A performer's Position segments, as if cue `withoutCueId` weren't there, and what is played of them. */
 function planOf(
     compiled: CompiledCues,
     marcherId: number,
     withoutCueId?: number,
     under?: CuesUnder,
-): readonly HornEvent[] {
-    const segments = compiled.segments(marcherId, "position");
-    if (withoutCueId !== undefined)
-        return planHornChannel(
-            segmentsWithout(compiled, marcherId, withoutCueId, under),
-            PLAN_OPTIONS,
-        );
-    return wholePlanOf(compiled, marcherId).events;
+): { segments: readonly CueSegment[]; events: readonly HornEvent[] } {
+    if (withoutCueId === undefined)
+        return {
+            segments: compiled.segments(marcherId, "position"),
+            events: wholePlanOf(compiled, marcherId).events,
+        };
+    const segments = segmentsWithout(compiled, marcherId, withoutCueId, under);
+    return { segments, events: planHornChannel(segments, PLAN_OPTIONS) };
+}
+
+/**
+ * Whether the change or move `event`, still going on `count`, has brought the performer to the
+ * position it ends in by then. An event can run on past the count its position takes effect on:
+ * - a spin settles for a count after its cue's end, and a position that arrives by that end takes
+ *   effect on its own click (`HornWork.arrives`), inside the settle;
+ * - a position with no counts before it (on a catch, or where a momentary cue ends) changes over
+ *   a snap that starts on its click. The compile has the position from that click, so its
+ *   segment starts where the change does; a change leading into a count is a `transition`
+ *   segment, or ends before the next one starts.
+ * A toss has arrived only at its catch, where its event ends.
+ */
+function arrivedBy(
+    event: HornEvent,
+    segments: readonly CueSegment[],
+    count: number,
+): boolean {
+    if (event.work)
+        return event.work.arrives !== undefined && count >= event.work.arrives;
+    const segment = segments.find((s) => s.from <= count && count < s.to);
+    return (
+        segment !== undefined &&
+        segment.kind !== "transition" &&
+        segment.from === event.from
+    );
 }
 
 /** The planner's whole answer for a performer's Position segments, kept per compile. */
@@ -311,44 +338,57 @@ export function unpreparedCues(
     return out;
 }
 
-/** The last lasting or default value at or before `count`: what the compile has underneath. */
-function compiledUnder(
-    compiled: CompiledCues,
-    marcherId: number,
+/** The last lasting or default value of `segments` at or before `count`: what is underneath. */
+function lastingIn(
+    segments: readonly CueSegment[],
     count: number,
 ): string | null {
     let under: string | null = null;
-    for (const seg of compiled.segments(marcherId, "position")) {
+    for (const seg of segments) {
         if (seg.from > count) break;
         if (seg.kind === "lasting" || seg.kind === "default") under = seg.value;
     }
     return under;
 }
 
-/**
- * The Position value a performer is in on `count`, as the 3D View plays it. It is the planner's
- * own answer (`planHornChannel`), so the rule is written once: a toss is caught in its move's end
- * position, and the performer stays there until their next lasting cue, whatever cue was
- * underneath the toss. In the air, and during a change, they are still in the position they came
- * from. Where the planner holds a horn state (winds, a piece's default, a value with no pose
- * yet), the compile's value is the answer. `withoutCueId` reads it as if that cue weren't there:
- * for a toss that is being moved. With `under`, a lasting cue that starts during that cue counts
- * from its own count (`segmentsWithout`).
- */
-export function positionAfter(
+/** The last lasting or default value at or before `count`: what the compile has underneath. */
+const compiledUnder = (
+    compiled: CompiledCues,
+    marcherId: number,
+    count: number,
+): string | null => lastingIn(compiled.segments(marcherId, "position"), count);
+
+/** Where a performer is read: on a count, and without which cue (`positionAfter`). */
+type PositionPlace = [
     compiled: CompiledCues,
     marcherId: number,
     count: number,
     withoutCueId?: number,
     under?: CuesUnder,
+];
+
+/**
+ * `positionAfter` and `positionUnder`: they differ only on the count a position takes effect on
+ * while the change to it still plays (`arrivedBy`), where `landed` says it has.
+ */
+function positionOn(
+    landed: boolean,
+    ...[compiled, marcherId, count, withoutCueId, under]: PositionPlace
 ): string | null {
-    const events = planOf(compiled, marcherId, withoutCueId, under);
+    const { segments, events } = planOf(
+        compiled,
+        marcherId,
+        withoutCueId,
+        under,
+    );
     const event = events[hornEventAt(events, count)];
-    const ref =
-        event.fromState !== null && count < event.to
-            ? event.fromState
-            : event.state;
+    const going = event.fromState !== null && count < event.to;
+    const arrived = landed && going && arrivedBy(event, segments, count);
+    const ref = going && !arrived ? event.fromState! : event.state;
     if (!isHoldState(ref)) return `${PREFIX}${ref}`;
+    // without that cue, the one that arrived isn't in the compile: the cue hides it
+    if (arrived && withoutCueId !== undefined)
+        return lastingIn(segments, count);
     const now = cueValueAt(compiled, marcherId, "position", count);
     // under a spin or a toss it's the position underneath
     return now !== null && guardMoveOf(now) === null && !isMomentaryOnly(now)
@@ -356,8 +396,28 @@ export function positionAfter(
         : compiledUnder(compiled, marcherId, count);
 }
 
-/** The position a toss on `count` is thrown from: where the performer is there (`positionAfter`). */
-export const positionUnder = positionAfter;
+/**
+ * The Position value a performer is in on `count`, as the 3D View plays it. It is the planner's
+ * own answer (`planHornChannel`), so the rule is written once: a toss is caught in its move's end
+ * position, and the performer stays there until their next lasting cue, whatever cue was
+ * underneath the toss. In the air, and during a change leading into a count, they are still in
+ * the position they came from; from the count a position takes effect on they are in it, also
+ * right behind a spin or a toss, where the last of the move still plays (`arrivedBy`). Where the
+ * planner holds a horn state (winds, a piece's default, a value with no pose yet), the compile's
+ * value is the answer. `withoutCueId` reads it as if that cue weren't there: for a toss that is
+ * being moved. With `under`, a lasting cue that starts during that cue counts from its own count
+ * (`segmentsWithout`).
+ */
+export const positionAfter = (...place: PositionPlace): string | null =>
+    positionOn(true, ...place);
+
+/**
+ * The position a spin or toss on `count` starts from: where the performer comes to that count in.
+ * It is `positionAfter`, but for a position that takes effect on that very count behind another
+ * move: the spin or toss plays over it, so they leave from where they were and settle into it.
+ */
+export const positionUnder = (...place: PositionPlace): string | null =>
+    positionOn(false, ...place);
 
 type NumberField = Extract<CueSettingField, { kind: "number" }>;
 
@@ -499,12 +559,12 @@ function arrivingBy(
 /**
  * The fewest whole counts, `atLeast` or more, at which a cue of the spin or figure `valueId` for
  * `marcherId` on `count` turns one whole loop, as the 3D View plays it (`wholeLoopCounts`). The
- * loop depends on both ends: `from`, the position they are in when it starts (a catch position
- * where they are staying in one, `positionAfter`), and `to`, the position that takes effect by
- * the cue's end (`arrivingBy`), or the one they are in if none arrives. The end depends on the
- * length, so each length is tried against the position arriving by it: a rifle's left spin out of
- * right flat is 2 counts, into vertical arriving at its end 2 (1.5), into left flat 2. Null for a
- * value that is not a spin with a move.
+ * loop depends on both ends: `from`, the position they come to its count in (a catch position
+ * where they are staying in one, `positionUnder`), and `to`, the position that takes effect by
+ * the cue's end (`arrivingBy`), or the one in effect on its count if none arrives. The end
+ * depends on the length, so each length is tried against the position arriving by it: a rifle's
+ * left spin out of right flat is 2 counts, into vertical arriving at its end 2 (1.5), into left
+ * flat 2. Null for a value that is not a spin with a move.
  */
 export function wholeLengthAt(
     compiled: CompiledCues,
@@ -520,8 +580,13 @@ export function wholeLengthAt(
     const from =
         count === undefined
             ? null
+            : positionUnder(compiled, marcherId, count, withoutCueId, under);
+    // what is in effect on its count: what they settle into where nothing arrives later
+    const over =
+        count === undefined
+            ? null
             : positionAfter(compiled, marcherId, count, withoutCueId, under);
-    const here = wholeSpinCounts({ valueId, from });
+    const here = wholeSpinCounts({ valueId, from, to: over });
     if (here === null) return null;
     if (count !== undefined)
         for (let length = atLeast; length <= WHOLE_LENGTH_SEARCH; length += 1) {
@@ -533,7 +598,7 @@ export function wholeLengthAt(
                     count + length,
                     withoutCueId,
                     under,
-                ) ?? from;
+                ) ?? over;
             if (length >= wholeSpinCounts({ valueId, from, to })!)
                 return length;
         }
@@ -714,7 +779,7 @@ export function naturalLengthAt(
     const from =
         at === undefined
             ? null
-            : positionAfter(place.compiled, marcherId, at, withoutCueId, place);
+            : positionUnder(place.compiled, marcherId, at, withoutCueId, place);
     // a spin or figure: one whole loop from where they are into where they end, whatever the
     // tempo, and never under its starting length
     const spin = wholeLengthAt(place.compiled, {

@@ -17,8 +17,10 @@ import {
     positionAfter,
     positionAlready,
     positionCaught,
+    shortCues,
     splitByFit,
     unpreparedCues,
+    wholeLengthAt,
 } from "../position";
 
 /**
@@ -854,5 +856,44 @@ describe("a spin's whole length reads both ends: the position arriving by its en
         expect(cueLeastLength(placeOf([cue, overhead]), cue, cue.beatId)).toBe(
             2,
         );
+    });
+
+    it("a position on the spin's own count is where it settles, not where it starts", () => {
+        // [value, the position it starts in, the one on its count, the whole counts]
+        const CASES: [string, string, string, number][] = [
+            ["flag.flutter", "flag.carry", "flag.overheadFlat", 2],
+            ["flag.doubleTime", "flag.carry", "flag.frontAngle", 1],
+            ["flag.doubleTime", "flag.slam", "flag.carry", 1],
+        ];
+        for (const [key, from, on, whole] of CASES)
+            // at rest, and behind another spin that ends on that count
+            for (const before of [[], [8]]) {
+                const shortAt = (length: number) => {
+                    const cue = stored(12, key, [2], { length });
+                    const place = placeOf([
+                        stored(4, from, [2]),
+                        ...before.map((c) =>
+                            stored(c, "flag.dropSpin", [2], { length: 4 }),
+                        ),
+                        stored(12, on, [2]),
+                        cue,
+                    ]);
+                    return {
+                        planned: shortCues(place.compiled, 2).get(cue.id),
+                        lane: wholeLengthAt(place.compiled, {
+                            valueId: cue.value,
+                            marcherId: 2,
+                            count: 12,
+                            withoutCueId: cue.id,
+                            under: place,
+                        }),
+                    };
+                };
+                expect(shortAt(whole)).toEqual({
+                    planned: undefined,
+                    lane: whole,
+                });
+                if (whole > 1) expect(shortAt(whole - 1).planned).toBe(whole);
+            }
     });
 });

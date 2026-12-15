@@ -157,6 +157,84 @@ describe("where a performer is after a toss (review 1)", () => {
     });
 });
 
+describe("a position on the count right after a move", () => {
+    const DROP = "builtin:rifle.dropSpin";
+    // [what plays before it, the performer (2 is given a flag, 3 a sabre), the position
+    // underneath, the position on the count right after, what kind of cue plays before it]
+    const CASES: [string, number, string, string, string][] = [
+        ["flag.carve", 2, "flag.slam", "flag.carry", "spin"],
+        ["flag.dropSpin", 2, "flag.slam", "flag.carry", "spin"],
+        ["flag.doubleTime", 2, "flag.carry", "flag.flatRight", "spin"],
+        ["flag.toss", 2, "flag.slam", "flag.flatLeft", "toss"],
+        ["rifle.dropSpin", 1, "rifle.leftFlat", "rifle.rightFlat", "spin"],
+        ["rifle.leftSpin", 1, "rifle.leftFlat", "rifle.vertical", "spin"],
+        ["rifle.flourish", 1, "rifle.leftFlat", "rifle.vertical", "spin"],
+        ["rifle.toss", 1, "rifle.leftFlat", "rifle.vertical", "toss"],
+        ["sabre.dropSpin", 3, "sabre.leftFlat", "sabre.rightFlat", "spin"],
+        ["sabre.leftSpin", 3, "sabre.leftFlat", "sabre.vertical", "spin"],
+        ["sabre.toss", 3, "sabre.leftFlat", "sabre.vertical", "toss"],
+        // a position with a length isn't a move, and its way back is the same kind of change
+        ["rifle.vertical", 1, "rifle.leftFlat", "rifle.rightFlat", "position"],
+    ];
+    it.each(CASES)(
+        "behind %s (performer %i, from %s) %s is a bar in their own row (%s)",
+        (move, who, under, next, kind) => {
+            const cues = [
+                equipment(0, "flag", [2]),
+                equipment(0, "sabre", [3]),
+                stored(4, `builtin:${under}`, [who]),
+                stored(12, `builtin:${move}`, [who], {
+                    length: 4,
+                    ...(kind === "toss" && { settings: { turns: 1 } }),
+                }),
+                stored(16, `builtin:${next}`, [who]),
+            ];
+            const place = placeOf(cues);
+            const { rows } = positionLane(place);
+            expect(rows.map((r) => [r.marcherIds, r.unfit ?? false])).toEqual([
+                [[who], false],
+            ]);
+            expect(
+                rows[0]!.pieces
+                    .slice(-2)
+                    .map((p) => [p.from, p.to, p.value, p.cueId, p.caught]),
+            ).toEqual([
+                [12, 16, `builtin:${move}`, cues[3]!.id, undefined],
+                [16, 32, `builtin:${next}`, cues[4]!.id, undefined],
+            ]);
+            // and the menus read the same: on its count they are in it, the count before they aren't
+            const at = (count: number) =>
+                positionAfter(place.compiled, who, count);
+            expect(at(16)).toBe(`builtin:${next}`);
+            expect(at(15)).not.toBe(`builtin:${next}`);
+        },
+    );
+
+    it("a position whose counts ran out gives way to the one underneath, as its cue's bar", () => {
+        const cues = [
+            stored(4, LEFT_FLAT, [1]),
+            stored(12, VERTICAL, [1], { length: 4 }),
+        ];
+        const { rows } = positionLane(placeOf(cues));
+        expect(rows[0]!.pieces.at(-1)).toMatchObject({
+            from: 16,
+            value: LEFT_FLAT,
+            cueId: cues[0]!.id,
+        });
+        expect(rows[0]!.pieces.at(-1)!.caught).toBeUndefined();
+    });
+
+    it("a change that takes counts before its own count is still under way on them", () => {
+        const { compiled } = placeOf([
+            stored(4, LEFT_FLAT, [1]),
+            stored(8, DROP, [1], { length: 2 }),
+            stored(14, VERTICAL, [1], { transition: 2 }),
+        ]);
+        expect(positionAfter(compiled, 1, 13)).toBe(LEFT_FLAT);
+        expect(positionAfter(compiled, 1, 14)).toBe(VERTICAL);
+    });
+});
+
 describe("who a Position cue can take, and what it can change to (review 2)", () => {
     it("adds only the performers the cue's value fits on its count, and names the rest", () => {
         const cue = toss(12, [1], 6, 3);

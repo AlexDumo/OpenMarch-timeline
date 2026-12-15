@@ -760,3 +760,53 @@ test.describe("with a flourish a count short, and a parallel toss on the first c
         ).toBe("900");
     });
 });
+
+test.describe("with a flag's carry on the count its carve ends", () => {
+    test.use({
+        seedSql: [
+            ...SHOW,
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label)
+             VALUES (900, 'position', 5, 'builtin:flag.slam', '{}', NULL, NULL, NULL),
+                    (901, 'position', 9, 'builtin:flag.carve', '{}', 4, NULL, NULL),
+                    (902, 'position', 13, 'builtin:flag.carry', '{}', NULL, NULL, NULL)`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 4), (901, 4), (902, 4)",
+        ],
+    });
+
+    test("the carry is the next bar in their one row, not a cue that fits nobody", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await waitForIdle(page);
+        const cueBar = (id: number) =>
+            page.locator(
+                `[data-testid="position-lane-cue"][data-cue-id="${id}"]`,
+            );
+        await expect(page.getByTestId("position-lane-row")).toHaveCount(1);
+        await expect(cueBar(902)).toHaveText("Carry");
+        await expect(cueBar(902)).not.toHaveAttribute("data-unfit");
+        await expect(
+            page.getByTestId("position-lane").locator("[data-caught]"),
+        ).toHaveCount(0);
+        // it starts where the carve ends, on the same line
+        const carve = (await cueBar(901).boundingBox())!;
+        const carry = (await cueBar(902).boundingBox())!;
+        expect(carry.y).toBeCloseTo(carve.y, 0);
+        expect(Math.abs(carry.x - (carve.x + carve.width))).toBeLessThan(3);
+
+        // and on that count the field menu has them in carry because of the cue, not a catch
+        await goTo(page, "m4");
+        await waitForIdle(page);
+        await clickMarcher(page, "G1");
+        const g1 = (await drawnMarchers(page)).find(
+            (m) => m.drillNumber === "G1",
+        )!;
+        await page.mouse.click(g1.screen.x, g1.screen.y, { button: "right" });
+        await page.getByTestId("field-menu-position").click();
+        const carryEntry = page.getByTestId("field-menu-positionFlagCarry");
+        await expect(carryEntry).toHaveAttribute("aria-checked", "true");
+        await expect(
+            page.getByTestId("field-menu-positionFlagCarry-reason-icon"),
+        ).toHaveCount(0);
+    });
+});
