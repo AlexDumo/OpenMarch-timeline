@@ -709,8 +709,9 @@ function waySpinPlan(
 
 /**
  * The counts a spin needs to turn one whole loop out of `from` and back
- * into `to`. Without `enters` that is its loop, and a change's counts at
- * an end that has one (`GuardMove.entersFor`); with a way at either end
+ * into `to`. Without `enters` that is its loop, or as many of them as it
+ * takes to show from a far position (`GuardMove.wholeLoops`), and a
+ * change's counts at an end that has one (`GuardMove.entersFor`); with a way at either end
  * (`GuardMove.ways`) the ways' own turns stand for the loop, so it is
  * the ways' counts and the other end's change. A spin that enters adds a
  * change of `enters` counts at each end that is not its first key's own
@@ -731,7 +732,13 @@ export function wholeLoopCounts(
     if (move.enters === undefined) {
         // long enough for any way, so the plan says which ends have one
         const ways = waySpinPlan(move, { length: 1e6, from, to });
-        if (!ways) return loop + farChange(move, from) + farChange(move, to);
+        if (!ways) {
+            const loops = Math.max(
+                1,
+                ...[from, to].map((h) => move.wholeLoops?.[h.state] ?? 1),
+            );
+            return loops * loop + farChange(move, from) + farChange(move, to);
+        }
         return (
             (ways.wayIn ? spanOf(ways.wayIn) : farChange(move, from)) +
             (ways.wayOut ? spanOf(ways.wayOut) : farChange(move, to)) +

@@ -76,30 +76,56 @@ Where a position departs from the written technique, and why:
   hand goes out of reach and the right arm flips on the way to and from
   front angle. The fingers are forward, as everywhere: with the hands
   under the pole, the parallel toss wrings them.
+- **Out of the overhead flat and into it the pole goes round the front of
+  the head** (first take, 2026-12-15). The right hand carries it 4 in
+  further forward than a straight line at the middle of the way
+  (`FlagWay.clear`). Straight, the pole crossed the face and neck in front
+  of them, never through them, and came nearer than it is in the position
+  itself. From the middle of the pole to the skin, at its nearest within a
+  count of the position (the position: 6.5 in):
+
+  | Spin        | Out, before | Out, now | In, before | In, now |
+  | ----------- | ----------- | -------- | ---------- | ------- |
+  | Double time | 5.1 in      | 6.3 in   | 5.6 in     | 6.5 in  |
+  | Drop spin   | 4.8 in      | 6.1 in   | 5.1 in     | 6.5 in  |
+  | Carve       | 4.9 in      | 6.3 in   | 4.9 in     | 6.3 in  |
+  | Flutter     | 4.9 in      | 6.2 in   | 4.9 in     | 6.5 in  |
+  | Cone        | 6.5 in      | 6.5 in   | 6.5 in     | 6.5 in  |
+
+  Double time crosses the face 9 to 11 in off it now. What has no way
+  still goes straight: a plain change of position (4.5 in at worst, to
+  carry), a toss's prep (5.2 to 5.6 in) and a cue too short for a way
+  (4.9 in). `guardClearance.test.ts` holds every flag move to 6 in on a
+  way and 4 in otherwise, against the real body's skin.
+
 - **A drop spin turns its way out of the overhead flat and back into it**
   (`ways`, [README.md](README.md); 2026-12-14). The quarter count every
   other position takes is too short: an arm bone turns 57 degrees in a
-  sample from overhead to the choke. Out of it the pole comes down to the
-  choke over a whole count, turning a quarter turn the spin's way, both
-  hands on. Into it the pole goes from the choke round by the performer's
-  left and the bottom and up over the head in a count, three quarters of
-  a turn, the left hand leaving for its place half a count before the
-  end. So a 2-count drop spin over the overhead flat turns once, from the
-  first click to the last, slow for a count and quick for one. A longer
-  cue plays the spin's own loops between.
+  sample from overhead to the choke. The position's line is the spin's own
+  a count and a half in, so the pole turns at the spin's half turn a count
+  all the way (2026-12-15, a first take): half a count and a quarter turn
+  down to the choke, then a count and a half round by the performer's
+  left and the bottom and up over the head. A 2-count drop spin over the
+  overhead flat turns once, from the first click to the last, and the left
+  arm goes down by the side in between as it does in the spin. (Until
+  then it took a count to come down, at a tenth of a turn a count at
+  first, and whipped the other three quarters round in one.) A longer cue
+  plays the spin's own loops between.
 - With the overhead flat at one end only, a 2-count drop spin is still
   one whole turn (2026-12-15). The one way then covers the other count of
   the loop (`inAlone`, `outAlone` in `SpinWays`): out of the overhead
   flat the pole comes down through the loop's first count, silk down at
   the end of it, and the loop's own second count plays on into the
   position after; into the overhead flat the loop's own first count
-  plays, and its second is the way up, ending on the last click. On the
-  lone way in the left hand goes as the loop has it, off the pole and
-  down to the side; kept on the pole it was out of reach while the pole
-  was still over the head. Before this a 2-count cue played its one way
-  and stood for the other count (49% to 61% of the cue moving; 99% now).
-  A cue under 2 counts over the overhead flat changes to the choke over
-  half a count and back (`entersFor`), without turning.
+  plays, and its second is the way up, ending on the last click: round to
+  level at the spin's rate by the "and", then pressed up over the head
+  level. (At first it hung 25 to 40 degrees below level there and was
+  dragged up.) On the lone way in the left hand goes as the loop has it,
+  off the pole and down to the side; kept on the pole it was out of reach
+  while the pole was still over the head. Out, the first count turns half
+  again as fast as the spin: it has the quarter turn down to the choke to
+  make up. A cue under 2 counts over the overhead flat changes to the
+  choke over half a count and back (`entersFor`), without turning.
 
 ## Drop spin (`flag.dropSpin`)
 
@@ -281,7 +307,13 @@ down and then out", "heavy and light") and no counts.
   swoop (`inAlone`, `outAlone`): out of the position, the swoop to the
   right started from it and the loop's own swoop to the left after; into
   it, the loop's own swoop to the right and then the swoop to the left
-  going on into the position, ending on the last click. Before this a
+  going on into the position, ending on the last click. Looked at on
+  2026-12-15 and changed (a first take): into a slam the tip dropped
+  nearly straight down and came back up to it, and now lifts to level and
+  is driven down into it; into the overhead flat the pole sagged and was
+  dragged up, and now comes up to level and is pressed over the head; out
+  of either it crossed to the other side in half a count, and now takes
+  the whole one. Before the lone ways a
   4-count cue played one swoop and stood for two counts, and into a slam
   the performer was in the slam from count 2 (50% to 55% moving; 93% to
   100% now). A cue under 4 counts with a way at one end only changes to
@@ -312,8 +344,21 @@ ruling. The reference pack says only that a flutter takes 4 counts.
 - Its first key is the choke, as double time's is. It wags from its first
   click, the pole coming out of the position over the first quarter count
   and going back over the last: the default 2-count cue is two eights.
-  Out of the overhead flat it changes to the choke over half a count
-  first (`entersFor`), and a 2-count cue over it is one eight.
+- **Out of a far position or into one, two counts are whole**
+  (`wholeLoops`; first take, 2026-12-15). One count between upright
+  positions (up, carry, the shoulders) is one eight and reads as one. Out
+  of flat right and back, the pole's own way up and down is bigger than
+  the wag, and one count reads as a lift, a wag and a drop. Far is any
+  position with the pole tipped further from upright than the 32-degree
+  wag: the angles, the flats, a slam. A one-count cue there plays as it
+  did, and the planner lists it as too short. A longer loop was the other
+  choice; it would have taken the one-count flutter away where it reads.
+- Out of the overhead flat and into it the pole wags on its way
+  (`ways`; first take, 2026-12-15): down to the choke in half a count,
+  the first wag to the left already in it, and back up the same way. Two
+  counts over it are two eights, with the overhead flat at either end or
+  both. (It changed to the choke over half a count first, and two counts
+  were one eight.) A shorter cue still does that (`entersFor`).
 - The hands do not move: the model has no wrists, and a real flutter is
   all wrist.
 
@@ -431,10 +476,14 @@ Looked at in the scrub page, 2026-12-14.
   right's, the fingers forward.
 - The parallel toss: which way it turns, its three heights, whether there
   is a 4, and the prep from the lower chest.
-- A drop spin over the overhead flat: a slow quarter turn down in the
-  first count and a quick three quarters back up in the second.
+- A drop spin over the overhead flat: now even all the way, down to the
+  choke in half a count and round and up in a count and a half.
+- How far in front of the face the pole goes on its way out of the overhead
+  flat and into it.
+- Whether a one-count flutter out of a flat, an angle or a slam is too
+  short, as the planner now says.
 - A carve out of a slam: the first count is a small lift and drop at the
   bottom of the swoop.
 - A 4-count carve or a 2-count drop spin with a slam or the overhead flat
   at one end only: the one way now covers the other half of the loop.
-  Worth a look out of and into each.
+  The carve into a slam lifts to level before it drives down into it.

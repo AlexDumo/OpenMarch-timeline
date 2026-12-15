@@ -169,6 +169,17 @@ export interface GuardMove {
      */
     entersFor?: Readonly<Record<string, number>>;
     /**
+     * spin only, and only without `enters`: positions, by id, so far from
+     * the spin's loop that one loop out of them or into them does not show
+     * what it is (the flag's flutter out of a flat: a lift, one wag and a
+     * drop), and the whole loops it takes there before it does. The larger
+     * of the two ends'; absent: 1. It changes nothing a cue plays, only
+     * what counts as whole (`wholeLoopCounts`): a shorter cue plays as it
+     * did and is listed as too short. An end with a way (`ways`) says it
+     * with the way's own length instead.
+     */
+    wholeLoops?: Readonly<Record<string, number>>;
+    /**
      * spin only: turns that take the performer in from another position
      * and out to it with the piece turning from the first click to the
      * last (`SpinWays`; the rifle's spins over its other flat). Cued over

@@ -43,7 +43,9 @@
  *   (`HornPlan.unplayed`);
  * - a spin that plays for less than one whole loop, whatever the reason
  *   (its cue is shorter than that, or an event cuts it), stands in its
- *   first key without turning: the plan lists it (`HornPlan.short`);
+ *   first key without turning, or turns too little to show from a far
+ *   position (`GuardMove.wholeLoops`): the plan lists it
+ *   (`HornPlan.short`);
  * - a move with an end position (`GuardMove.ends`, a toss's catch position)
  *   is caught in it: the event's `state` is that position, `fromState` the
  *   one the performer was in, and from the catch the performer stays in it
@@ -272,7 +274,7 @@ export interface UnplayedMove {
     has: number;
 }
 
-/** A spin the plan plays for less than one whole loop: it changes into its first key and out again without turning. */
+/** A spin the plan plays for less than one whole loop: it changes into its first key and out again without turning, or from a far position turns too little to show (`GuardMove.wholeLoops`). */
 export interface ShortMove {
     /** The cue that asked for it; null for none. */
     cueId: number | null;
@@ -280,7 +282,7 @@ export interface ShortMove {
     move: string;
     /** Count clock of its first click. */
     release: number;
-    /** The counts one whole loop takes between its two positions (`wholeLoopCounts`). */
+    /** The counts a whole one takes between its two positions (`wholeLoopCounts`). */
     needs: number;
     /** The counts it plays for: its cue's, or fewer where an event cuts it. */
     has: number;
