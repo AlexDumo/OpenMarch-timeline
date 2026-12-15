@@ -31,6 +31,8 @@ const IDS = [
     "builtin:rifle.leftSpin",
     "builtin:rifle.doubleTime",
     "builtin:rifle.leftDoubleTime",
+    "builtin:rifle.overheadFlat",
+    "builtin:rifle.flourish",
 ];
 
 describe("the rifle's cue values", () => {
@@ -48,6 +50,7 @@ describe("the rifle's cue values", () => {
             ["builtin:rifle.leftFlat", "Left flat", "L flat"],
             ["builtin:rifle.vertical", "Vertical", "Vert"],
             ["builtin:rifle.rightShoulder", "Right shoulder", "Shoulder"],
+            ["builtin:rifle.overheadFlat", "Overhead flat", "Overhead"],
         ]);
     });
 });
@@ -140,7 +143,21 @@ describe("the rifle's toss (owner, 2026-12-12: a toss is thrown by its number)",
             "builtin:rifle.leftSpin",
             "builtin:rifle.doubleTime",
             "builtin:rifle.leftDoubleTime",
+            "builtin:rifle.flourish",
         ]);
+    });
+
+    it("has a flourish, momentary and locked, three counts unless its cue says", () => {
+        expect(cueLibraryValue("builtin:rifle.flourish")).toMatchObject({
+            name: "Rifle flourish",
+            label: "Flourish",
+            natural: "momentary",
+            locked: true,
+            defaultLength: 3,
+            // shorter than this it has no time for one figure eight
+            minLength: 3,
+            fits: ["rifle"],
+        });
     });
 
     it("says the number's range in the setting: a whole number from 1 to 10", () => {

@@ -40,6 +40,8 @@ export const values: readonly CueValue[] = [
     // once round, or one swoop to each side, is four counts
     toss("flag.cone", "Cone", "Cone", FLAG, 4),
     toss("flag.carve", "Carve", "Carve", FLAG, 4),
+    // half a count in, one eight, half a count out
+    toss("flag.flutter", "Flutter", "Flutter", FLAG, 2),
     toss("flag.toss45", "45 toss", "45", FLAG, 1, {
         settings: [FLAG_TOSS_TURNS],
     }),

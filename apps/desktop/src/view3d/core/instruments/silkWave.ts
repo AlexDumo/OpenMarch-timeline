@@ -137,6 +137,32 @@ export const SILK_PHYSICS = {
     maxBend: 0.6,
     /** How far above the ground a silk stops, m. */
     groundClearance: 0.02,
+    /**
+     * A pull out of the silk's face on cloth the air lays closer to the pole
+     * than the closest hang, growing to this (of the cloth's own direction)
+     * right along the pole, by the silk's weight: a silk turning over past
+     * its pole's line swings around it by its face, open, and doesn't close
+     * to a line on the way. Falling freely it has little weight and may.
+     */
+    open: 0.5,
+} as const;
+
+/**
+ * The performer a silk goes around, not through: a round body about their
+ * upright, from the ground to the top of the head, as shares of their
+ * height. Legs below, the trunk and head above, a blend between.
+ */
+export const SILK_BODY = {
+    /** The top of the upright the body is measured from: the middle of the head. */
+    top: 0.94,
+    /** How far out the legs reach from the upright. */
+    legs: 0.09,
+    /** And the trunk, the shoulders and the head. */
+    trunk: 0.11,
+    /** The heights the one turns into the other between. */
+    hips: [0.42, 0.52],
+    /** The length of cloth out from the pole over which the body comes to move it, m: the hoist stays on its pole. */
+    fade: 0.1,
 } as const;
 
 /** The height above the ground over which a silk coming down to it loses its belly and wave, m. */
@@ -282,6 +308,18 @@ export interface SilkDriveInput {
      * as it stands now ({@link silkHang}).
      */
     hang?: V3;
+    /**
+     * The performer's body, for the silk to go around: where their feet
+     * stand (x, y, z) and how tall they are (m), in the silk's frame
+     * ({@link SILK_BODY}). None, or no height, is no body.
+     */
+    body?: V3;
+    /**
+     * How far the silk's strips are fanned about the pole, radians from
+     * the hoist's top to its bottom, the middle strip where it lies: for a
+     * picture from above (`silkSpread`). None is 0, every moving silk's.
+     */
+    fan?: number;
 }
 
 /**
@@ -395,6 +433,8 @@ export interface SilkStreams {
     face: number;
     /** How far the older streams are taken to blow the newest one's way, 0 to 1 (`fastAir`). */
     fast: number;
+    /** How long the pole has been stopped, 0 to 1 of what the silk remembers. */
+    stop: number;
 }
 
 /**
@@ -459,7 +499,21 @@ export function silkStreams(
         dir.push(l > 1e-6 ? v[s].map((x) => -x / l) : [...hang]);
     }
     const newest = Math.hypot(v[0][0], v[0][1], v[0][2]);
+    // How long the pole has been stopped, 0 to 1 of what the silk
+    // remembers: each stream that has slowed against the fastest of them
+    // counts, the newest first and each older one only as far as those
+    // after it have. The silk's hold goes as a fall does: slowly at first.
+    let fastest = 1e-3;
+    for (let s = 0; s < P.streams; s++)
+        fastest = Math.max(fastest, Math.hypot(v[s][0], v[s][1], v[s][2]));
+    let gone = 1;
+    let stopped = 0;
+    for (let s = 0; s < P.streams; s++) {
+        gone *= 1 - Math.hypot(v[s][0], v[s][1], v[s][2]) / fastest;
+        stopped += gone / P.streams;
+    }
     return {
+        stop: stopped,
         v,
         dir,
         pull,
@@ -547,7 +601,8 @@ function silkStripForce(x: number, f: SilkStreams, out: number[]): void {
     }
     const together = Math.hypot(STREAM[0], STREAM[1], STREAM[2]);
     // as much as they have together, less again the more they pull apart
-    const have = all > 1e-6 ? (together * together) / all : 0;
+    const have =
+        all > 1e-6 ? ((together * together) / all) * (1 - f.stop * f.stop) : 0;
     const held = (P.streams - have + P.hangHold) * f.weight;
     const share = have / (have + held);
     out[0] = f.hang[0];
@@ -558,6 +613,12 @@ function silkStripForce(x: number, f: SilkStreams, out: number[]): void {
         for (let k = 0; k < 3; k++) STREAM[k] /= together;
         silkTurn(out, STREAM, share, f.face);
     }
+    // open: laid closer to the pole than it hangs, its weight stands it out of its face
+    const open =
+        f.face * P.open * f.weight * smoothstep(P.maxHang, 1, Math.abs(out[1]));
+    out[2] += open;
+    const l = Math.hypot(out[0], out[1], out[2]);
+    for (let k = 0; k < 3; k++) out[k] /= l;
 }
 
 const FORCE = [0, 0, 0, 0];
@@ -643,6 +704,82 @@ function silkBend(a: number[], b: number[]): void {
     const k = Math.sin(B) / l;
     for (let i = 0; i < 3; i++)
         b[i] = Math.cos(B) * a[i] + k * (i === 0 ? px : i === 1 ? py : pz);
+}
+
+const CLEAR = [0, 0, 0];
+
+/**
+ * How far the point `p` (silk frame, m) is outside the performer's body
+ * ({@link SILK_BODY}; less than 0 inside it, far with no body), and into
+ * `n` the way straight out of the body there, a unit vector.
+ */
+export function silkClear(
+    p: ArrayLike<number>,
+    d: SilkDriveInput,
+    n: number[],
+): number {
+    const b = d.body;
+    if (!b || !(b[3] > 0)) return SILK_NO_GROUND;
+    const B = SILK_BODY;
+    const h = b[3];
+    // how high up the upright
+    let t = 0;
+    for (let k = 0; k < 3; k++) t -= (p[k] - b[k]) * d.down[k];
+    t = Math.min(Math.max(t, 0), B.top * h);
+    const r =
+        (B.legs +
+            (B.trunk - B.legs) * smoothstep(B.hips[0] * h, B.hips[1] * h, t)) *
+        h;
+    let far = 0;
+    for (let k = 0; k < 3; k++) {
+        n[k] = p[k] - (b[k] - t * d.down[k]);
+        far += n[k] * n[k];
+    }
+    far = Math.sqrt(far);
+    if (far > 1e-6) for (let k = 0; k < 3; k++) n[k] /= far;
+    else {
+        // on the upright itself: out along the fly
+        n[0] = 1;
+        n[1] = n[2] = 0;
+    }
+    return far - r;
+}
+
+/**
+ * Moves the silk's point `p` (silk frame, m), `out` m of cloth from the
+ * hoist and `down` m down a hoist `header` m long, out of the performer's
+ * body: straight out to its surface, the cloth by the pole less, so the
+ * hoist stays on its pole. Then back toward its place on the hoist as far as
+ * the cloth is long, so it is no farther from there or from either of the
+ * hoist's corners than the cloth between them.
+ */
+function silkAround(
+    p: number[] | Float32Array,
+    out: number,
+    down: number,
+    header: number,
+    d: SilkDriveInput,
+): void {
+    const inside = silkClear(p, d, CLEAR);
+    if (inside >= 0) return;
+    const push = inside * Math.min(out / SILK_BODY.fade, 1);
+    for (let c = 0; c < 3; c++) p[c] -= push * CLEAR[c];
+    // back along the way from its place on the hoist, as far as the three lengths let it be
+    const wx = p[0];
+    const wy = p[1] + down;
+    const wz = p[2];
+    const ww = wx * wx + wy * wy + wz * wz;
+    if (ww < 1e-12) return;
+    let keep = 1;
+    for (let corner = 0; corner < 3; corner++) {
+        // its place on the hoist, the hoist's top, its bottom: how far up the pole from each
+        const up = corner === 0 ? 0 : corner === 1 ? -down : header - down;
+        const a = wy * up;
+        keep = Math.min(keep, (-a + Math.sqrt(a * a + ww * out * out)) / ww);
+    }
+    p[0] = keep * wx;
+    p[1] = -down + keep * wy;
+    p[2] = keep * wz;
 }
 
 const STEP_DIRS = Array.from({ length: SILK_PHYSICS.steps }, () => [0, 0, 0]);
@@ -731,6 +868,21 @@ function silkStrip(
     // to the ground loses them over the last of its fall
     run[3] = k * Math.min(Math.max((h - G) / GROUND_FADE, 0), 1);
     silkStripDir(u, f, mid, dir, side);
+    // fanned about the pole: the whole strip turns, as long as it was
+    const fan = (d.fan ?? 0) * (depth - 0.5);
+    if (fan !== 0) {
+        const c = Math.cos(fan);
+        const s = Math.sin(fan);
+        const rx = run[0];
+        run[0] = c * rx - s * run[2];
+        run[2] = s * rx + c * run[2];
+        const dx = dir[0];
+        dir[0] = c * dx - s * dir[2];
+        dir[2] = s * dx + c * dir[2];
+        const sx = side[0];
+        side[0] = c * sx - s * side[1];
+        side[1] = s * sx + c * side[1];
+    }
     return f.speed;
 }
 
@@ -895,8 +1047,10 @@ export function silkPoint(
     const span = Math.max(bot - top, MIN_NORMAL_DEPTH);
     const du = [0, 0, 0];
     const dv = [0, 0, 0];
-    for (let c = 0; c < 3; c++) {
+    for (let c = 0; c < 3; c++)
         pos[c] = (c === 1 ? -depth * H : 0) + W * run[c] + z * face[c];
+    silkAround(pos, u * W, Math.min(Math.max(depth, 0), 1) * H, H, drive);
+    for (let c = 0; c < 3; c++) {
         // ∂P/∂depth: down the pole, how the strips fan, how the face turns
         const dd =
             (c === 1 ? -H : 0) +
@@ -956,8 +1110,8 @@ const glslFloat = (x: number) => x.toFixed(6);
  */
 export const SILK_WAVE_SHADER = /* glsl */ `
 ${cutTable()}
-struct SilkDrive { vec3 top[${SILK_PHYSICS.reads}]; vec3 bottom[${SILK_PHYSICS.reads}]; vec3 down; vec3 drift; float height; vec3 hang; };
-struct SilkStreams { vec3 dir[${SILK_PHYSICS.streams}]; float pull[${SILK_PHYSICS.streams}]; vec3 hang; float weight; float speed; float face; float fast; };
+struct SilkDrive { vec3 top[${SILK_PHYSICS.reads}]; vec3 bottom[${SILK_PHYSICS.reads}]; vec3 down; vec3 drift; float height; vec3 hang; vec4 body; float fan; };
+struct SilkStreams { vec3 dir[${SILK_PHYSICS.streams}]; float pull[${SILK_PHYSICS.streams}]; vec3 hang; float weight; float speed; float face; float fast; float stop; };
 vec2 silkPlanar(float u, float v, float cut) {
   const int SAMPLES = ${SILK_CUT_SAMPLES};
   float f = clamp(u, 0.0, 1.0) * float(SAMPLES);
@@ -992,11 +1146,17 @@ SilkStreams silkStreams(float depth, float H, SilkDrive d, float faceBias) {
   float full = STREAM_SPEED;
   for (int s = 0; s < STREAMS; s++) full = max(full, 0.5 * length(v[s]));
   f.fast = clamp((length(v[0]) - ${glslFloat(SILK_PHYSICS.fastAir[0])}) / ${glslFloat(SILK_PHYSICS.fastAir[1] - SILK_PHYSICS.fastAir[0])}, 0.0, 1.0);
+  float fastest = 1e-3;
+  for (int s = 0; s < STREAMS; s++) fastest = max(fastest, length(v[s]));
+  float gone = 1.0;
+  f.stop = 0.0;
   for (int s = 0; s < STREAMS; s++) {
     float l = length(v[s]);
     f.speed += l / float(STREAMS);
     f.pull[s] = min(l / full, 1.0);
     f.dir[s] = l > 1e-6 ? -v[s] / l : f.hang;
+    gone *= 1.0 - l / fastest;
+    f.stop += gone / float(STREAMS);
   }
   return f;
 }
@@ -1026,11 +1186,12 @@ vec4 silkStripForce(float x, SilkStreams f) {
     stream += share * mix(f.dir[s], f.dir[0], f.fast);
   }
   float together = length(stream);
-  float have = all > 1e-6 ? together * together / all : 0.0;
+  float have = all > 1e-6 ? together * together / all * (1.0 - f.stop * f.stop) : 0.0;
   float held = (float(STREAMS) - have + HANG_HOLD) * f.weight;
   float share = have / (have + held);
-  if (together <= 1e-6) return vec4(f.hang, share);
-  return vec4(silkTurn(f.hang, stream / together, share, f.face), share);
+  vec3 to = together > 1e-6 ? silkTurn(f.hang, stream / together, share, f.face) : f.hang;
+  to.z += f.face * ${glslFloat(SILK_PHYSICS.open)} * f.weight * smoothstep(${glslFloat(SILK_PHYSICS.maxHang)}, 1.0, abs(to.y));
+  return vec4(normalize(to), share);
 }
 void silkStripDir(float x, SilkStreams f, SilkStreams mid, out vec3 dir, out vec2 side) {
   const float ROOT = ${glslFloat(SILK_PHYSICS.root)};
@@ -1049,6 +1210,29 @@ void silkStripDir(float x, SilkStreams f, SilkStreams mid, out vec3 dir, out vec
   float l = length(to);
   dir = l > 1e-6 ? to / l : vec3(1.0, 0.0, 0.0);
   side = p / max(lm, ${glslFloat(FACE_FADE)});
+}
+float silkClear(vec3 p, SilkDrive d, out vec3 n) {
+  n = vec3(1.0, 0.0, 0.0);
+  float h = d.body.w;
+  if (!(h > 0.0)) return ${glslFloat(SILK_NO_GROUND)};
+  float t = clamp(-dot(p - d.body.xyz, d.down), 0.0, ${glslFloat(SILK_BODY.top)} * h);
+  float r = mix(${glslFloat(SILK_BODY.legs)}, ${glslFloat(SILK_BODY.trunk)}, smoothstep(${glslFloat(SILK_BODY.hips[0])} * h, ${glslFloat(SILK_BODY.hips[1])} * h, t)) * h;
+  vec3 q = p - (d.body.xyz - t * d.down);
+  float far = length(q);
+  if (far > 1e-6) n = q / far;
+  return far - r;
+}
+vec3 silkAround(vec3 p, float out_, float down, float H, SilkDrive d) {
+  vec3 n;
+  float inside = silkClear(p, d, n);
+  if (inside >= 0.0) return p;
+  p -= inside * min(out_ / ${glslFloat(SILK_BODY.fade)}, 1.0) * n;
+  vec3 w = p + vec3(0.0, down, 0.0);
+  float ww = dot(w, w);
+  if (ww < 1e-12) return p;
+  vec3 a = w.y * vec3(0.0, -down, H - down);
+  vec3 k = (-a + sqrt(a * a + ww * out_ * out_)) / ww;
+  return vec3(0.0, -down, 0.0) + min(1.0, min(k.x, min(k.y, k.z))) * w;
 }
 vec3 silkBend(vec3 a, vec3 b) {
   const float BEND = ${glslFloat(SILK_PHYSICS.maxBend)};
@@ -1092,6 +1276,13 @@ float silkStrip(float u, float depth, float W, float H, SilkDrive d, SilkStreams
   }
   laid = k * clamp((h - GROUND) / ${glslFloat(GROUND_FADE)}, 0.0, 1.0);
   silkStripDir(u, f, mid, dir, side);
+  float fan = d.fan * (depth - 0.5);
+  if (fan != 0.0) {
+    mat2 turn = mat2(cos(fan), sin(fan), -sin(fan), cos(fan));
+    run.xz = turn * run.xz;
+    dir.xz = turn * dir.xz;
+    side = turn * side;
+  }
   return f.speed;
 }
 void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float cut, out vec3 pos, out vec3 nrm) {
@@ -1147,6 +1338,7 @@ void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float 
   float dzu = laid * m * A * (bellyK * PI_ * cu * sv + waveK * (envSlope * st + env * ct * K * W));
   float dzv = laid * m * A * (bellyK * PI_ * su * cv + waveK * env * ct * 1.5);
   pos = vec3(0.0, -depth * H, 0.0) + W * run + z * face;
+  pos = silkAround(pos, u * W, clamp(depth, 0.0, 1.0) * H, H, drive);
   vec3 dd = vec3(0.0, -H, 0.0) + W * (run2 - run) / DEPTH_STEP + z * faceD + dzd * face;
   vec3 du = W * (run3 - run) / FLY_STEP + dDepth * dd + dzu * face + z * faceU;
   vec3 dv = -max(tb.y - tb.x, MIN_DEPTH) * dd + dzv * face;

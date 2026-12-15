@@ -8,13 +8,13 @@ the design in [plans/2026-12-10-guard-moves.md](../plans/2026-12-10-guard-moves.
 says more, the code wins.
 
 Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
-`rifle.vertical` and `rifle.rightShoulder`, the rifle toss, thrown by its
+`rifle.vertical`, `rifle.rightShoulder` and `rifle.overheadFlat`, the rifle toss, thrown by its
 number (`rifle.toss`), the rifle's drop spin and left spin and their
 double times (`rifle.dropSpin`, `rifle.leftSpin`, `rifle.doubleTime`,
-`rifle.leftDoubleTime`; [rifle.md](rifle.md) has the rifle's
-own notes); the flag's ten positions (carry, the default, to slam), its
+`rifle.leftDoubleTime`) and its flourish (`rifle.flourish`, an invented
+form; [rifle.md](rifle.md) has the rifle's own notes); the flag's ten positions (carry, the default, to slam), its
 drop spin, its toss by number (`flag.toss`, 1 to 4), its pop
-(`flag.pop`), double time, cone, carve and 45 toss ([flag.md](flag.md)); and the sabre's right flat, left flat and
+(`flag.pop`), double time, cone, carve, flutter and 45 toss ([flag.md](flag.md)); and the sabre's right flat, left flat and
 vertical, its drop spin, left spin and flourish, its hilt toss by number
 (`sabre.toss`, 1 to 10) and its blade toss (`sabre.bladeToss`, 1 to 3;
 [sabre.md](sabre.md)). Counts and technique rules are in
@@ -262,6 +262,19 @@ and is still on the catch grips on time.
   own position the spin turns from its first click to its last, with no
   blend. Use it when a quarter-count blend can't get the hands there: when
   they trade faces of the piece ([rifle.md](rifle.md)).
+- `ways`: optional, only with `enters`, for a spin that can turn its way
+  in from another position and out to it (`SpinWays` in `move.ts`; the
+  rifle's spins over its other flat). `positions` has an `in` and an
+  `out` list of keys for each such position: `in` starts at that
+  position's own pose (the player knows the position by it) and ends at
+  the handover, a pose of the move's own with the piece as the loop's
+  first key has it; `out` runs the other way. `fromHandover`,
+  `toHandover` and `betweenHandovers` are the loop written to start or
+  end at the handover, for the loop next to a way. Every list runs from 0. Cued over a position with a way, the spin plays `in` instead of the
+  change, loops, and plays `out`; a cue with no room for its ways changes
+  in and out over `enters` as a spin without them. `wholeLoopCounts`
+  (`sample.ts`) gives the counts one whole turn takes out of a position
+  and into another, ways counted.
 
 **At the ends.** A toss leaves the position before through its prep keys
 (from `-lead`) and ends at its catch, in its catch position: there is no
@@ -645,7 +658,7 @@ it so in a comment on the move and with a dated line in
   length for a transition the toss covered.
 - **A spin's arriving position is not played by its own transition.** The
   spin's last quarter count takes its place.
-- **Positions and moves not built:** the flag's flutter and parallel toss
-  ([flag.md](flag.md)) and the rifle's parallel toss and flourish
+- **Positions and moves not built:** the flag's parallel toss and the overhead flat it
+  needs ([flag.md](flag.md)) and the rifle's parallel toss and flourish
   ([rifle.md](rifle.md)). None has a cue value. A toss or spin
   value with no move would keep the hold underneath.

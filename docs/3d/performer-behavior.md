@@ -291,7 +291,8 @@ can add values of its own, such as a section's equipment.
   and work, momentary only, 2 counts by default: the flag's, the rifle's
   and the sabre's drop spin ("Drop"); the rifle's and the sabre's left spin
   ("L spin", "Left"); the flag's and the rifle's double time ("Double") and
-  the rifle's left double time ("L double"). Longer by default: the flag's
+  the rifle's left double time ("L double"); the flag's flutter
+  ("Flutter"). Longer by default: the flag's
   cone ("Cone") and carve ("Carve"), 4 counts, and the sabre's flourish
   ("Flourish"), a figure eight, 3 counts, which is also the fewest it plays
   whole in. Tosses, momentary only, 1 count by default, thrown by their

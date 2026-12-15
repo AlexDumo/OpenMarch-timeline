@@ -43,6 +43,7 @@ import {
     hornPlay,
     hornRowSpec,
 } from "@/view3d/window/performers/marchers/hornRows";
+import { THIN_FLOOR_KEY } from "@/view3d/window/performers/marchers/instrumentGeometry";
 import { lendFlagArtworks } from "@/view3d/window/performers/marchers/silkSet";
 import {
     flagArtworkTiles,
@@ -80,6 +81,11 @@ const SIZE_M = 3.2;
 const PX = Math.round(SIZE_M * FIGURE_PX_PER_METER);
 /** Each picture renders this many times larger, then scales down, for smooth edges. */
 const OVERSIZE = 2;
+/**
+ * The least width a long thin piece (a sabre's blade) draws at in a figure, m: about a rifle's
+ * barrel, so it reads from above at the field's usual zoom. First take, 2026-12-14.
+ */
+const FIGURE_THIN_M = 0.045;
 /** How far apart the performers stand while baking, m: none reaches into another's square. */
 const SPACING_M = 8;
 /** A pixel counts as part of the figure from this alpha (of 255). */
@@ -235,6 +241,10 @@ export async function bakeFigures(
             tiles,
         );
         const scene = new Scene();
+        // a sabre's blade is 4 mm through its flat, which faces up at right flat: drawn to scale
+        // it is a hairline. The instruments' own floor for thin pieces, at the figure's scale
+        scene.userData[THIN_FLOOR_KEY] =
+            FIGURE_THIN_M * FIGURE_PX_PER_METER * OVERSIZE;
         pmrem = new PMREMGenerator(renderer);
         // everyone at attention, holding their piece as their look says
         const feet = bake.rows[attention];
@@ -266,7 +276,8 @@ export async function bakeFigures(
                 );
             xz[i * 2] = i * SPACING_M;
         }
-        // still: the silks hang as at a halt; null camera: every piece at full detail
+        // still, and each silk laid out level beside its pole: hanging, it is a sheet on edge and
+        // shows from above as a line. Null camera: every piece at full detail
         marchers.writeFrame(
             xz,
             new Float32Array(n).fill(FRONT_HEADING),
@@ -280,6 +291,7 @@ export async function bakeFigures(
                 velocity: new Float32Array(n * 2),
                 turn: new Float32Array(n),
                 distance: new Float64Array(n),
+                spread: true,
             },
             null,
         );

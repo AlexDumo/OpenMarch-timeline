@@ -246,14 +246,34 @@ the cue's setting holds the range.
   it drew dark green and was hard to find from a wide camera. Satin steel
   takes the light and reads pale. The hilt, guard and pommel are still
   chrome.
-- **The blade vanishes for a frame or two when it points at the camera**
-  (app run, 2026-12-14), most in the flourish, whose blade points forward
-  on every count. End on it is 1 in. across and less than a pixel from a
-  wide camera. It is the same gap as the next one.
-- **It is still a thin line from far away.** The blade is 1 in. wide, a
-  third of a rifle's stock. Nothing in the renderer keeps a thin piece from
-  shrinking under a pixel; a floor on a piece's on-screen width would be a
-  change for every piece, and was not made.
+- **The blade never draws narrower than a pixel and a half** (first take,
+  2026-12-14). It is 1 in. wide and 4 mm through its flat: about a pixel
+  from the press box and far less edge on or end on, so it flickered, broke
+  into dashes and vanished when it pointed at the camera (app run,
+  2026-12-14, most in the flourish). Now each vertex of the blade and its
+  tip cap moves out from the blade's center line until it stands at least
+  0.75 device pixels from it on screen, so from far away the blade draws as
+  a rod 1.5 pixels wide from any side. A vertex already farther out stays
+  where it was modeled: a camera close enough that the flat covers a pixel
+  and a half (about 3 m at 1080 pixels tall) sees the modeled blade, and the
+  widening comes in smoothly behind that. The math is in
+  `view3d/core/instruments/thinFloor.ts`; the shader's copy is in the
+  instruments' material.
+  - **Any piece can ask for it** by giving its center line (`Piece.spine`).
+    Only the sabre's blade does. A flag's pole is 1 in. round and a swing
+    flag's ½ in., so they are as thin from the press box; they were left as
+    modeled because a pole wider than its silk's sleeve has not been looked
+    at.
+  - **It does not make the blade brighter.** A pale blade over pale
+    concrete or a white uniform is still hard to find; that is contrast,
+    not width.
+  - **Seen only with the scrub page's flat cameras.** The perspective
+    camera's half of the math is tested as numbers and was checked once in
+    a top-down render, not from the 3D View's press box.
+- **In the 2D field's figure the blade draws 1.75 in. wide** (first take,
+  2026-12-14), about a rifle's barrel. At right flat its flat faces up, so
+  to scale it was a gray hairline next to a rifle's white bar. The figure
+  bake sets the same floor to 0.045 m at its own scale.
 
 ## Not built
 

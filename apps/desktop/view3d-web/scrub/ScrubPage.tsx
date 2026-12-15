@@ -64,7 +64,12 @@ import {
     type View,
     type Zoom,
 } from "./scrubState";
-import { ScrubStage, type StageFrame, type StageView } from "./stage";
+import {
+    ScrubStage,
+    type ShotView,
+    type StageFrame,
+    type StageView,
+} from "./stage";
 
 /** What `sheet.mjs` reads and asks of the page. */
 export interface ScrubApi {
@@ -88,7 +93,7 @@ export interface ScrubApi {
     /** One view at count `t` as a PNG data URL, and what the sampler says of that count. */
     shot(
         t: number,
-        view: StageView,
+        view: ShotView,
         width: number,
         height: number,
     ): { url: string; note: string };

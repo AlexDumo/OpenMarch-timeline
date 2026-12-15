@@ -52,6 +52,7 @@ import {
     SILK_DRIVE_TEXELS,
     SILK_READ_SECONDS,
     silkDrive,
+    silkSpread,
     silkDriveShader,
     writeSilkDrive,
 } from "@/view3d/core/instruments/silkDrive";
@@ -471,6 +472,11 @@ export interface SilkMotionFrame {
      * it plays now.
      */
     hornAt?: (slot: number, count: number) => ChannelPlay | null | undefined;
+    /**
+     * Lay every silk out level beside its pole (`silkSpread`): for a
+     * picture from above, where a hanging silk shows as a line.
+     */
+    spread?: boolean;
 }
 
 /** Where a slot's bones are at a count: the composer (`Composer.boneInto`). */
@@ -614,6 +620,23 @@ function silkFrameAt(
                 (c === 3 ? bone[12 + r] : 0);
 }
 
+/** The bone at the base of the head, and how high it stands in a body, as a share of the body's height. */
+const HEAD_BONE = "DEF-spine006";
+const HEAD_BONE_HEIGHT = 0.89;
+
+/**
+ * How tall the skeleton's body stands in its own space, m, from where its
+ * bind pose has the base of the head; 0 (no body for a silk to go around)
+ * for a skeleton without that bone.
+ */
+function bodyHeightOf(skeleton: THREE.Skeleton): number {
+    const i = skeleton.bones.findIndex((b) => b.name === HEAD_BONE);
+    if (i < 0) return 0;
+    const y = new THREE.Matrix4().copy(skeleton.boneInverses[i]).invert()
+        .elements[13];
+    return y > 0 ? y / HEAD_BONE_HEIGHT : 0;
+}
+
 /** One tier's instanced mesh: the grid at `detail`, room for `n` silks. */
 function silkTierMesh(
     detail: Detail,
@@ -659,6 +682,8 @@ export class SilkSet {
     };
     /** The slots that carry a silk, each once. */
     readonly slots: readonly number[];
+    /** How tall a performer stands in their own space, m: what the silks go around. */
+    private readonly bodyHeight: number;
 
     constructor(
         skeleton: THREE.Skeleton,
@@ -669,6 +694,7 @@ export class SilkSet {
         flagTiles: FlagTiles = NO_FLAG_TILES,
     ) {
         this.silks = silkInstances(skeleton, looks, flagTiles);
+        this.bodyHeight = bodyHeightOf(skeleton);
         this.slots = [...new Set(this.silks.map((s) => s.slot))];
         const rows = Math.max(
             1,
@@ -776,7 +802,9 @@ export class SilkSet {
                     sn * vx + c * vz,
                     frame.turn[s.slot] ?? 0,
                     s.values.aSilk[2],
+                    this.bodyHeight,
                 );
+                if (frame.spread) silkSpread(drive, header);
             }
             writeSilkDrive(
                 this.drives,

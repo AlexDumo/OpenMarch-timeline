@@ -624,14 +624,23 @@ describe("flag double time", () => {
         expect(tip(HALF + 1)[1]).toBeGreaterThan(0.99);
     });
 
-    it("always has a hand on the pole, and passes it hand to hand each half turn", () => {
-        for (let t = HALF; t <= 3; t += 1 / 60) {
-            const { on } = at(t);
-            expect(on.right || on.left).toBe(true);
+    it("stays in the right hand, the left on it only on each count", () => {
+        for (let t = HALF; t <= 3; t += 1 / 60)
+            expect(at(t).on.right).toBe(true);
+        for (const turn of [0, 1]) {
+            for (const t of [0.2, 0.5, 0.8])
+                expect(at(HALF + turn + t).on.left).toBe(false);
+            expect(at(HALF + turn + 1).on.left).toBe(true);
         }
-        expect(at(HALF + 0.2).on).toEqual({ right: true, left: false });
-        expect(at(HALF + 0.5).on).toEqual({ right: true, left: true });
-        expect(at(HALF + 0.7).on).toEqual({ right: false, left: true });
+    });
+
+    it("has the left arm by the performer's side between counts: down three eighths of a count after it lets go, for three eighths", () => {
+        for (const t of [0.375, 0.5, 0.75, 1.5]) {
+            const { wrist } = at(HALF + t).hold.left;
+            expect(Math.abs(wrist[0] - SHOULDER_L[0])).toBeLessThan(0.01);
+            expect(Math.abs(wrist[2] - SHOULDER_L[2])).toBeLessThan(0.01);
+            expect(wrist[1]).toBeLessThan(SHOULDER_L[1] - 0.4);
+        }
     });
 
     it("keeps both ends of the pole off the ground", () => {
@@ -712,6 +721,46 @@ describe("the flag carve", () => {
             const s = at(t);
             expect(s.on).toEqual({ right: true, left: true });
             expect(along(s.hold, TIP)[1]).toBeGreaterThan(0.3);
+        }
+    });
+});
+
+describe("the flag flutter", () => {
+    const { move, at } = spinOf("flutter", RIGHT_SHOULDER, 3);
+    const tip = (t: number) => at(t).hold.instrument.bellAxis;
+
+    it("passes the move checks from every position into every other", () => {
+        for (const from of REFS)
+            for (const to of REFS)
+                checkMove(move, {
+                    from: holdOf("flag", from),
+                    to: holdOf("flag", to),
+                    lengths: [2, 3, 6],
+                });
+    });
+
+    it("wags the tip to the performer's left and then their right once a count, both hands at the choke", () => {
+        expect(move).toMatchObject({ kind: "spin", loop: 1, enters: HALF });
+        expect(tip(HALF + 0.25)[0]).toBeGreaterThan(0.25);
+        expect(tip(HALF + 0.75)[0]).toBeLessThan(-0.25);
+        expect(tip(HALF + 1.25)[0]).toBeGreaterThan(0.25);
+        for (let t = HALF; t <= HALF + 2; t += 1 / 30)
+            expect(at(t).on).toEqual({ right: true, left: true });
+    });
+
+    it("draws an eight: the tip goes forward and comes back twice for each wag", () => {
+        const forward = (t: number) => tip(HALF + t)[2];
+        expect(forward(0.125)).toBeGreaterThan(forward(0) + 0.1);
+        expect(forward(0.375)).toBeLessThan(forward(0) - 0.1);
+        expect(forward(0.625)).toBeGreaterThan(forward(0.5) + 0.1);
+        expect(forward(0.875)).toBeLessThan(forward(0.5) - 0.1);
+    });
+
+    it("stays small, where the carve swoops below level: within 25 degrees of upright, the lower hand still", () => {
+        const still = at(HALF).hold.right.wrist;
+        for (let t = HALF; t <= HALF + 2; t += 1 / 30) {
+            expect(lean(at(t).hold)).toBeLessThan(25);
+            expect(dist(at(t).hold.right.wrist, still)).toBeLessThan(0.03);
         }
     });
 });

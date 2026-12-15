@@ -112,6 +112,13 @@ function labelTexture(): CanvasTexture {
 }
 
 export type StageView = "front" | "side";
+/**
+ * A view a contact sheet can shoot: the stage's two, or the performer from
+ * straight above with the silk laid out as a 2D figure's is (`silkSpread`),
+ * 3.2 m across as a figure's tile is.
+ */
+export type ShotView = StageView | "figure";
+const FIGURE_HALF_M = 1.6;
 
 export interface StageFrame {
     /** The show's count clock. */
@@ -278,6 +285,27 @@ export class ScrubStage {
         this.renderer.render(this.scene, c);
     }
 
+    /** Draws the performer from straight above, the front sideline down the picture, as a 2D figure is seen. */
+    private drawFigure(frame: StageFrame, w: number, h: number): void {
+        const c = this.camera;
+        c.left = -FIGURE_HALF_M * (w / h);
+        c.right = FIGURE_HALF_M * (w / h);
+        c.top = FIGURE_HALF_M;
+        c.bottom = -FIGURE_HALF_M;
+        c.updateProjectionMatrix();
+        c.position.set(0, 20, frame.z);
+        c.up.set(0, 0, -1);
+        c.lookAt(0, 0, frame.z);
+        c.updateMatrixWorld();
+        c.up.set(0, 1, 0);
+        this.backdrops.front.visible = false;
+        this.backdrops.side.visible = false;
+        this.labels.visible = false;
+        this.renderer.setViewport(0, 0, w, h);
+        this.renderer.render(this.scene, c);
+        this.labels.visible = true;
+    }
+
     /** Draws the canvas: `views` side by side. */
     draw(frame: StageFrame, views: readonly StageView[]): void {
         const canvas = this.renderer.domElement;
@@ -302,14 +330,17 @@ export class ScrubStage {
     }
 
     /** One view of `frame` as a PNG data URL, `w` by `h` pixels: a contact sheet's tile. */
-    shot(frame: StageFrame, view: StageView, w: number, h: number): string {
+    shot(frame: StageFrame, view: ShotView, w: number, h: number): string {
         // the next `draw` sizes the canvas for the page again
         this.size = "";
         this.renderer.setPixelRatio(1);
         this.renderer.setSize(w, h, false);
+        this.silk.spread = view === "figure";
         this.pose(frame);
+        this.silk.spread = false;
         this.renderer.setScissorTest(false);
-        this.drawView(view, frame, [0, 0, w, h]);
+        if (view === "figure") this.drawFigure(frame, w, h);
+        else this.drawView(view, frame, [0, 0, w, h]);
         // read in the same task as the draw, before the buffer is cleared
         return this.renderer.domElement.toDataURL("image/png");
     }

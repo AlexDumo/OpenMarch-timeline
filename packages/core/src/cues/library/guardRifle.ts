@@ -25,4 +25,9 @@ export const values: readonly CueValue[] = [
     toss("rifle.leftSpin", "Left spin", "L spin", RIFLE, 2),
     toss("rifle.doubleTime", "Double time", "Double", RIFLE, 2),
     toss("rifle.leftDoubleTime", "Left double time", "L double", RIFLE, 2),
+    position("rifle.overheadFlat", "Overhead flat", "Overhead", RIFLE),
+    // half a count into it, one figure eight of two counts, half a count out
+    toss("rifle.flourish", "Rifle flourish", "Flourish", RIFLE, 3, {
+        minLength: 3,
+    }),
 ];
