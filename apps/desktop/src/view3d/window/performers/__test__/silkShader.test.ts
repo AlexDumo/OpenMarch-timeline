@@ -155,13 +155,20 @@ function standingIn(drive: SilkDriveInput): SilkDriveInput {
 
 /**
  * A six-foot silk's pole turning in its own plane about a point 0.5 m below
- * its hoist at `rate` rad/s, for the last `since` s (still before).
+ * its hoist at `rate` rad/s, from `since` s ago (still before) until
+ * `stopped` s ago, and how far the silk remembers that as a fast spin
+ * (`remembered`, as the drive's own turning would say).
  */
-function spun(rate: number, since = 10): SilkDriveInput {
+function spun(
+    rate: number,
+    remembered: number,
+    since = 10,
+    stopped = 0,
+): SilkDriveInput {
     const d = silkRestDrive(0.9);
     const end = (y: number, back: number) => {
         // where the pole's point `y` was `back` s ago, in the frame it is in now
-        const a = rate * Math.min(back, since);
+        const a = rate * Math.max(Math.min(back, since) - stopped, 0);
         const r = y + 1.4;
         return [r * Math.sin(a), -1.4 + r * Math.cos(a), 0.02 * back];
     };
@@ -170,6 +177,7 @@ function spun(rate: number, since = 10): SilkDriveInput {
         tops: d.tops.map((_, j) => end(0, 0.12 * (j + 1))),
         bottoms: d.bottoms.map((_, j) => end(-0.9, 0.12 * (j + 1))),
         down: [0.6, -0.8, 0],
+        spun: remembered,
     };
 }
 
@@ -357,7 +365,7 @@ const CASES: Case[] = [
         mirror: 1,
         cut: 0,
         silk: 17,
-        drive: spun(11),
+        drive: spun(11, 1),
         wavePhase: 1.3,
         bellyPhase: 2.6,
     },
@@ -367,9 +375,29 @@ const CASES: Case[] = [
         mirror: -1,
         cut: 0,
         silk: 18,
-        drive: spun(9, 0.3),
+        drive: spun(9, 0.4, 0.3),
         wavePhase: 4.1,
         bellyPhase: 0.2,
+    },
+    {
+        name: "a fast spin just stopped: the air lets go with its newest stream",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 19,
+        drive: spun(12, 1, 10, 0.17),
+        wavePhase: 2.2,
+        bellyPhase: 3.9,
+    },
+    {
+        name: "wagging in fast air: each stream for itself all the same",
+        size: SIX_FT,
+        mirror: -1,
+        cut: 0,
+        silk: 20,
+        drive: { ...tumbling(53, 0.9, 0.3), wag: 0.8 },
+        wavePhase: 5.0,
+        bellyPhase: 1.7,
     },
     {
         name: "the swing cut's mirror image, tumbling, in the third row",

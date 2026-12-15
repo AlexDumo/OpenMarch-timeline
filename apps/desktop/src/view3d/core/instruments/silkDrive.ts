@@ -97,7 +97,14 @@ const S = {
         body: [0, 0, 0, 0],
         fan: 0,
         side: [1, 0, 0],
+        wag: 0,
+        spun: 0,
     } as SilkDriveInput,
+    mean: [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+    ],
     axes: [
         [0, 0, 0],
         [0, 0, 0],
@@ -146,6 +153,8 @@ export function silkDrive(
     const body = (out.body ??= [0, 0, 0, 0]) as number[];
     body[0] = body[1] = body[2] = body[3] = 0;
     out.fan = 0;
+    out.wag = 0;
+    out.spun = 0;
     const side = (out.side ??= [1, 0, 0]) as number[];
     side[0] = 1;
     side[1] = side[2] = 0;
@@ -196,9 +205,18 @@ export function silkDrive(
     const rx = now[12] - (now[4] * header) / 2;
     const rz = now[14] - (now[6] * header) / 2;
     turnInto(inv, vx + turn * rz, 0, vz - turn * rx, drift, 0);
-    // how it hangs from the pole as it stands now, and as it stood at each read
+    silkTurning(tops, bottoms, out);
+    // how it hangs from the pole as it stands now, and as it stood at each
+    // read: but not at one in a fast spin, where it does not hang at all
     silkHang(down, faceBias, hang);
     const [ax, ay, az] = S.axes;
+    const rates = TURN.rates;
+    const MEAN = S.mean;
+    for (let k = 0; k < 3; k++) {
+        MEAN[0][k] = k === 0 ? 1 : 0;
+        MEAN[1][k] = k === 1 ? 1 : 0;
+        MEAN[2][k] = k === 2 ? 1 : 0;
+    }
     for (let j = 0; j < n; j++) {
         const m = past[j];
         turnInto(inv, m[0], m[1], m[2], ax, 0);
@@ -209,12 +227,117 @@ export function silkDrive(
             for (let k = 0; k < 3; k++) a[k] /= al;
         }
         silkHang(down, faceBias, S.hang, ax, ay, az);
-        for (let k = 0; k < 3; k++) hang[k] += S.hang[k];
+        // (by two reads running, as `spun` is; the oldest has only its own)
+        const spinning = spinGate(
+            j + 1 < n ? Math.min(rates[j], rates[j + 1]) : rates[j],
+        );
+        for (let k = 0; k < 3; k++) hang[k] += (1 - spinning) * S.hang[k];
+        for (let k = 0; k < 3; k++) {
+            MEAN[0][k] += ax[k];
+            MEAN[1][k] += ay[k];
+            MEAN[2][k] += az[k];
+        }
+    }
+    // A wagging pole passes upright faster than its silk can change sides:
+    // it hangs from where the pole stands on the whole, not from each side
+    // in turn.
+    if (out.wag) {
+        for (const a of MEAN) {
+            const al = Math.hypot(a[0], a[1], a[2]) || 1;
+            for (let k = 0; k < 3; k++) a[k] /= al;
+        }
+        silkHang(down, faceBias, S.hang, MEAN[0], MEAN[1], MEAN[2]);
+        const hl0 = Math.hypot(hang[0], hang[1], hang[2]) || 1;
+        for (let k = 0; k < 3; k++)
+            hang[k] = (hang[k] / hl0) * (1 - out.wag) + S.hang[k] * out.wag;
     }
     const hl = Math.hypot(hang[0], hang[1], hang[2]);
     if (hl > 1e-6) for (let k = 0; k < 3; k++) hang[k] /= hl;
     else silkHang(down, faceBias, hang);
     return out;
+}
+
+/** How far a pole turning at `rate` rad/s is in a fast spin, 0 to 1 (`SILK_PHYSICS.spinRate`). */
+function spinGate(rate: number): number {
+    const [from, to] = SILK_PHYSICS.spinRate;
+    return Math.min(Math.max((rate - from) / (to - from), 0), 1);
+}
+
+const TURN = {
+    was: [0, 1, 0],
+    now: [0, 0, 0],
+    sum: [0, 0, 0],
+    rates: SILK_READ_SECONDS.map(() => 0),
+};
+
+/** The turning (a sine, summed over the reads) under which a pole counts as not turning at all. */
+const TURN_FLOOR = 0.1;
+
+/**
+ * How the pole has been turning, from where its hoist's ends were at each
+ * read (in the frame it is in now, the nearest first), into `out`, and the
+ * turn between each read and the one after it into `TURN.rates` (rad/s):
+ *
+ * - `wag`: the turns between its reads go one way and then the other
+ *   (`SILK_PHYSICS.wagSteady`).
+ * - `spun`: it is in a fast spin (`SILK_PHYSICS.spinRate`) over its last
+ *   read, or was over two reads running at some time the silk remembers.
+ *   One quick move between two reads is no spin once it is over.
+ *
+ * A wagging pole is in no spin.
+ */
+function silkTurning(
+    tops: readonly ArrayLike<number>[],
+    bottoms: readonly ArrayLike<number>[],
+    out: SilkDriveInput,
+): void {
+    const P = SILK_PHYSICS;
+    const { was, now, sum, rates } = TURN;
+    // the pole as it stands is the frame's own Y
+    was[0] = was[2] = 0;
+    was[1] = 1;
+    sum[0] = sum[1] = sum[2] = 0;
+    let sizes = 0;
+    for (let j = 0; j < tops.length; j++) {
+        let l = 0;
+        for (let k = 0; k < 3; k++) {
+            now[k] = tops[j][k] - bottoms[j][k];
+            l += now[k] * now[k];
+        }
+        l = Math.sqrt(l) || 1;
+        for (let k = 0; k < 3; k++) now[k] /= l;
+        // the turn from that read to the one after it: was × now, back in time
+        const x = was[1] * now[2] - was[2] * now[1];
+        const y = was[2] * now[0] - was[0] * now[2];
+        const z = was[0] * now[1] - was[1] * now[0];
+        const size = Math.hypot(x, y, z);
+        sum[0] += x;
+        sum[1] += y;
+        sum[2] += z;
+        sizes += size;
+        rates[j] =
+            Math.atan2(
+                size,
+                was[0] * now[0] + was[1] * now[1] + was[2] * now[2],
+            ) / P.readStep;
+        for (let k = 0; k < 3; k++) was[k] = now[k];
+    }
+    // a pole that hardly turns is not wagging: about a degree a read is nothing
+    const steady =
+        (Math.hypot(sum[0], sum[1], sum[2]) + TURN_FLOOR) /
+        (sizes + TURN_FLOOR);
+    const s = Math.min(
+        Math.max(
+            (steady - P.wagSteady[0]) / (P.wagSteady[1] - P.wagSteady[0]),
+            0,
+        ),
+        1,
+    );
+    out.wag = 1 - s * s * (3 - 2 * s);
+    let spun = spinGate(rates[0]);
+    for (let j = 0; j + 1 < rates.length; j++)
+        spun = Math.max(spun, spinGate(Math.min(rates[j], rates[j + 1])));
+    out.spun = (1 - out.wag) * spun;
 }
 
 /** How far a 2D figure's silk is fanned about its pole (`SILK_FIGURE`). */
@@ -280,10 +403,12 @@ export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
  * | 3     | tops[3]  | wave phase  |     | 8     | bottoms[3]  | height |
  * | 4     | tops[4]  | belly phase |     | 9     | bottoms[4]  | fan    |
  *
- * in texel 10 the hang, and in texel 11 the body (where the feet stand,
- * and the height in the fourth float; all 0 for none), and in texel 12 the
- * way across the body. `mirror` (−1 for a mirror image) is for a drive
- * with no hang of its own: it is given the one from its pole as it stands.
+ * in texel 10 the hang (and how far the pole wags, `wag`), in texel 11 the
+ * body (where the feet stand, and the height in the fourth float; all 0 for
+ * none), and in texel 12 the way across the body (and how far the pole is
+ * or was in a fast spin, `spun`). `mirror` (−1 for a mirror image) is for a
+ * drive with no hang of its own: it is given the one from its pole as it
+ * stands.
  */
 export function writeSilkDrive(
     data: Float32Array,
@@ -312,12 +437,12 @@ export function writeSilkDrive(
         d.hang ??
         silkHang(d.down, (mirror < 0 ? -1 : 1) * SILK_PHYSICS.faceBias, S.hang);
     for (let k = 0; k < 3; k++) data[o + 2 * n * 4 + k] = hang[k];
-    data[o + 2 * n * 4 + 3] = 0;
+    data[o + 2 * n * 4 + 3] = d.wag ?? 0;
     for (let k = 0; k < 4; k++)
         data[o + (2 * n + 1) * 4 + k] = d.body?.[k] ?? 0;
     for (let k = 0; k < 3; k++)
         data[o + (2 * n + 2) * 4 + k] = d.side?.[k] ?? (k === 0 ? 1 : 0);
-    data[o + (2 * n + 2) * 4 + 3] = 0;
+    data[o + (2 * n + 2) * 4 + 3] = d.spun ?? 0;
 }
 
 /** The drive and phases {@link writeSilkDrive} wrote at float `o` of `data`. */
@@ -343,6 +468,8 @@ export function readSilkDrive(
             body: [...v(2 * n + 1), w(2 * n + 1)],
             fan: w(n + 4),
             side: v(2 * n + 2),
+            wag: w(2 * n),
+            spun: w(2 * n + 2),
         },
         wavePhase: w(3),
         bellyPhase: w(4),
@@ -369,9 +496,13 @@ SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
   d.down = vec3(bottom[0], bottom[1], bottom[2]);
   d.height = bottom[3];
   d.fan = bottom[4];
-  d.hang = texelFetch(tex, at + ivec2(2 * READS, 0), 0).xyz;
+  vec4 hang = texelFetch(tex, at + ivec2(2 * READS, 0), 0);
+  d.hang = hang.xyz;
+  d.wag = hang.w;
   d.body = texelFetch(tex, at + ivec2(2 * READS + 1, 0), 0);
-  d.side = texelFetch(tex, at + ivec2(2 * READS + 2, 0), 0).xyz;
+  vec4 side = texelFetch(tex, at + ivec2(2 * READS + 2, 0), 0);
+  d.side = side.xyz;
+  d.spun = side.w;
   phases = vec2(top[3], top[4]);
   return d;
 }

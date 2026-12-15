@@ -155,12 +155,37 @@ export const SILK_PHYSICS = {
      */
     takeAir: [1.2, 3.6],
     /**
-     * The slowest stream's speeds between which the newest stream is read
-     * over its last 0.12 s alone, m/s: a pole spun two turns a count goes
-     * most of half a turn in a stream's 0.24 s, and the silk would trail
-     * where the pole was then, back along the pole.
+     * How fast the pole turns, rad/s, between which a spin is a fast one
+     * (`SilkDriveInput.spun`): past a drop spin's turn a second (6.3),
+     * wholly by double time's two (12.6). In a fast spin the pole goes most
+     * of half a turn in a stream's 0.24 s, so the streams' ways say where
+     * it was, not where its silk trails. While the silk remembers one, its
+     * newest stream is read over its last 0.12 s alone and the whole cloth
+     * goes that stream's way, its weight lets go of it as far as that
+     * stream still blows, and no read taken in the spin counts in how it
+     * hangs: the cloth turns with its pole, and falls to its hang as the
+     * pole stops.
      */
-    leadAir: [3, 5],
+    spinRate: [8, 11],
+    /**
+     * How fast the air lets go of a silk a fast spin has stopped under: by
+     * this power of the newest stream's speed against the fastest's. The
+     * older streams say nothing true by then, so the cloth is the newest
+     * one's alone, and that one's way swings as the pole's last movement
+     * leaves it: the silk is its weight's before that shows.
+     */
+    spinRelease: 3,
+    /**
+     * How steadily the pole has turned one way over what the silk
+     * remembers (the turns between its reads, their sum against the sum of
+     * their sizes) between which it is wagging, not spinning
+     * (`SilkDriveInput.wag`, 1 below the first): a flutter. A wagged pole's
+     * newest stream turns right around every wag; taking the whole cloth
+     * its way would throw the silk from side to side. Wagged, each stream
+     * keeps its own way and its own share, and those that pull against
+     * each other cancel into the weight's.
+     */
+    wagSteady: [0.5, 0.9],
 } as const;
 
 /**
@@ -357,6 +382,10 @@ export interface SilkDriveInput {
      * taken to lie across the silk frame's own X.
      */
     side?: V3;
+    /** How far the pole is wagging, not spinning, 0 to 1 (`SILK_PHYSICS.wagSteady`). None is 0. */
+    wag?: number;
+    /** How far the pole is, or at some time the silk remembers was, in a fast spin, 0 to 1 (`SILK_PHYSICS.spinRate`). None is 0. */
+    spun?: number;
     /**
      * How far the silk's strips are fanned about the pole, radians from
      * the hoist's top to its bottom, the middle strip where it lies: for a
@@ -478,6 +507,10 @@ export interface SilkStreams {
     fast: number;
     /** How long the pole has been stopped, 0 to 1 of what the silk remembers. */
     stop: number;
+    /** How far a fast spin has the cloth off its weight, 0 to 1: as far as its newest stream still blows. */
+    free: number;
+    /** What the streams keep of the cloth where a fast spin slows (`spinRelease`). 1 otherwise. */
+    quick: number;
 }
 
 /**
@@ -543,28 +576,31 @@ export function silkStreams(
         dir.push(l > 1e-6 ? v[s].map((x) => -x / l) : [...hang]);
     }
     const newest = Math.hypot(v[0][0], v[0][1], v[0][2]);
-    // a fast steady spin: the newest stream over its last read alone
-    let slowest = newest;
-    for (let s = 1; s < P.streams; s++)
-        slowest = Math.min(slowest, Math.hypot(v[s][0], v[s][1], v[s][2]));
-    const lead = Math.min(
-        Math.max((slowest - P.leadAir[0]) / (P.leadAir[1] - P.leadAir[0]), 0),
-        1,
-    );
+    // a fast spin, now or remembered: the newest stream over its last read
+    // alone, as far as the pole is still moving over it (stopped, that
+    // read is the first to say nothing)
+    const spun = d.spun ?? 0;
+    const steady = 1 - (d.wag ?? 0);
     const late = [0, 1, 2].map(
         (k) => -((at(0, k) - at(1, k)) / P.readStep + d.drift[k]),
     );
     const ll = Math.hypot(late[0], late[1], late[2]);
     if (ll > 1e-6) {
+        const lead = spun * Math.min(ll / Math.max(newest, 1e-3), 1);
         const t = dir[0].map((x, k) => x + lead * (late[k] / ll - x));
         const tl = Math.hypot(t[0], t[1], t[2]);
         if (tl > 1e-6) dir[0] = t.map((x) => x / tl);
     }
     // fast air takes the whole cloth: the older streams pull as the newest does
-    const take = Math.min(
-        Math.max((newest - P.takeAir[0]) / (P.takeAir[1] - P.takeAir[0]), 0),
-        1,
-    );
+    const take =
+        steady *
+        Math.min(
+            Math.max(
+                (newest - P.takeAir[0]) / (P.takeAir[1] - P.takeAir[0]),
+                0,
+            ),
+            1,
+        );
     for (let s = 1; s < P.streams; s++)
         pull[s] = Math.max(pull[s], take * pull[0]);
     // How long the pole has been stopped, 0 to 1 of what the silk
@@ -589,13 +625,19 @@ export function silkStreams(
         weight,
         speed,
         face: faceBias < 0 ? -1 : 1,
-        fast: Math.min(
-            Math.max(
-                (newest - P.fastAir[0]) / (P.fastAir[1] - P.fastAir[0]),
-                0,
-            ),
-            1,
+        fast: Math.max(
+            spun,
+            steady *
+                Math.min(
+                    Math.max(
+                        (newest - P.fastAir[0]) / (P.fastAir[1] - P.fastAir[0]),
+                        0,
+                    ),
+                    1,
+                ),
         ),
+        quick: 1 - spun * (1 - Math.pow(newest / fastest, P.spinRelease)),
+        free: spun * (newest / fastest),
     };
 }
 
@@ -612,7 +654,8 @@ function silkTurn(a: number[], b: number[], f: number, face: number): void {
         1,
     );
     // a × (0, 0, face) = (a.y, −a.x, 0) × face
-    const t = TIE_BREAK * face;
+    // only past a right angle: a turn short of one goes straight to where it is going
+    const t = TIE_BREAK * face * Math.max(-c, 0);
     let nx = a[1] * b[2] - a[2] * b[1] + t * a[1];
     let ny = a[2] * b[0] - a[0] * b[2] - t * a[0];
     let nz = a[0] * b[1] - a[1] * b[0];
@@ -642,7 +685,7 @@ function silkTurn(a: number[], b: number[], f: number, face: number): void {
 }
 
 /** How far `silkTurn` leans a turn that is nearly straight back toward the face. */
-const TIE_BREAK = 0.15;
+const TIE_BREAK = 0.3;
 
 const STREAM = [0, 0, 0];
 
@@ -670,8 +713,10 @@ function silkStripForce(x: number, f: SilkStreams, out: number[]): void {
     const together = Math.hypot(STREAM[0], STREAM[1], STREAM[2]);
     // as much as they have together, less again the more they pull apart
     const have =
-        all > 1e-6 ? ((together * together) / all) * (1 - f.stop * f.stop) : 0;
-    const held = (P.streams - have + P.hangHold) * f.weight;
+        all > 1e-6
+            ? ((together * together) / all) * (1 - f.stop * f.stop) * f.quick
+            : 0;
+    const held = (P.streams - have + P.hangHold) * (1 - f.free) * f.weight;
     const share = have / (have + held);
     out[0] = f.hang[0];
     out[1] = f.hang[1];
@@ -1246,8 +1291,8 @@ const glslFloat = (x: number) => x.toFixed(6);
  */
 export const SILK_WAVE_SHADER = /* glsl */ `
 ${cutTable()}
-struct SilkDrive { vec3 top[${SILK_PHYSICS.reads}]; vec3 bottom[${SILK_PHYSICS.reads}]; vec3 down; vec3 drift; float height; vec3 hang; vec4 body; float fan; vec3 side; };
-struct SilkStreams { vec3 dir[${SILK_PHYSICS.streams}]; float pull[${SILK_PHYSICS.streams}]; vec3 hang; float weight; float speed; float face; float fast; float stop; };
+struct SilkDrive { vec3 top[${SILK_PHYSICS.reads}]; vec3 bottom[${SILK_PHYSICS.reads}]; vec3 down; vec3 drift; float height; vec3 hang; vec4 body; float fan; vec3 side; float wag; float spun; };
+struct SilkStreams { vec3 dir[${SILK_PHYSICS.streams}]; float pull[${SILK_PHYSICS.streams}]; vec3 hang; float weight; float speed; float face; float fast; float stop; float free; float quick; };
 vec2 silkPlanar(float u, float v, float cut) {
   const int SAMPLES = ${SILK_CUT_SAMPLES};
   float f = clamp(u, 0.0, 1.0) * float(SAMPLES);
@@ -1281,7 +1326,7 @@ SilkStreams silkStreams(float depth, float H, SilkDrive d, float faceBias) {
   f.face = faceBias < 0.0 ? -1.0 : 1.0;
   float full = STREAM_SPEED;
   for (int s = 0; s < STREAMS; s++) full = max(full, 0.5 * length(v[s]));
-  f.fast = clamp((length(v[0]) - ${glslFloat(SILK_PHYSICS.fastAir[0])}) / ${glslFloat(SILK_PHYSICS.fastAir[1] - SILK_PHYSICS.fastAir[0])}, 0.0, 1.0);
+  f.fast = max(d.spun, (1.0 - d.wag) * clamp((length(v[0]) - ${glslFloat(SILK_PHYSICS.fastAir[0])}) / ${glslFloat(SILK_PHYSICS.fastAir[1] - SILK_PHYSICS.fastAir[0])}, 0.0, 1.0));
   float fastest = 1e-3;
   for (int s = 0; s < STREAMS; s++) fastest = max(fastest, length(v[s]));
   float gone = 1.0;
@@ -1294,24 +1339,23 @@ SilkStreams silkStreams(float depth, float H, SilkDrive d, float faceBias) {
     gone *= 1.0 - l / fastest;
     f.stop += gone / float(STREAMS);
   }
-  float slowest = length(v[0]);
-  for (int s = 1; s < STREAMS; s++) slowest = min(slowest, length(v[s]));
-  float lead = clamp((slowest - ${glslFloat(SILK_PHYSICS.leadAir[0])}) / ${glslFloat(SILK_PHYSICS.leadAir[1] - SILK_PHYSICS.leadAir[0])}, 0.0, 1.0);
+  f.free = d.spun * (length(v[0]) / fastest);
+  f.quick = 1.0 - d.spun * (1.0 - pow(length(v[0]) / fastest, ${glslFloat(SILK_PHYSICS.spinRelease)}));
   vec3 late = -((was[0] - was[1]) / READ_STEP + d.drift);
   float ll = length(late);
   if (ll > 1e-6) {
-    vec3 t = mix(f.dir[0], late / ll, lead);
+    vec3 t = mix(f.dir[0], late / ll, d.spun * min(ll / max(length(v[0]), 1e-3), 1.0));
     float tl = length(t);
     if (tl > 1e-6) f.dir[0] = t / tl;
   }
-  float take = clamp((length(v[0]) - ${glslFloat(SILK_PHYSICS.takeAir[0])}) / ${glslFloat(SILK_PHYSICS.takeAir[1] - SILK_PHYSICS.takeAir[0])}, 0.0, 1.0);
+  float take = (1.0 - d.wag) * clamp((length(v[0]) - ${glslFloat(SILK_PHYSICS.takeAir[0])}) / ${glslFloat(SILK_PHYSICS.takeAir[1] - SILK_PHYSICS.takeAir[0])}, 0.0, 1.0);
   for (int s = 1; s < STREAMS; s++) f.pull[s] = max(f.pull[s], take * f.pull[0]);
   return f;
 }
 vec3 silkTurn(vec3 a, vec3 b, float f, float face) {
   const float TIE_BREAK = ${glslFloat(TIE_BREAK)};
   float c = clamp(dot(a, b), -1.0, 1.0);
-  vec3 n = cross(a, b) + TIE_BREAK * face * vec3(a.y, -a.x, 0.0);
+  vec3 n = cross(a, b) + TIE_BREAK * face * max(-c, 0.0) * vec3(a.y, -a.x, 0.0);
   float l = length(n);
   if (l < 1e-6) {
     n = vec3(a.y, -a.x, 0.0);
@@ -1334,8 +1378,8 @@ vec4 silkStripForce(float x, SilkStreams f) {
     stream += share * mix(f.dir[s], f.dir[0], f.fast);
   }
   float together = length(stream);
-  float have = all > 1e-6 ? together * together / all * (1.0 - f.stop * f.stop) : 0.0;
-  float held = (float(STREAMS) - have + HANG_HOLD) * f.weight;
+  float have = all > 1e-6 ? together * together / all * (1.0 - f.stop * f.stop) * f.quick : 0.0;
+  float held = (float(STREAMS) - have + HANG_HOLD) * (1.0 - f.free) * f.weight;
   float share = have / (have + held);
   vec3 air = together > 1e-6 ? stream / together : vec3(0.0);
   vec3 to = together > 1e-6 ? silkTurn(f.hang, air, share, f.face) : f.hang;

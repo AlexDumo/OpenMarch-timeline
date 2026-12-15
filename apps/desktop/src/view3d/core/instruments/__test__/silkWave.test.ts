@@ -1006,10 +1006,13 @@ describe("silk wave", () => {
             `float laid = ${f(P.open)} * smoothstep(${f(P.maxHang)}, 1.0, abs(to.y));`,
         );
         expect(SILK_WAVE_SHADER).toContain(
-            `float lead = clamp((slowest - ${f(P.leadAir[0])}) / ${f(P.leadAir[1] - P.leadAir[0])}, 0.0, 1.0);`,
+            `f.fast = max(d.spun, (1.0 - d.wag) * clamp((length(v[0]) - ${f(P.fastAir[0])}) / ${f(P.fastAir[1] - P.fastAir[0])}, 0.0, 1.0));`,
         );
         expect(SILK_WAVE_SHADER).toContain(
-            `float take = clamp((length(v[0]) - ${f(P.takeAir[0])}) / ${f(P.takeAir[1] - P.takeAir[0])}, 0.0, 1.0);`,
+            `float take = (1.0 - d.wag) * clamp((length(v[0]) - ${f(P.takeAir[0])}) / ${f(P.takeAir[1] - P.takeAir[0])}, 0.0, 1.0);`,
+        );
+        expect(SILK_WAVE_SHADER).toContain(
+            `pow(length(v[0]) / fastest, ${f(P.spinRelease)})`,
         );
         const B = SILK_BODY;
         expect(SILK_WAVE_SHADER).toContain(`0.0, ${f(B.shoulders)} * h);`);
