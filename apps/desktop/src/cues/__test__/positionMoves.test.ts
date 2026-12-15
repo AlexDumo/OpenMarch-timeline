@@ -781,3 +781,78 @@ describe("already in a position because of a catch", () => {
         expect(positionCaught(at([cue], 20))).toBe(false);
     });
 });
+
+describe("a spin's whole length reads both ends: the position arriving by its end", () => {
+    // [value, performer, the position it starts over, the one arriving at its end, the whole
+    // counts one loop takes between them]
+    const CASES: [string, number, string | null, string, number][] = [
+        ["rifle.leftSpin", 1, "rifle.rightFlat", "rifle.vertical", 2],
+        ["rifle.leftSpin", 1, "rifle.rightFlat", "rifle.leftFlat", 2],
+        ["rifle.dropSpin", 1, "rifle.leftFlat", "rifle.vertical", 2],
+        ["flag.carve", 2, "flag.slam", "flag.carry", 4],
+        ["flag.carve", 2, null, "flag.overheadFlat", 4],
+        ["flag.dropSpin", 2, "flag.overheadFlat", "flag.carry", 2],
+        ["flag.dropSpin", 2, null, "flag.overheadFlat", 2],
+        ["flag.flutter", 2, "flag.overheadFlat", "flag.carry", 2],
+        ["flag.doubleTime", 2, "flag.slam", "flag.carry", 1],
+    ];
+    /** The spin on 12 for `length` counts, over `from`, with `to` taking effect on its last count. */
+    const laid = (
+        key: string,
+        who: number,
+        from: string | null,
+        to: string,
+        length: number,
+    ) => {
+        const cue = stored(12, key, [who], { length });
+        const cues = [
+            ...(from ? [stored(4, from, [who])] : []),
+            cue,
+            stored(12 + length, to, [who]),
+        ];
+        const place = placeOf(cues);
+        return {
+            cue,
+            place,
+            short: positionLane({ ...place, cues: place.cues })
+                .rows.flatMap((r) => r.pieces)
+                .find((p) => p.cueId === cue.id)?.short,
+        };
+    };
+
+    it.each(CASES)(
+        "%s for performer %i from %s into %s turns whole at %i counts",
+        (key, who, from, to, whole) => {
+            // the planner: whole at that length, and the lane's lengths say the same
+            const at = laid(key, who, from, to, whole);
+            expect(at.short).toBeUndefined();
+            expect(
+                naturalLengthAt(at.place, {
+                    beatId: at.cue.beatId,
+                    marcherId: who,
+                    valueId: at.cue.value,
+                    turns: null,
+                    withoutCueId: at.cue.id,
+                }),
+            ).toBe(
+                Math.max(whole, cueLibraryValue(at.cue.value)!.defaultLength!),
+            );
+            expect(cueLeastLength(at.place, at.cue, at.cue.beatId)).toBe(
+                isFigure(value(key)) ? whole : 1,
+            );
+            // a count under it, the planner's flag names the same number
+            if (whole > 1)
+                expect(laid(key, who, from, to, whole - 1).short).toBe(whole);
+        },
+    );
+
+    it("without the arriving position the answer is the one over where it starts", () => {
+        const cue = stored(12, "flag.flutter", [2], { length: 2 });
+        const overhead = stored(13, "flag.overheadFlat", [2]);
+        // one count out of carry; with overhead flat arriving by its end, two
+        expect(cueLeastLength(placeOf([cue]), cue, cue.beatId)).toBe(1);
+        expect(cueLeastLength(placeOf([cue, overhead]), cue, cue.beatId)).toBe(
+            2,
+        );
+    });
+});

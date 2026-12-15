@@ -442,22 +442,102 @@ export function leastLengthFor(
 ): number {
     const least = minLengthOf(valueId);
     if (!isFigure(valueId)) return least;
-    return Math.max(
-        least,
-        wholeSpinCounts({
+    return (
+        wholeLengthAt(compiled, {
             valueId,
-            from:
-                count === undefined
-                    ? null
-                    : positionAfter(
-                          compiled,
-                          marcherId,
-                          count,
-                          withoutCueId,
-                          under,
-                      ),
-        }) ?? least,
+            marcherId,
+            count,
+            withoutCueId,
+            under,
+            atLeast: least,
+        }) ?? least
     );
+}
+
+/** The longest cue a whole length is looked for at; past it the answer is the both-ends one */
+const WHOLE_LENGTH_SEARCH = 32;
+
+/**
+ * The lasting position that takes effect for `marcherId` after count `start` and by count `end`:
+ * the one a spin ending on `end` settles into (the planner absorbs its change). Their last
+ * lasting cue starting in those counts that fits what they hold there; null for none, and
+ * without the show's cues (`under`), which a compile hides under the spin itself.
+ */
+function arrivingBy(
+    compiled: CompiledCues,
+    marcherId: number,
+    start: number,
+    end: number,
+    withoutCueId: number | undefined,
+    under: CuesUnder | undefined,
+): string | null {
+    let latest: { at: number; value: string } | null = null;
+    for (const cue of under?.cues ?? []) {
+        if (
+            cue.type !== "position" ||
+            cue.length !== null ||
+            cue.id === withoutCueId ||
+            !cue.marcherIds.includes(marcherId)
+        )
+            continue;
+        const at = under!.countOfBeat.get(cue.beatId);
+        if (at === undefined || at <= start || at > end) continue;
+        if (latest && latest.at >= at) continue;
+        if (
+            whoFits({
+                compiled,
+                valueId: cue.value,
+                marcherIds: [marcherId],
+                count: at,
+            }).length > 0
+        )
+            latest = { at, value: currentCueValueId(cue.value) };
+    }
+    return latest?.value ?? null;
+}
+
+/**
+ * The fewest whole counts, `atLeast` or more, at which a cue of the spin or figure `valueId` for
+ * `marcherId` on `count` turns one whole loop, as the 3D View plays it (`wholeLoopCounts`). The
+ * loop depends on both ends: `from`, the position they are in when it starts (a catch position
+ * where they are staying in one, `positionAfter`), and `to`, the position that takes effect by
+ * the cue's end (`arrivingBy`), or the one they are in if none arrives. The end depends on the
+ * length, so each length is tried against the position arriving by it: a rifle's left spin out of
+ * right flat is 2 counts, into vertical arriving at its end 2 (1.5), into left flat 2. Null for a
+ * value that is not a spin with a move.
+ */
+export function wholeLengthAt(
+    compiled: CompiledCues,
+    {
+        valueId,
+        marcherId,
+        count,
+        withoutCueId,
+        under,
+        atLeast = 1,
+    }: Parameters<typeof leastLengthFor>[1] & { atLeast?: number },
+): number | null {
+    const from =
+        count === undefined
+            ? null
+            : positionAfter(compiled, marcherId, count, withoutCueId, under);
+    const here = wholeSpinCounts({ valueId, from });
+    if (here === null) return null;
+    if (count !== undefined)
+        for (let length = atLeast; length <= WHOLE_LENGTH_SEARCH; length += 1) {
+            const to =
+                arrivingBy(
+                    compiled,
+                    marcherId,
+                    count,
+                    count + length,
+                    withoutCueId,
+                    under,
+                ) ?? from;
+            if (length >= wholeSpinCounts({ valueId, from, to })!)
+                return length;
+        }
+    return Math.max(atLeast, here);
 }
 
 /**
@@ -508,21 +588,27 @@ export function cueLeastLength(
  * The whole counts the spin or figure `valueId` needs to turn one whole loop over the position
  * `from`, as the 3D View plays it (`wholeLoopCounts`, which knows each move's changes and ways
  * in and out of a position): a cone or a carve 4, a flutter 1 and 2 over overhead flat, a flag's
- * double time 1 and 2 over a position it has a way for. It ends in the position underneath, so
- * both ends are `from`: a cue that ends as another position arrives may need more, which this
- * doesn't say. Null for a value that is not a spin with a move.
+ * double time 1 and 2 over a position it has a way for. `to` is the position it ends in where
+ * another arrives by its end (`wholeLengthAt` finds it). Null for a value that is not a spin
+ * with a move.
  */
 export function wholeSpinCounts({
     valueId,
     from = null,
+    to = from,
 }: {
     valueId: string;
     from?: string | null;
+    /** The position that takes effect by the cue's end; absent: the one it starts over */
+    to?: string | null;
 }): number | null {
     const move = guardMoveOf(valueId);
     if (move?.kind !== "spin") return null;
-    const under = holdOf(move.family, guardPositionOf(from) ?? "up");
-    return Math.ceil(wholeLoopCounts(move, { from: under, to: under }) - 1e-9);
+    const hold = (value: string | null) =>
+        holdOf(move.family, guardPositionOf(value) ?? "up");
+    return Math.ceil(
+        wholeLoopCounts(move, { from: hold(from), to: hold(to) }) - 1e-9,
+    );
 }
 
 /**
@@ -629,8 +715,19 @@ export function naturalLengthAt(
         at === undefined
             ? null
             : positionAfter(place.compiled, marcherId, at, withoutCueId, place);
-    // a spin or figure: one whole loop from where they are, whatever the tempo
-    const spin = naturalSpinLength({ valueId, from });
+    // a spin or figure: one whole loop from where they are into where they end, whatever the
+    // tempo, and never under its starting length
+    const spin = wholeLengthAt(place.compiled, {
+        valueId,
+        marcherId,
+        count: at,
+        withoutCueId,
+        under: place,
+        atLeast: Math.max(
+            cueLibraryValue(valueId)?.defaultLength ?? 1,
+            minLengthOf(valueId),
+        ),
+    });
     if (spin !== null) return spin;
     const durations = new Map(place.beats.map((b) => [b.id, b.duration]));
     // a beat past the stored counts: the show's last tempo
