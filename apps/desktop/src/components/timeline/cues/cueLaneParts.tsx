@@ -135,3 +135,14 @@ export function barName(
     const room = Math.floor((width - CUT_NAME_PADDING_PX) / NAME_CHAR_PX);
     return room < LEAST_NAME_CHARS ? "" : shortest.slice(0, room).trimEnd();
 }
+
+/** A wide character of a bar's name, in px: "Drop" and "Carry" are wider than `NAME_CHAR_PX` says */
+const WIDE_NAME_CHAR_PX = 6;
+
+/**
+ * Whether `text` may not fit a bar `width` px wide with a bar's usual padding: the bar then has
+ * half of it, so the whole word shows. `barName` picks words by an average character; this is for
+ * the ones wider than that.
+ */
+export const isTightName = (text: string, width: number): boolean =>
+    text !== "" && text.length * WIDE_NAME_CHAR_PX + NAME_PADDING_PX > width;

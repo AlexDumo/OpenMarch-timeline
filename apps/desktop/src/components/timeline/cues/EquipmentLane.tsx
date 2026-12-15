@@ -152,6 +152,7 @@ import {
     ROW_NAME_GAP,
     SUMMARY,
     barName,
+    isTightName,
     useLongPressMenu,
     useRowNameWidth,
 } from "./cueLaneParts";
@@ -1075,8 +1076,12 @@ function Piece({
         // a catch piece too narrow for its abbreviation is bare; a cue's pill keeps what fits
         shortName === undefined ? false : piece.caught ? "bare" : "cut",
     );
-    /** Cut to the characters that fit: closer to the bar's ends, and never an ellipsis */
-    const cut = shown !== "" && shown !== name && shown !== shortName;
+    // The Position lane's bars are often a count wide: their names get closer to the bar's ends
+    // before they lose a letter, and are cut off rather than ending in "…", which would take two
+    const tight =
+        shortName !== undefined && isTightName(shown, drawnWidth - push);
+    /** Too short to turn, but played: a warning's edge, which is part of its padding */
+    const warned = piece.short !== undefined && !piece.unfit;
     /** A note about the piece, after its name where the bar doesn't show the whole of it */
     const noted = (note: string) =>
         shown === name ? note : t("cues.lane.nameAndNote", { name, note });
@@ -1176,7 +1181,16 @@ function Piece({
             }
             className={clsx(
                 "text-micro absolute top-2 flex items-center leading-none whitespace-nowrap",
-                cut ? "px-2" : "px-4",
+                warned
+                    ? // with the edge's 2 px, the room any other bar's name has
+                      clsx(
+                          "border-2",
+                          START_INK.border,
+                          tight ? "px-0" : "px-2",
+                      )
+                    : tight
+                      ? "px-2"
+                      : "px-4",
                 momentary ? "rounded-full" : "rounded-4",
                 isCue
                     ? clsx(
@@ -1190,10 +1204,6 @@ function Piece({
                 // struck through, with an error's edge
                 piece.unfit &&
                     "border-red border border-dashed bg-transparent line-through",
-                // A spin too short to turn still plays something: its bar, with a warning's edge
-                piece.short !== undefined &&
-                    !piece.unfit &&
-                    clsx("border-2", START_INK.border),
                 // Where they stay after a catch: the position's color, faint, not a cue's bar
                 piece.caught && clsx(FILL[piece.holds], "opacity-50"),
                 picked && !lead && "ring-accent ring-2",
@@ -1240,7 +1250,9 @@ function Piece({
                 <span
                     className={clsx(
                         "min-w-0",
-                        cut ? "overflow-hidden text-clip" : "truncate",
+                        shortName !== undefined
+                            ? "overflow-hidden text-clip"
+                            : "truncate",
                     )}
                 >
                     {shown}

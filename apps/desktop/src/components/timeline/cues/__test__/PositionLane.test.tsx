@@ -25,7 +25,7 @@ import {
     registerActionHandler,
 } from "@/shortcuts/registry";
 import { EquipmentLaneView } from "../EquipmentLane";
-import { barName } from "../cueLaneParts";
+import { barName, isTightName } from "../cueLaneParts";
 
 // What the lane says in a toast
 const toasts: string[] = [];
@@ -93,7 +93,7 @@ const cue = (
 const toss = (id: number, count: number, turns: number, length: number) =>
     cue(id, count, "toss", { length, settings: { turns } });
 
-function renderLane(cues: DatabaseCue[]) {
+function renderLane(cues: DatabaseCue[], pixelsPerBeat = PPB) {
     const compiled = compileShowCues(marchers, beats, cues);
     const show = {
         ...compiled,
@@ -117,7 +117,7 @@ function renderLane(cues: DatabaseCue[]) {
                     geometry={{
                         top: 0,
                         width: 2000,
-                        pixelsPerBeat: PPB,
+                        pixelsPerBeat,
                         beatCount: beats.length,
                         snapBeats: [],
                         pageBeats: [],
@@ -198,6 +198,16 @@ describe("a bar's name", () => {
         expect(barName("Carry", "Carry", 13, "cut")).toBe("");
         // with room it is whole, as ever
         expect(barName("Flat right", "Flat R", 40, "cut")).toBe("Flat R");
+    });
+});
+
+describe("a bar's padding", () => {
+    it("is halved where the name may not fit with all of it", () => {
+        // a one-count pill at the timeline's usual 32 px a count is 31 px
+        expect(isTightName("Drop", 31)).toBe(true);
+        expect(isTightName("Pop", 31)).toBe(false);
+        expect(isTightName("Drop", 63)).toBe(false);
+        expect(isTightName("", 4)).toBe(false);
     });
 });
 
@@ -477,6 +487,47 @@ describe("the Position lane (fork #1297)", () => {
         expect(bar(container, 2).title).toMatch(
             /^Too short here: it needs 4 counts/,
         );
+    });
+
+    it("a one-count spin too short to turn keeps its word: its warning edge takes no room from it, and it never ends in an ellipsis", () => {
+        const flag = (
+            id: number,
+            count: number,
+            key: string,
+            length: number,
+        ) => ({
+            ...cue(id, count, "x", { length }),
+            value: `builtin:flag.${key}`,
+        });
+        const { container } = renderLane(
+            [
+                {
+                    ...cue(9, 0, "x"),
+                    type: "equipment",
+                    value: "builtin:equipment.flag",
+                },
+                flag(1, 12, "dropSpin", 1),
+                flag(2, 16, "dropSpin", 2),
+                flag(3, 20, "cone", 3),
+            ],
+            32,
+        );
+        const name = (id: number) =>
+            bar(container, id).querySelector(
+                '[data-testid="position-lane-cue-name"] > span',
+            )!;
+        expect(bar(container, 1).hasAttribute("data-short")).toBe(true);
+        expect(bar(container, 1).textContent).toBe("Drop");
+        expect(bar(container, 1).className).toMatch(/border-2/);
+        // 2 px of edge, and no padding beside it: as close as any tight bar's name
+        expect(bar(container, 1).className).toMatch(/px-0/);
+        expect(bar(container, 1).title).toMatch(/^Drop spin · Too short here/);
+        // with room: 2 px of edge and 2 of padding, the 4 a pill without an edge has
+        expect(bar(container, 3).hasAttribute("data-short")).toBe(true);
+        expect(bar(container, 3).className).toMatch(/px-2/);
+        expect(bar(container, 2).className).toMatch(/px-4/);
+        for (const id of [1, 2, 3])
+            expect(name(id).className).not.toMatch(/truncate/);
     });
 
     it("a parallel toss right behind a catch is drawn as not fitting, and says what it needs", () => {
