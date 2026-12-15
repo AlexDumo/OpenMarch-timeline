@@ -790,29 +790,25 @@ describe("the flag flutter", () => {
 });
 
 describe("the flag's spins and work at their cue's default length", () => {
-    /** Each move's default cue length, the least its pole turns through in it (whole turns of its direction, added up), and the positions it is cued too short over. */
-    const ROWS: [string, number, number, string[]][] = [
-        ["dropSpin", 2, 1, ["flag.overheadFlat"]],
-        ["doubleTime", 2, 2, []],
-        ["cone", 4, 0.45, []],
-        ["carve", 4, 1.4, ["flag.slam", "flag.overheadFlat"]],
-        ["flutter", 2, 0.8, []],
-    ];
-    /** Positions too far from double time's choke to leave in a quarter count: half a count each way, and one turn. */
-    const DOUBLE_FAR = [
-        "flag.frontAngle",
-        "flag.leftAngle",
-        "flag.flatRight",
-        "flag.flatLeft",
-        "flag.slam",
-        "flag.overheadFlat",
+    /** Each move's default cue length and the least its pole turns through in it, whole turns of its direction added up, out of any position and back to it. */
+    const ROWS: [string, number, number][] = [
+        ["dropSpin", 2, 0.98],
+        ["doubleTime", 2, 1.98],
+        ["cone", 4, 0.45],
+        ["carve", 4, 1.4],
+        ["flutter", 2, 0.8],
     ];
     /** The share of a cue the pole's fastest end is moving in (over half a meter a count), and the turns its direction goes through. */
-    const played = (id: string, ref: HoldRef, length: number) => {
+    const played = (
+        id: string,
+        ref: HoldRef,
+        length: number,
+        into: HoldRef = ref,
+    ) => {
         const move = guardMoveOf(`builtin:flag.${id}`)!;
-        const from = holdOf("flag", ref);
+        const [from, to] = [holdOf("flag", ref), holdOf("flag", into)];
         const hold = (t: number) =>
-            sampleMove(move, { length, from, to: from }, t).hold;
+            sampleMove(move, { length, from, to }, t).hold;
         const samples = length * 60;
         let [moving, turns, before] = [0, 0, hold(0)];
         for (let i = 1; i <= samples; i++) {
@@ -838,31 +834,77 @@ describe("the flag's spins and work at their cue's default length", () => {
         return { moving: moving / samples, turns };
     };
 
-    it("out of every position and back to it, the pole is moving through 80% of the cue at least and turns what the move is", () => {
-        for (const [id, length, least, short] of ROWS)
+    it("out of every position and back to it, the pole is moving through 95% of the cue at least and turns what the move is: a drop spin once, double time twice", () => {
+        for (const [id, length, least] of ROWS)
             for (const ref of REFS) {
-                if (short.includes(ref)) continue;
                 const { moving, turns } = played(id, ref, length);
-                const far = id === "doubleTime" && DOUBLE_FAR.includes(ref);
-                expect(moving, `${id} over ${ref}`).toBeGreaterThanOrEqual(0.8);
-                expect(turns, `${id} over ${ref}`).toBeGreaterThan(
-                    (far ? 1 : least) - 1e-6,
+                expect(moving, `${id} over ${ref}`).toBeGreaterThanOrEqual(
+                    0.95,
                 );
+                expect(turns, `${id} over ${ref}`).toBeGreaterThan(least);
             }
     });
 
-    it("the ones cued too short do not play: a drop spin over the overhead flat and a carve over a slam or the overhead flat, which need their change's half count more at each end", () => {
-        for (const [id, length, , short] of ROWS)
-            for (const ref of short)
-                expect(
-                    played(id, ref, length).moving,
-                    `${id} over ${ref}`,
-                ).toBeLessThan(0.5);
-        const carve = guardMoveOf("builtin:flag.carve")!;
-        const SLAM = position("slam");
-        expect(wholeLoopCounts(carve, { from: SLAM, to: SLAM })).toBe(5);
-        expect(wholeLoopCounts(carve, { from: SLAM, to: UP })).toBe(4.5);
-        expect(played("carve", "flag.slam", 5).moving).toBeGreaterThan(0.9);
+    it("double time turns all through two counts out of any position into any other: about twice, and 1.4 turns at least where the short way round between the two is shorter (flat left into a slam)", () => {
+        for (const from of REFS)
+            for (const to of REFS) {
+                const { moving, turns } = played("doubleTime", from, 2, to);
+                expect(moving, `${from} into ${to}`).toBeGreaterThanOrEqual(
+                    0.95,
+                );
+                expect(turns, `${from} into ${to}`).toBeGreaterThan(1.4);
+            }
+    });
+
+    it("turns its way out of and into the positions too far for the blend, a way at each end standing for the loop", () => {
+        const whole = (id: string, from: string, to: string) =>
+            wholeLoopCounts(guardMoveOf(`builtin:flag.${id}`)!, {
+                from: holdOf("flag", from as HoldRef),
+                to: holdOf("flag", to as HoldRef),
+            });
+        for (const far of [
+            "flag.frontAngle",
+            "flag.leftAngle",
+            "flag.flatRight",
+            "flag.flatLeft",
+            "flag.slam",
+            "flag.overheadFlat",
+        ]) {
+            expect(whole("doubleTime", far, far)).toBe(2);
+            expect(whole("doubleTime", far, "up")).toBe(1);
+            expect(whole("doubleTime", "up", far)).toBe(1);
+        }
+        for (const far of ["flag.slam", "flag.overheadFlat"]) {
+            expect(whole("carve", far, far)).toBe(4);
+            expect(whole("carve", far, "up")).toBe(2);
+        }
+        expect(
+            whole("dropSpin", "flag.overheadFlat", "flag.overheadFlat"),
+        ).toBe(2);
+        expect(whole("dropSpin", "flag.overheadFlat", "up")).toBe(1);
+    });
+
+    it("with a way at one end only, a carve or a drop spin at its default length plays that way and stands for the rest: half the cue (the player plays whole loops beside a way)", () => {
+        const PAIRS: [string, number, HoldRef, HoldRef][] = [
+            ["carve", 4, "flag.slam", "up"],
+            ["carve", 4, "up", "flag.slam"],
+            ["carve", 4, "flag.overheadFlat", "up"],
+            ["carve", 4, "up", "flag.overheadFlat"],
+            ["dropSpin", 2, "flag.overheadFlat", "up"],
+            ["dropSpin", 2, "up", "flag.overheadFlat"],
+        ];
+        for (const [id, length, from, to] of PAIRS) {
+            const { moving } = played(id, from, length, to);
+            expect(moving, `${id} ${from} into ${to}`).toBeGreaterThan(0.45);
+            expect(moving, `${id} ${from} into ${to}`).toBeLessThan(0.7);
+        }
+        // a loop longer, the loop plays too
+        expect(played("carve", "flag.slam", 6, "up").moving).toBeGreaterThan(
+            0.9,
+        );
+        expect(
+            played("dropSpin", "flag.overheadFlat", 3, "up").moving,
+        ).toBeGreaterThan(0.9);
     });
 });
 
@@ -898,32 +940,48 @@ describe("the flag's overhead flat", () => {
         }
     });
 
-    it("a drop spin out of it changes to the choke over half a count and turns from there, and into it stops upright half a count before the end", () => {
-        expect(SPIN.entersFor).toEqual({ "flag.overheadFlat": 0.5 });
+    it("a drop spin over it turns from the first click to the last: down to the choke in the first count, a quarter turn, and back up over the head in the last, three quarters", () => {
+        const tip = (s: { hold: Hold }) => s.hold.instrument.bellAxis;
+        const over = (t: number) =>
+            sampleMove(SPIN, { length: 2, from: OVERHEAD, to: OVERHEAD }, t);
+        for (const t of [0.25, 0.75, 1.25, 1.75])
+            expect(over(t).turnRate).toBeGreaterThan(0.1);
+        // the handover: upright at the choke, both hands on
+        expect(tip(over(1))[1]).toBeGreaterThan(0.999);
+        expect(over(1).on).toEqual({ right: true, left: true });
+        expect(along(over(1).hold, 0.345)[1]).toBeCloseTo(1.1, 2);
+        // then the spin's own way round: the tip to the performer's left and past level by the "and", down, and up on their right
+        expect(tip(over(1.5))[0]).toBeGreaterThan(0.85);
+        expect(tip(over(1.5))[1]).toBeLessThan(0);
+        expect(tip(over(1.75))[0]).toBeLessThan(0);
+        expect(over(2).hold).toEqual(OVERHEAD);
+        // a hand is on the pole all the way
+        for (let t = 0; t <= 2; t += 1 / 60)
+            expect(over(t).on.right || over(t).on.left).toBe(true);
+    });
+
+    it("a longer drop spin out of it plays its loop after the way in, and into it before the way out", () => {
+        const tip = (s: { hold: Hold }) => s.hold.instrument.bellAxis;
         const out = (t: number) =>
             sampleMove(SPIN, { length: 3, from: OVERHEAD, to: UP }, t);
-        expect(out(0.25).turnRate).toBe(0);
-        expect(out(0.5).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
-        expect(out(1).turnRate).toBeCloseTo(0.5, 6);
-        // one count on from the choke: silk down
-        expect(out(1.5).hold.instrument.bellAxis[1]).toBeLessThan(-0.999);
+        expect(tip(out(1))[1]).toBeGreaterThan(0.999);
+        expect(out(1.5).turnRate).toBeCloseTo(0.5, 6);
+        expect(tip(out(2))[1]).toBeLessThan(-0.999); // silk down
         const into = (t: number) =>
             sampleMove(SPIN, { length: 3, from: UP, to: OVERHEAD }, t);
-        // its other end still leaves the position over a quarter count, turning
         expect(into(0.1).turnRate).toBeCloseTo(0.5, 6);
-        expect(into(2.5).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
-        expect(into(2.75).turnRate).toBe(0);
+        expect(tip(into(1))[1]).toBeLessThan(-0.999);
+        expect(tip(into(2))[1]).toBeGreaterThan(0.999);
         expect(into(3).hold).toEqual(OVERHEAD);
-        expect(wholeLoopCounts(SPIN, { from: OVERHEAD, to: OVERHEAD })).toBe(3);
         expect(wholeLoopCounts(SPIN, { from: UP, to: UP })).toBe(2);
-        expect(wholeLoopCounts(SPIN, { from: OVERHEAD, to: UP })).toBe(2.5);
-        // a cue with no room for a turn waits at the choke
+    });
+
+    it("a drop spin too short for its ways changes to the choke and back as before them", () => {
+        expect(SPIN.entersFor).toEqual({ "flag.overheadFlat": 0.5 });
         const short = (t: number) =>
-            sampleMove(SPIN, { length: 2, from: OVERHEAD, to: UP }, t);
-        for (const t of [0.5, 1, 1.5]) {
-            expect(short(t).turnRate).toBe(0);
-            expect(short(t).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
-        }
+            sampleMove(SPIN, { length: 1.5, from: OVERHEAD, to: OVERHEAD }, t);
+        expect(short(0.25).turnRate).toBe(0);
+        expect(short(0.75).hold.instrument.bellAxis[1]).toBeGreaterThan(0.999);
     });
 
     it("every other flag move passes the move checks out of it and into it", () => {
