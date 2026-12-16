@@ -28,7 +28,10 @@ import {
 } from "./marcherMotion";
 
 /** What the slots' channels play at any count. */
-type Played = Pick<MarcherMotion, "feetPlayAt" | "heldPlayAt" | "pastKey">;
+type Played = Pick<
+    MarcherMotion,
+    "feetPlayAt" | "heldPlayAt" | "pastKey" | "switches"
+>;
 
 export class SilkMotion {
     private readonly frame: {
@@ -82,6 +85,13 @@ export class SilkMotion {
                 hornAt: (slot, count) => motion.heldPlayAt(slot, count),
                 feetAt: (slot, count) => motion.feetPlayAt(slot, count),
                 key: (slot) => motion.pastKey(slot),
+                changes: (slot) => motion.switches(slot).length,
+                changedFrom: (slot, seen) => {
+                    let c = Infinity;
+                    for (const from of motion.switches(slot).slice(seen))
+                        c = Math.min(c, from);
+                    return msAtCount(clock, c - STEP_AHEAD) / 1000;
+                },
             }),
         };
     }

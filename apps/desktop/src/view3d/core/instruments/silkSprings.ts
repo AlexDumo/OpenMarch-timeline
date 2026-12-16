@@ -165,6 +165,14 @@ export type SilkReader = (
     o: number,
 ) => void;
 
+/**
+ * How far back a silk reads its pole, s: the longest a replay runs, and the
+ * steps before it the air is taken over. What its performer did earlier
+ * doesn't show in it.
+ */
+export const SILK_MEMORY_S =
+    (SILK_SPRINGS.steps + SILK_SPRINGS.stay + 2) * SILK_SPRINGS.step;
+
 /** One of {@link SILK_SPRINGS}' lists at segment `k` of `n`, between its own five. */
 function along(list: readonly number[], k: number, n: number): number {
     const x = n > 1 ? (k / (n - 1)) * (list.length - 1) : 0;
@@ -635,6 +643,24 @@ export class SilkSprings {
         r.at = NaN;
         r.readAt.fill(NaN);
         r.starts.fill(NaN);
+    }
+
+    /**
+     * Forgets what `r` holds from show time `seconds` on, where its pole was
+     * is another than it was read as: what it did before stays. `stagger` as
+     * in {@link solve}.
+     */
+    static forgetFrom(r: SilkReplay, seconds: number, stagger: number): void {
+        const first = Math.floor(seconds / SILK_SPRINGS.step + stagger);
+        if (r.at >= first) r.at = NaN;
+        for (let i = 0; i < READS; i++)
+            if (r.readAt[i] >= first) r.readAt[i] = NaN;
+        for (let s = 0; s < STARTS; s++) {
+            // the marks before it: at the start and every KEEP steps
+            const kept = Math.ceil((first - r.starts[s]) / KEEP);
+            if (!(kept > 0)) r.starts[s] = NaN;
+            else r.marked[s] = Math.min(r.marked[s], kept);
+        }
     }
 
     /**

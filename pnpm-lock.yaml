@@ -30,6 +30,9 @@ patchedDependencies:
   canvas:
     hash: cbe6ad11ca8470108282514a34931732726ed7ea9376666ba672d81e688df32f
     path: patches/canvas.patch
+  electron-updater@6.8.11:
+    hash: 123e427292f77b80793a078d678d5636426998afc3586efab40a1d908a206de5
+    path: patches/electron-updater@6.8.11.patch
 
 importers:
 
@@ -215,8 +218,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/musicxml-parser
       '@openmarch/schema':
-        specifier: 0.5.0
-        version: 0.5.0(typescript@6.0.3)
+        specifier: 0.6.0
+        version: 0.6.0(typescript@6.0.3)
       '@openmarch/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -315,7 +318,7 @@ importers:
         version: 8.2.0
       electron-updater:
         specifier: ^6.8.11
-        version: 6.8.11
+        version: 6.8.11(patch_hash=123e427292f77b80793a078d678d5636426998afc3586efab40a1d908a206de5)
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -612,6 +615,9 @@ importers:
       uuid:
         specifier: ^11.1.1
         version: 11.1.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@openmarch/config':
         specifier: workspace:*
@@ -632,8 +638,8 @@ importers:
   packages/drill-interop:
     dependencies:
       '@openmarch/schema':
-        specifier: 0.5.0
-        version: 0.5.0(typescript@6.0.3)
+        specifier: 0.6.0
+        version: 0.6.0(typescript@6.0.3)
       jszip:
         specifier: ^3.10.1
         version: 3.10.1
@@ -4151,8 +4157,8 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
-  '@openmarch/schema@0.5.0':
-    resolution: {integrity: sha512-INObEig9VLJ1biOLvwYIcfNjqKAsRKiy9EbRMq/QAhryeX0e7/WBU4AOq5a7rA5Z0wVTKsboJzMKA+dmpv6uOw==}
+  '@openmarch/schema@0.6.0':
+    resolution: {integrity: sha512-AML/KxtLndHCxir3Rh2BIeCQY5/klU3gqDncSBzi09k2SobTal1i5Atbs3kTWvEnhNBJncZiebD1fQLYM2i+kQ==}
     peerDependencies:
       typescript: ^5
 
@@ -17278,7 +17284,7 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@openmarch/schema@0.5.0(typescript@6.0.3)':
+  '@openmarch/schema@0.6.0(typescript@6.0.3)':
     dependencies:
       typescript: 6.0.3
       zod: 4.6.7
@@ -22060,7 +22066,7 @@ snapshots:
 
   electron-to-chromium@1.5.468: {}
 
-  electron-updater@6.8.11:
+  electron-updater@6.8.11(patch_hash=123e427292f77b80793a078d678d5636426998afc3586efab40a1d908a206de5):
     dependencies:
       builder-util-runtime: 9.7.0
       fs-extra: 10.1.0

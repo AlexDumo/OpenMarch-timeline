@@ -369,7 +369,11 @@ aliases, never shown as labels [owner, 2026-10-12, Q39–Q41, Q44].
   each adds to the show and how many performers one copy draws like, and
   compares them in a 3D view you can turn. Above Light the show also stores a
   Light copy (`parts.light`); the 3D View's automatic fallback draws those
-  copies first, then lowers the scene's quality. Provisional caps:
+  copies first, then lowers the scene's quality. At Original, each
+  texture that was shrunk is also kept larger, up to 4096 px, as its own part
+  (`parts["export-image-<its image index in the stored GLB>"]`). Only a
+  Full-quality video export puts them on the model as it loads (fork #1522);
+  the 3D View keeps the 1024 px textures, and the geometry is stored once. Provisional caps:
   Equipment 2k, Garment 3k per body type, Prop 20k, Base floor 5k, Floor
   prop 5k. Garment textures cap at 1024; Uniform part artwork caps at 1024
   on the long edge [owner, 2026-10-11, Q34, Q37].
@@ -729,16 +733,29 @@ How it is built:
   time or a flutter the silk still flies ahead of its pole as it turns, a little less the
   faster they march. One set of rules covers standing, traveling, spins, wags and stops.
 - **The same at every count.** Nothing is kept from one drawn frame to the next that the
-  count doesn't give. The springs are replayed over the last 2 to 4 seconds of the show,
+  count doesn't give. The springs are replayed over the last 2 to 3 seconds of the show,
   through its tempo, in 1/40 s steps at fixed moments of show time, from a start that
   stays put for a second at a time; a frame blends the replays from two starts. The past
   is read from the plan (the Feet, the Horn/Equipment channel, the heading, the travel),
   never from what was last drawn. Played, each frame goes on from the last step; scrubbed
   back, from the last of the states kept every quarter second; jumped to, the window is
-  replayed. The numbers are the same to the last bit, so playing, scrubbing and seeking
-  draw the same silk for the same count. Before a show's first count the
+  replayed. The numbers are the same to the last bit, so playing, scrubbing, seeking and
+  a 3D video export draw the same silk for the same count. Before a show's first count the
   pole is taken as held where it is at that count, and a piece just picked up as held all
   along. A performer who stands closed for a paused show keeps the silk they march with.
+- **Direction changes built while the show plays** (section 8.3 of
+  `performer-behavior.md`). A change plays as its swap until it is built, and the silk
+  swings on from a change for about 3 seconds, so its replay reads each change of those
+  seconds as it was last chosen to play. When one is built or let go, the silk forgets
+  only what it replayed from that change on (`MarcherMotion.switches`). A change a flag
+  marches through counts as near the playhead for those 3 seconds after it ends
+  (`silkMemory`): it isn't let go or exchanged while the silk still shows it, and a
+  paused show and an export build it too. So the silk is the same at a count once the
+  changes of the 3 seconds before it are built: always in an export, its first frame
+  included, and in a paused show once it has caught up. It isn't in the first 3 seconds of
+  play after a jump to just past a change, since a playing show builds only what is ahead,
+  nor past a change that had no room or couldn't be built. There the silk follows the
+  swap the performer was given, and it differs only in how it swings.
 - **The performer.** Each segment is stopped at a body about the performer's upright,
   given as shares of their height: a column from the feet to the shoulders (0.82), wider
   across than from chest to back (0.095 by 0.07 at the legs, 0.13 by 0.075 at the trunk,
@@ -762,7 +779,8 @@ How it is built:
   ripple's phase, and five an arm. Not vertex attributes: the silk program uses 14 of the
   16 WebGL2 guarantees. On the CPU each new step reads five bones of the bake (the
   pole's, and the upper arm and hand of each arm), composed together: about two reads a
-  frame in play, and up to 121 after a jump.
+  frame in play, and up to 121 after a jump. A bake keeps those bones on the CPU for a show
+  with a flag (`SILK_BONES`).
 - No cloth simulation that carries on from frame to frame (it breaks seeking) and none on
   the GPU (WebGL2 has no path for it). Baked caches (VAT) only later, for named flag
   work [02]. No wind. It does not collide with itself.
@@ -838,7 +856,7 @@ How it is built:
 ### On the 2D field
 
 The 2D field's figures draw a silk as a symbol, not to scale (`silkFigure.ts`,
-`FIGURE_VERSION` 7): still, level, square to its pole on the side away from the performer,
+`FIGURE_VERSION` 8): still, level, square to its pole on the side away from the performer,
 its strips fanned 80 degrees about the pole, its fly drawn 0.42 m long (it is 1.37), and
 nothing of it farther than 0.71 m (1.25 steps) from the performer's upright. A row of flags
 at a 2-step interval shows every performer, and no silk covers a neighbor. A level pole is

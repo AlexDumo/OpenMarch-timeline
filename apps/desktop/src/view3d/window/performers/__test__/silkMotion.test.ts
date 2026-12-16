@@ -923,3 +923,102 @@ describe("a silk over the ground", () => {
         expect(lying).toBeGreaterThan(0.1);
     });
 });
+
+describe("a silk through a direction change", () => {
+    /** Forward 12 counts, then off to the side and forward at 5 to 5: a change no clip ships for. */
+    const bend = (k: number) =>
+        [
+            0.7 * Math.max(0, k - 12),
+            STEP * Math.min(k, 12) + 0.58 * Math.max(0, k - 12),
+        ] as const;
+    const cues: StageCue[] = [
+        { from: 4, to: 8, value: "dropSpin" },
+        { from: 14, to: 18, value: "carve" },
+    ];
+    const live = { cues, path: bend, live: true };
+    const site = (s: SilkStage) => s.index.refs[0];
+
+    it("is the same from the bones a bake keeps as from all of them", () => {
+        const kept = stageOf({ ...live, path: forward });
+        const all = stageOf({ cues, path: forward });
+        for (let c = 3; c < 20; c += 0.37) {
+            kept.set(c);
+            all.set(c);
+            expect(points(kept), `count ${c}`).toEqual(points(all));
+        }
+    });
+
+    it("is the same at a count played or jumped to, the change built", () => {
+        const played = stageOf(live);
+        const ref = site(played);
+        expect(ref).toBeDefined();
+        played.set(0);
+        played.build(ref.row);
+        const seen = new Map<number, number[]>();
+        for (let f = 0; f < 720; f++) {
+            played.set(f * FRAME);
+            if (f % 31 === 0) seen.set(f * FRAME, points(played));
+        }
+        const jumped = stageOf(live);
+        jumped.build(ref.row);
+        for (const c of [...seen.keys()].reverse()) {
+            jumped.set(c);
+            expect(points(jumped), `count ${c}`).toEqual(seen.get(c));
+        }
+    });
+
+    it("becomes the built change's once it is built or let go, paused either way", () => {
+        for (const closed of [true, false]) {
+            const s = stageOf(live);
+            const swap = stageOf(live);
+            const built = stageOf(live);
+            const { row, to } = site(s);
+            built.build(row);
+            const at = [to + 0.4, to + 2, to - 1.5];
+            const differ: boolean[] = [];
+            for (const c of at) {
+                for (const x of [s, swap, built]) x.set(c, closed, true);
+                expect(points(s)).toEqual(points(swap));
+                // (what it has replayed around here is kept)
+                s.set(c + 1.5, closed, true);
+                s.build(row);
+                s.set(c, closed, true);
+                expect(points(s), `built, count ${c}`).toEqual(points(built));
+                differ.push(
+                    points(built).some((v, i) => v !== points(swap)[i]),
+                );
+                // let go from far away, and back
+                s.set(0, closed, true);
+                expect(s.drop(row)).toBe(true);
+                s.set(c, closed, true);
+                expect(points(s), `let go, count ${c}`).toEqual(points(swap));
+            }
+            // (the change does show in the silk, after it)
+            expect(differ[0] && differ[1]).toBe(true);
+        }
+    });
+
+    it("keeps what was played until it has forgotten it, the change built late or let go", () => {
+        const late = stageOf(live);
+        const swap = stageOf(live);
+        const { row, from, until, to } = site(late);
+        expect(until).toBeGreaterThan(to + 5);
+        // it comes in as they are in it: their silk goes on from the swap, and past it
+        for (let f = 0; from - 3 + f * FRAME < until + 2; f++) {
+            const c = from - 3 + f * FRAME;
+            late.set(c);
+            swap.set(c);
+            expect(points(late), `count ${c}`).toEqual(points(swap));
+            if (late.motion.switches(0).length === 0 && c + 1 > from)
+                if (!late.bodies.bake.rows[row]) late.build(row);
+        }
+        expect(late.motion.switches(0)).toEqual([from]);
+        // the scheduler can't take it for another while it shows
+        const on = stageOf(live);
+        on.build(row);
+        for (let c = from - 2; c + 1 < until; c += 0.1) {
+            on.set(c);
+            if (c + 1 > from) expect(on.drop(row), `count ${c}`).toBe(false);
+        }
+    });
+});

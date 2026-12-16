@@ -2,7 +2,7 @@
 /**
  * A `SilkSet`'s silks at a count (props-spec.md section 7): each one's
  * springs (`silkSprings.ts`) replayed from where its pole was over the last 2
- * to 4 seconds, and laid out for the shader (`silkNet.ts`) in one small float
+ * to 3 seconds, and laid out for the shader (`silkNet.ts`) in one small float
  * texture.
  *
  * What a silk does at a count depends on the count alone: the past it reads
@@ -49,6 +49,10 @@ export interface SilkHistory {
     hornAt?(slot: number, count: number): ChannelPlay | null | undefined;
     /** Changes when the slot's past is another one: a piece picked up, a podium stepped onto. */
     key?(slot: number): number;
+    /** How often part of the slot's past has become another one so far: a direction change built, or let go (`liveSites.ts`). */
+    changes?(slot: number): number;
+    /** The earliest show time, s, from which that happened after the first `seen` times. */
+    changedFrom?(slot: number, seen: number): number;
 }
 
 /** The arms' bones, and where their joints are in those bones' bind pose. */
@@ -58,6 +62,17 @@ export interface SilkArms {
     /** Shoulder and elbow (the upper arm's), wrist and the hand's middle (the hand's): 12 floats an arm. */
     joints: readonly number[];
 }
+
+/**
+ * The bones a silk is worked out from, by their names in a bake: the two its
+ * pole rides (the right hand's prop bone, or a hand), and the arms'. A bake
+ * that keeps an excerpt on the CPU has to keep these
+ * (`ChannelBakeOptions.keep`).
+ */
+export const SILK_BONES: readonly string[] = [
+    "prop",
+    ...["L", "R"].flatMap((s) => [`DEF-upper_arm${s}`, `DEF-hand${s}`]),
+];
 
 /** {@link SilkArms} of `skeleton`; null if it has none. */
 export function silkArmsOf(
@@ -92,6 +107,8 @@ interface Kept {
     replay: SilkReplay;
     cloth: SilkCloth;
     key: number;
+    /** How many of the past's changes ({@link SilkHistory.changes}) it has taken in. */
+    seen: number;
 }
 
 export class SilkNets {
@@ -175,6 +192,7 @@ export class SilkNets {
                 arms: arms !== null,
             },
             key: NaN,
+            seen: 0,
         }));
     }
 
@@ -182,7 +200,10 @@ export class SilkNets {
     begin(history: SilkHistory | null): void {
         if (history === this.history && history) return;
         this.history = history;
-        for (const k of this.kept) SilkSprings.forget(k.replay);
+        for (const k of this.kept) {
+            SilkSprings.forget(k.replay);
+            k.seen = 0;
+        }
     }
 
     /**
@@ -207,6 +228,13 @@ export class SilkNets {
         if (key !== k.key) {
             SilkSprings.forget(k.replay);
             k.key = key;
+        }
+        const stagger = (seed / (2 * Math.PI)) * SILK_SPRINGS.stay;
+        const changes = history?.changes?.(slot) ?? 0;
+        if (changes !== k.seen) {
+            const from = history?.changedFrom?.(slot, k.seen) ?? -Infinity;
+            SilkSprings.forgetFrom(k.replay, from, stagger);
+            k.seen = changes;
         }
         this.wanted[0] = values.aSilk[3];
         const read = (t: number, out: Float64Array, o: number) => {
@@ -247,7 +275,7 @@ export class SilkNets {
         this.springs.solve(
             k.cloth,
             seconds,
-            (seed / (2 * Math.PI)) * SILK_SPRINGS.stay,
+            stagger,
             read,
             k.replay,
             this.ends,

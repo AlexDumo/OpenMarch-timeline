@@ -35,6 +35,7 @@ import { writeMatrix } from "@/view3d/render/instanced-marchers.js";
 import { STAND_Y } from "../performerData";
 import { COMPOSED_BONE_SHADER, type Composer } from "@/view3d/render/composer";
 import { instrumentModel, type Detail } from "@/view3d/core/instruments";
+import type { ModelId } from "@/view3d/core/instruments/model";
 import { holdOf } from "@/view3d/core/guard";
 import type { SilkSpec } from "@/view3d/core/instruments/model";
 import {
@@ -502,6 +503,24 @@ function silkFrame(spec: SilkSpec, toBind: THREE.Matrix4): THREE.Matrix4 {
 }
 
 const lin = (hex: number) => new THREE.Color(hex); // sRGB hex to linear
+
+/** Whether a model has a silk, by model: the same whatever its options. */
+const silkModels = new Map<ModelId, boolean>();
+
+/** The slots that carry a silk in any look they hold ({@link SilkSet}'s, before it is built). */
+export function silkCarriers(looks: readonly MarcherSlotLook[]): number[] {
+    const has = (u: MarcherSlotLook["uniform"]): boolean => {
+        const model = u.options.carry?.model;
+        if (!model) return false;
+        let silk = silkModels.get(model);
+        if (silk === undefined) {
+            silk = (instrumentModel(model, "low").silks ?? []).length > 0;
+            silkModels.set(model, silk);
+        }
+        return silk;
+    };
+    return looks.flatMap((l, slot) => (heldLooks(l).some(has) ? [slot] : []));
+}
 
 /** Every silk the looks carry, slot by slot, with what never changes. */
 function silkInstances(

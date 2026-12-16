@@ -33,6 +33,7 @@ import { prepBase } from "../marchers/platformClip";
 import { restoreStillPose } from "../marchers/stillPose";
 import { ClipSet } from "../marchers/useMarcherBodies";
 import { feetPlayOf, upperBodySway } from "../marchers/upperBodySway";
+import { bakeImage } from "@/view3d/render/bakeFormat";
 
 const root = path.resolve(__dirname, "../../../assets/om-pose");
 const json = (file: string) =>
@@ -161,11 +162,7 @@ describe("a drummer's upper body glides over the march", () => {
             once: false,
         });
         writeChannelState(state, 0, "body", null);
-        const anim = {
-            data: bake.texture.image.data as Float32Array,
-            width: bake.layout.width,
-            rowsPerColumn: bake.rowsPerColumn,
-        };
+        const anim = bakeImage(bake);
         const out = new Float32Array(setup.bones * 16);
         const shift: [number, number, number] = [0, 0, 0];
         const groups = probes(setup);

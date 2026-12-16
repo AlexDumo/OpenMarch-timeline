@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { bakeClips } from "../instanced-marchers.js";
 import { bakeChannels } from "../channelBake";
-import { rowTexel } from "../bakeLayout";
+import { bakeImage, readBone, readTurnData } from "../bakeFormat";
 import { hold } from "@/view3d/core/instruments/holds";
 import { SHOULDER_R, elbowFor } from "@/view3d/core/instruments/arm";
 import { holdOf } from "@/view3d/core/guard";
@@ -49,8 +49,14 @@ function boneAt(
     row: number,
     bone: number,
 ) {
-    const [x, y] = rowTexel(layout, row, bone);
-    return new THREE.Matrix4().fromArray(data, (y * width + x) * 4);
+    return new THREE.Matrix4().fromArray(
+        readBone(
+            { data, width, rowsPerColumn: layout.rowsPerColumn },
+            layout.bones,
+            row,
+            bone,
+        ),
+    );
 }
 
 describe("bakeChannels", () => {
@@ -323,11 +329,7 @@ describe("a hold row composed onto a Feet clip", () => {
             held: holdClip(clip, pose, "held"),
         });
         const setup = composeSetupOf(ours.boneNames, ours.turn);
-        const anim = {
-            data: ours.texture.image.data as Float32Array,
-            width: ours.layout.width,
-            rowsPerColumn: ours.rowsPerColumn,
-        };
+        const anim = bakeImage(ours);
         const state = emptyState(1);
         const h = ours.rows["hold:trumpet:up"];
         writeChannelState(state, 0, "horn", {
@@ -387,13 +389,16 @@ function turnedLikeOmPose(
     sample: number,
 ): number[] {
     if (t === 0 || !bake.turn) return m;
-    const data = bake.texture.image.data as Float32Array;
-    const [x, y] = rowTexel(
-        bake.layout,
-        bake.rows["8to5"].row + sample,
-        bake.turn.root,
-    );
-    const w = (k: number) => data[(y * bake.layout.width + x + k) * 4 + 3];
+    const img = bakeImage(bake);
+    const turn = bake.turn;
+    const w = (k: number) =>
+        readTurnData(
+            img,
+            bake.bones,
+            bake.rows["8to5"].row + sample,
+            turn.root,
+            k,
+        );
     const h = new THREE.Vector3(w(0), 0, w(1));
     const a = w(2);
     const r = bake.turn.waist;

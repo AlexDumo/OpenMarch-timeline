@@ -466,12 +466,12 @@ const STATIC_ACTIONS = {
         defaultBindings: isWebBuild ? ["$mod+S"] : [],
     },
     // Working-copy saves (ADR 0018): write the show file now instead of a few seconds later.
-    // No default key yet: Cmd/Ctrl+S swaps marchers on desktop.
+    // On the web, Cmd/Ctrl+S downloads the show (above) and there are no working copies.
     saveNow: {
         labelKey: "actions.file.saveNow",
         category: "file",
         scope: "global",
-        defaultBindings: [],
+        defaultBindings: isWebBuild ? [] : ["$mod+S"],
     },
     launchNewFileDialogue: {
         labelKey: "actions.file.newDialogue",
@@ -680,8 +680,8 @@ const STATIC_ACTIONS = {
         labelKey: "actions.playback.toggleMetronome",
         category: "playback",
         scope: "global",
-        // Not ⌘M: macOS minimizes with it (fork #1492)
-        defaultBindings: ["Control+M"],
+        // K first, the key tooltips show. Not ⌘M: macOS minimizes with it (fork #1492)
+        defaultBindings: ["K", "Control+M"],
     },
 
     // Batch editing
@@ -1193,10 +1193,8 @@ const STATIC_ACTIONS = {
         labelKey: "actions.swap.swap",
         category: "alignment",
         scope: "canvas",
-        // On the web, Cmd/Ctrl+S downloads the show (saving), so swap moves.
-        defaultBindings: isWebBuild
-            ? ["$mod+Shift+S"]
-            : ["$mod+S", "Control+S"],
+        // Not Cmd/Ctrl+S: that saves, on desktop and on the web (fork #1491)
+        defaultBindings: ["$mod+Shift+S"],
     },
 
     // UI
@@ -1714,8 +1712,8 @@ const STATIC_ACTIONS = {
         // One press, one turn or recalculation: a held key doesn't repeat it (review)
         ignoreRepeat: true,
     },
-    // Who goes where picked by hand on the open shape (09-who-goes-where.md): click or drag
-    // through marchers and spots; W as in "who". Again, Enter or Escape is Done
+    // Who goes where picked by hand on the open or selected placed shape (09-who-goes-where.md):
+    // click or drag through marchers and spots; W as in "who". Again, Enter or Escape is Done
     shapePickByHand: {
         labelKey: "actions.shape.pickByHand",
         keywordsKey: "actions.shape.keywords",

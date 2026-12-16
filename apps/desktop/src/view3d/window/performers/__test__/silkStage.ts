@@ -9,7 +9,7 @@
  */
 import * as THREE from "three";
 import type { CueSegment } from "@openmarch/core";
-import type { Manifest } from "@/view3d/render/step-blend.js";
+import type { Manifest, ManifestClip } from "@/view3d/render/step-blend.js";
 import {
     defaultPerformerBody,
     sectionUniform,
@@ -34,7 +34,15 @@ import type { ChannelPlay } from "@/view3d/render/channelState";
 import type { HornRowSpec } from "@/view3d/render/channelBake";
 import { prepBase } from "../marchers/platformClip";
 import { plainRow } from "@/view3d/core/marchers/planner";
-import { clipName } from "../marchers/useMarcherBodies";
+import {
+    ClipSet,
+    clipName,
+    livePoolFor,
+    liveRowClip,
+    type MarcherAssets,
+} from "../marchers/useMarcherBodies";
+import { LIVE_ROWS, LiveChanges } from "../marchers/liveChange";
+import { LiveSiteIndex, silkMemory } from "../marchers/liveSites";
 import { hornRowSpec, hornRowsOf } from "../marchers/hornRows";
 import {
     MarcherBodies,
@@ -51,7 +59,7 @@ import {
 } from "../marchers/marcherMotion";
 import { SilkMotion } from "../marchers/silkMotion";
 import { silkFrameAt } from "../marchers/silkPole";
-import { silkArmsOf } from "../marchers/silkNets";
+import { SILK_BONES, silkArmsOf } from "../marchers/silkNets";
 
 export interface StageAssets {
     body: LoadedBody;
@@ -95,6 +103,12 @@ export interface StageOptions {
     /** Which way they face at each count boundary, radians. */
     heading?: (k: number) => number;
     look?: MarcherSlotLook;
+    /**
+     * As the 3D View bakes and plays direction changes: an excerpt on the
+     * CPU, and the changes built into the bake's pool when asked
+     * ({@link SilkStage.build}), their swaps until then.
+     */
+    live?: boolean;
 }
 
 const FLAG = "builtin:flag.";
@@ -194,6 +208,10 @@ export class SilkStage {
     private readonly bone = new Float32Array(16);
     private readonly armsAt: ReturnType<typeof silkArmsOf>;
     private readonly polePlay: ((c: number) => ChannelPlay) | null = null;
+    /** The direction changes, with {@link StageOptions.live}. */
+    readonly index: LiveSiteIndex;
+    private readonly pool: ReturnType<typeof livePoolFor> = null;
+    private readonly poolAssets: MarcherAssets;
     count = 0;
 
     // eslint-disable-next-line max-lines-per-function -- puts the window's parts together in their order
@@ -209,12 +227,28 @@ export class SilkStage {
             this.positions[k * 2 + 1] = z;
             headings[k] = o.heading?.(k) ?? 0;
         }
+        // (a built change adds its clip and manifest entry: this stage's own)
+        const manifest = o.live
+            ? {
+                  clips: [
+                      ...(assets.manifest as { clips: ManifestClip[] }).clips,
+                  ],
+              }
+            : assets.manifest;
+        const own = o.live
+            ? new ClipSet([...assets.clips.values()], manifest)
+            : assets.clips;
+        const changes = o.live
+            ? new LiveChanges(assets.body.scene, own as ClipSet, manifest)
+            : null;
+        if (changes) (own as ClipSet).resolve = changes.clipFor;
         const plan = planMarcher({
-            manifest: assets.manifest,
+            manifest,
             heightClass: assets.height,
             heading: headings,
             positions: this.positions,
             bpm: clock.bpm,
+            liveChange: changes?.request,
         });
         const events =
             o.events ?? stageEvents(o.cues ?? [], o.start ?? "up", clock);
@@ -223,7 +257,7 @@ export class SilkStage {
         const rows = new Set([...plannedClips([plan]), attention]);
         const clips: Record<string, THREE.AnimationClip> = {};
         for (const n of rows) {
-            const clip = assets.clips.get(prepBase(plainRow(n).row));
+            const clip = own.get(prepBase(plainRow(n).row));
             if (!clip) throw new Error(`no clip ${n}`);
             clips[n] = clip;
         }
@@ -255,7 +289,32 @@ export class SilkStage {
                 propPath: (u) => at(u * counts).multiply(bind),
             });
         }
-        const bake = bakeForBodies(types, clips, "left", horn);
+        const bake = bakeForBodies(
+            types,
+            clips,
+            "left",
+            horn,
+            undefined,
+            o.live
+                ? {
+                      cpuCopy: "excerpt",
+                      keep: SILK_BONES,
+                      pool: {
+                          slotRows: LIVE_ROWS,
+                          changes: plan.sites?.length ?? 0,
+                          need: 0,
+                          bytes: Infinity,
+                      },
+                  }
+                : {},
+        );
+        this.index = new LiveSiteIndex([plan], silkMemory(clock, new Set([0])));
+        this.poolAssets = {
+            bodies: types,
+            clips: own,
+            manifest,
+        } as unknown as MarcherAssets;
+        this.pool = livePoolFor(this.poolAssets, bake, null);
         this.bodies = new MarcherBodies(types, bake, [worn], quality);
         if (o.pole) {
             const row = bake.rows[POLE_ROW];
@@ -272,10 +331,19 @@ export class SilkStage {
         const slot: HornSlot = { family: "flag", events };
         this.motion = new MarcherMotion(
             [plan],
-            assets.manifest,
+            manifest,
             this.bodies,
             this.polePlay ? [null] : [slot],
             [attention],
+            [],
+            [],
+            [],
+            [],
+            {
+                index: this.index,
+                has: (row) => this.pool?.pool.has(row) ?? false,
+                version: () => this.pool?.pool.version ?? 0,
+            },
         );
         const plans = {
             plans: [plan],
@@ -289,6 +357,7 @@ export class SilkStage {
             heldPlayAt: (s: number, c: number) =>
                 pole ? pole(c) : this.motion.heldPlayAt(s, c),
             pastKey: (s: number) => this.motion.pastKey(s),
+            switches: (s: number) => this.motion.switches(s),
         };
         this.silkMotion = new SilkMotion(
             plans,
@@ -296,6 +365,19 @@ export class SilkStage {
             this.bodies.silkSlots,
             past,
         );
+    }
+
+    /** Builds direction change `row` into the pool, as the scheduler does. */
+    build(row: string): void {
+        const { pool, rig } = this.pool!;
+        const clip = liveRowClip(this.poolAssets, row, rig);
+        if (!clip || !pool.put(row, clip)) throw new Error(`no ${row}`);
+    }
+
+    /** Lets change `row` go from the pool, unless a performer is still drawn from it. */
+    drop(row: string): boolean {
+        if (!this.motion.release(row, this.count + STEP_AHEAD)) return false;
+        return this.pool!.pool.drop(row);
     }
 
     /** Seconds at count clock `c`. */
@@ -314,11 +396,20 @@ export class SilkStage {
     }
 
     /** Poses the performer and their silks at count clock `c`, playing or standing closed for a paused show. */
-    set(c: number, closed = false): void {
+    set(c: number, closed = false, paused = false): void {
         this.count = c;
         this.place(closed ? c : c + STEP_AHEAD);
         if (closed) this.motion.updateClosed(c, this.heading);
-        else this.motion.update(c, this.xz, this.placed, this.heading);
+        else
+            this.motion.update(
+                c,
+                this.xz,
+                this.placed,
+                this.heading,
+                undefined,
+                undefined,
+                paused,
+            );
         if (this.polePlay) this.bodies.setHorn(0, this.polePlay(c));
         this.bodies.writeFrame(
             this.xz,
@@ -391,6 +482,7 @@ export class SilkStage {
     }
 
     dispose(): void {
+        this.pool?.pool.dispose();
         this.bodies.dispose();
     }
 }

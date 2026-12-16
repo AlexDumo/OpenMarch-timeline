@@ -2,6 +2,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { refuse } from "@/commands/runCommand";
 import { allAgentTools } from "./agentTools";
 import type { AgentToolSpec } from "./agentTool";
+import { clearAgentRequests } from "./agentRequestStore";
 import { runAgentCall } from "./runAgentCall";
 import type { AgentCall, AgentCancel } from "./protocol";
 
@@ -40,10 +41,14 @@ export function startAgentBridge(): () => void {
     const stopCancels = api.onCancel(({ callId }: AgentCancel) =>
         running.get(callId)?.abort(),
     );
+    const stopStatus = api.onStatus?.((status) => {
+        if (!status.enabled) clearAgentRequests();
+    });
     api.ready({ tools: [...tools.values()].map((tool) => tool.listing) });
     return () => {
         stopCalls();
         stopCancels();
+        stopStatus?.();
         for (const controller of running.values()) controller.abort();
     };
 }
