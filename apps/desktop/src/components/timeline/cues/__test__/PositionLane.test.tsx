@@ -354,7 +354,9 @@ describe("the Position lane (fork #1297)", () => {
         expect(getByTestId("cue-menu-where").textContent).toBe(
             "Page 2 count 5",
         );
-        act(() => useTimelineSelectionStore.setState({ pageBoxes: [] }));
+        act(() => {
+            useTimelineSelectionStore.setState({ pageBoxes: [] });
+        });
     });
 
     it("a toss's menu has its number field, kept whole and inside the toss's range", async () => {
