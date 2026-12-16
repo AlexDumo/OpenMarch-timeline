@@ -629,6 +629,61 @@ describe("Changing a Position cue", () => {
         expect(apart.deletedCueIds).toEqual([]);
     });
 
+    it("changing a toss's value or number (an agent's edit) keeps its id, and joins the same toss there", () => {
+        const six = stored(12, RIFLE_TOSS, [1], {
+            length: 3,
+            settings: { turns: 6 },
+        });
+        const change = (cues: DatabaseCue[], to: object) =>
+            planCueChange({
+                cues,
+                cueId: six.id,
+                change: to,
+                relabelFor: () => "Rifles",
+            });
+        // Alone on its count: only what changed is written
+        expect(change([six], { settings: { turns: 4 } })).toEqual({
+            deletedCueIds: [],
+            newCues: [],
+            modifiedCues: [{ id: six.id, settings: { turns: 4 } }],
+        });
+        expect(
+            change([six], { value: RIGHT_FLAT, settings: {}, length: null })
+                .modifiedCues,
+        ).toEqual([
+            { id: six.id, value: RIGHT_FLAT, settings: {}, length: null },
+        ]);
+        // The other rifle's 4 for as long, on the same count: one cue now
+        const four = stored(12, RIFLE_TOSS, [2], {
+            length: 3,
+            settings: { turns: 4 },
+        });
+        const merged = change([six, four], { settings: { turns: 4 } });
+        expect(merged.deletedCueIds).toEqual([four.id]);
+        expect(merged.modifiedCues).toEqual([
+            {
+                id: six.id,
+                settings: { turns: 4 },
+                marcherIds: [1, 2],
+                label: "Rifles",
+            },
+        ]);
+        // Another number, or the same for longer, is another toss
+        for (const to of [
+            { settings: { turns: 5 } },
+            { settings: { turns: 4 }, length: 4 },
+        ]) {
+            const apart = change([six, four], to);
+            expect(apart.deletedCueIds).toEqual([]);
+            expect(apart.modifiedCues).toEqual([{ id: six.id, ...to }]);
+        }
+        // The double toss an old show stored is the toss as a 2
+        const double = stored(12, "builtin:rifle.toss2", [2], { length: 3 });
+        expect(
+            change([six, double], { settings: { turns: 2 } }).deletedCueIds,
+        ).toEqual([double.id]);
+    });
+
     it("adding performers to a toss takes them out of their own toss on that count", () => {
         const six = stored(12, RIFLE_TOSS, [1], {
             length: 3,

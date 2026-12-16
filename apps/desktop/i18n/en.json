@@ -879,11 +879,16 @@
         },
         "editCue": {
             "addAndRemove": "The same performer can't be added to the cue and removed from it at once.",
-            "description": "Changes one cue, by its id from list_cues, as one undo step: move it (`at`), make an Equipment cue momentary or lasting (`length`), change a Facing cue's turn (`turn_counts`), change what it sets (`equipment`, `facing` or `visible`, by its type), or add and remove performers. Give only what changes. Its performers' other cues of that type on its count give way to it, and a cue there that sets the same thing merges into it: `changed.removed_cues` lists any cue it replaced.",
+            "alwaysHasLength": "A spin or a toss can't be lasting. Give its length as a number of counts.",
+            "description": "Changes one cue, by its id from list_cues, as one undo step: move it (`at`), make an Equipment cue momentary or lasting (`length`), change how many counts a Position cue's spin or toss takes (`length`), change a Facing cue's turn (`turn_counts`), change what it sets (`equipment`, `facing` or `visible`, by its type; not a Position cue's position, spin, toss or toss number), or add and remove performers. Give only what changes. Its performers' other cues of that type on its count give way to it, and a cue there that sets the same thing merges into it: `changed.removed_cues` lists any cue it replaced.",
+            "noPrep": "There's no time to prepare this toss there: something else is going on right before it. Move it later.",
             "removesEveryone": "That would leave the cue with nobody in it. Use delete_cues to delete it.",
             "summary": "Changed the cue.",
             "summaryDryRun": "Would change the cue.",
             "title": "Edit a cue",
+            "tooLong": "{count, plural, one {There's only # count there before their next cue or the end of the show.} other {There are only # counts there before their next cue or the end of the show.}}",
+            "tooShort": "{count, plural, one {It needs at least # count there to play whole.} other {It needs at least # counts there to play whole.}}",
+            "unfit": "These performers hold something this position, spin or toss isn't for on that count. Give them the equipment first with set_equipment, or leave them out.",
             "wrongField": "“{param}” doesn't fit this type of cue. list_cues gives each cue's type."
         },
         "setEquipment": {
@@ -7099,7 +7104,7 @@
                 "waiting": "Asked the person to install OpenMarch {version}. Call wait_for_request with this request_id."
             },
             "listCues": {
-                "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, and who. Values read as set_equipment, set_facing and set_visible take them. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
+                "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, a toss's number, and who. Values read as set_equipment, set_facing and set_visible take them; a Position cue's reads like rifle.toss. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
                 "summary": "{count, plural, one {# cue} other {# cues}}.",
                 "title": "List the cues"
             },
@@ -7463,6 +7468,7 @@
             "timeline_compact": "Compact timeline",
             "timeline_lane_moves": "Moves lane",
             "timeline_lane_equipment": "Equipment lane",
+            "timeline_lane_position": "Position lane",
             "timeline_lane_facing": "Facing lane",
             "timeline_lane_visible": "Visible lane",
             "record_count_in_amount": "Record count-in length",
