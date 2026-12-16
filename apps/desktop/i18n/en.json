@@ -2711,6 +2711,7 @@
         "shortcuts.family.nudgeSizes": "More nudge sizes ({count})",
         "shortcuts.family.selectHolding": "Select by equipment ({count})",
         "shortcuts.family.setEquipment": "Set equipment ({count})",
+        "shortcuts.family.setPosition": "Set position ({count})",
         "shortcuts.filter.all": "All",
         "shortcuts.filter.changed": "Changed",
         "shortcuts.filter.label": "Shortcuts to list",
