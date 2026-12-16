@@ -78,35 +78,6 @@ export function msAtCount(clock: CountClock, c: number): number {
 }
 
 /**
- * The count clock `seconds` before count clock `c`, through the tempo map: a
- * moment that far back in time, however many counts that is on either side
- * of a tempo change. Before the first count and past the last, the clock
- * runs on at that count's tempo, so the answer may be below 0.
- */
-export function countBefore(
-    clock: CountClock,
-    c: number,
-    seconds: number,
-): number {
-    const n = clock.counts;
-    if (n === 0) return c - seconds / secondsPerCount(clock, 0);
-    const b = clock.boundariesMs;
-    const first = secondsPerCount(clock, 0) * 1000;
-    const last = secondsPerCount(clock, n - 1) * 1000;
-    // the time at c, running on past either end
-    const at =
-        c < 0
-            ? b[0] + c * first
-            : c > n
-              ? b[n] + (c - n) * last
-              : msAtCount(clock, c);
-    const ms = at - seconds * 1000;
-    if (ms < b[0]) return (ms - b[0]) / first;
-    if (ms > b[n]) return n + (ms - b[n]) / last;
-    return countAt(clock, ms, c);
-}
-
-/**
  * How long count `k` lasts, s: its tempo's beat, the last count's past the
  * end, and 120 bpm for a count with none.
  */

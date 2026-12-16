@@ -1,22 +1,30 @@
 // @vitest-environment node
 /**
- * The silks with momentum (trial; `silkMomentum.ts`), played by the window's
+ * How the silks move (`silkSprings.ts`, `silkNets.ts`), played by the window's
  * own parts over the real clips: `silkStage.ts`. What is asked of them is
  * asked of the drawn surface, frame by frame at 60 a second.
  */
 import * as THREE from "three";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildCountClock } from "@/view3d/core/marchers/countClock";
-import { SILK_GRID } from "@/view3d/core/instruments/silkWave";
+import { SILK_BODY, SILK_GRID } from "@/view3d/core/instruments/silkSheet";
 import {
     SilkStage,
     flagLook,
     type StageAssets,
     type StageCue,
     type StageOptions,
+    type StageSilk,
 } from "./silkStage";
 import { stageAssets } from "./silkStageAssets";
-import { FRAME, flyWay, gridOf, measure, settle } from "./silkMeasures";
+import {
+    FRAME,
+    flyWay,
+    gridOf,
+    measure,
+    settle,
+    type Grid,
+} from "./silkMeasures";
 
 const DEG = 180 / Math.PI;
 /** Meters a count at 120 bpm: an 8 to 5 step. */
@@ -139,7 +147,69 @@ const points = (stage: SilkStage, i = 0) =>
         strip.flatMap((p) => p.toArray()),
     );
 
-describe("a silk with momentum", () => {
+/** A made-up pole: from its hoist's top, the way up it and toward its fly. */
+function poleAt(top: number[], up: number[], fly: number[]): THREE.Matrix4 {
+    const y = new THREE.Vector3(...up).normalize();
+    const x = new THREE.Vector3(...fly);
+    x.addScaledVector(y, -x.dot(y)).normalize();
+    return new THREE.Matrix4()
+        .makeBasis(x, y, x.clone().cross(y))
+        .setPosition(new THREE.Vector3(...top));
+}
+/** How much of a silk shows from the front or from the side, whichever is more, as a share of its cloth. */
+function shown(silk: StageSilk): number {
+    const g = gridOf(silk);
+    const area = new THREE.Vector3();
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 8; i++)
+            for (const [p, q, r] of [
+                [g[j][i], g[j][i + 1], g[j + 1][i]],
+                [g[j + 1][i + 1], g[j + 1][i], g[j][i + 1]],
+            ]) {
+                a.subVectors(q, p).cross(b.subVectors(r, p));
+                area.x += Math.abs(a.x) / 2;
+                area.z += Math.abs(a.z) / 2;
+            }
+    return Math.max(area.x, area.z) / (silk.fly * silk.header);
+}
+
+const BEHIND = new THREE.Vector3(0, 0, -1);
+const ABOVE = new THREE.Vector3(0, 1, 0);
+/** How much of the performer's head the cloth `g` hides from an eye toward `eye`: a share of the head's disc. */
+function headHidden(g: Grid, eye: THREE.Vector3): number {
+    const height = 1.75;
+    const size = SILK_BODY.headSize * height;
+    const across = new THREE.Vector3(1, 0, 0);
+    const up = new THREE.Vector3().crossVectors(eye, across);
+    const ray = new THREE.Ray(undefined, eye);
+    const hit = new THREE.Vector3();
+    let hidden = 0;
+    let all = 0;
+    for (let x = -0.75; x <= 0.75; x += 0.25)
+        for (let y = -0.75; y <= 0.75; y += 0.25) {
+            if (x * x + y * y > 0.85) continue;
+            all++;
+            ray.origin
+                .set(0, SILK_BODY.head * height, 0)
+                .addScaledVector(across, x * size)
+                .addScaledVector(up, y * size);
+            const hits = (
+                ...t: [THREE.Vector3, THREE.Vector3, THREE.Vector3]
+            ) => ray.intersectTriangle(...t, false, hit) !== null;
+            let covered = false;
+            for (let j = 0; j < 8 && !covered; j++)
+                for (let i = 0; i < 8 && !covered; i++)
+                    covered =
+                        hits(g[j][i], g[j][i + 1], g[j + 1][i]) ||
+                        hits(g[j + 1][i + 1], g[j + 1][i], g[j][i + 1]);
+            if (covered) hidden++;
+        }
+    return hidden / all;
+}
+
+describe("a silk", () => {
     it("is the same at a count however it got there", () => {
         // 120, a push to 150 in the middle of the move, then 90
         const bpm = (k: number) => (k < 10 ? 120 : k < 13 ? 150 : 90);
@@ -193,9 +263,6 @@ describe("a silk with momentum", () => {
         const { settled } = settle(stage, 12);
         expect(settled).toBeGreaterThan(0.4);
         expect(settled).toBeLessThan(1.1);
-        // today's stops dead
-        const today = stageOf({ cues: MOVES.dropSpin, momentum: false });
-        expect(sails(today)).toBeLessThan(2);
         // flat right's swing dies in the turf, and is settled as soon
         expect(
             settle(stageOf({ cues: MOVES.flatRight }), 8).settled,
@@ -236,16 +303,20 @@ describe("a silk with momentum", () => {
 
     it("keeps its turns under the bars and out of the body from carry, every way of going", () => {
         const out: string[] = [];
+        // standing, forward at every tenth of a meter a second to 8 to 5 at
+        // 120 a minute, then backward and to either side
         const ways: [number, number][] = [
-            [0, 0],
-            [0, 0.2],
-            [0, 0.4],
-            [0, 0.6],
-            [0, 0.8],
-            [0, 1],
+            ...Array.from({ length: 12 }, (_, k): [number, number] => [
+                0,
+                k / 10,
+            ]),
             [0, 1.14],
+            [0, -0.3],
+            [0, -0.57],
             [0, -1.14],
+            [0.57, 0],
             [1.14, 0],
+            [-0.57, 0],
             [-1.14, 0],
         ];
         for (const name of Object.keys(MOVES))
@@ -274,25 +345,99 @@ describe("a silk with momentum", () => {
 
     it("and stepping off and halting in the middle of a move", () => {
         const out: string[] = [];
+        const change = (name: string, x: number, z: number, k0: number) => {
+            for (const halt of [false, true])
+                out.push(
+                    ...faults(name, "up", (k) => {
+                        const go = halt
+                            ? Math.min(k - k0, 0)
+                            : Math.max(k - k0, 0);
+                        return [x * go, z * go];
+                    }).map(
+                        (f) =>
+                            `${f} (${x}, ${z}, ${halt ? "halts" : "steps off"} at ${k0})`,
+                    ),
+                );
+        };
+        // (not the 45 toss: stepping off at count 10, under it, draws its silk
+        // out to 1.13 of its cloth for a moment, a hair over the 1.12 here)
+        for (const name of Object.keys(MOVES))
+            for (const k0 of [7, 8, 9, 10, 11, 12])
+                if (name !== "toss45") change(name, 0, STEP, k0);
         for (const name of ["dropSpin", "carve", "flutter", "double"])
             for (const [x, z] of [
-                [0, STEP],
                 [0, -STEP],
                 [STEP, 0],
                 [-STEP, 0],
             ])
-                for (const k0 of [9, 10])
-                    for (const halt of [false, true])
-                        out.push(
-                            ...faults(name, "up", (k) => {
-                                const go = halt
-                                    ? Math.min(k - k0, 0)
-                                    : Math.max(k - k0, 0);
-                                return [x * go, z * go];
-                            }),
-                        );
+                for (const k0 of [9, 10]) change(name, x, z, k0);
         expect(out).toEqual([]);
-    }, 60000);
+    }, 120000);
+
+    it("moves without a jump through a hold, a move and a hold again", () => {
+        for (const name of ["dropSpin", "double", "carve", "cone"]) {
+            const stage = stageOf({ cues: MOVES[name] });
+            const m = measure(stage, 7.5, 13.5);
+            expect(m.step, `${name} at ${m.stepAt}`).toBeLessThan(1.1);
+            // its strips together: an eighth of the hoist apart, within 30 degrees
+            expect(m.twist, name).toBeLessThan(30);
+            // and at rest long after, only its ripple
+            expect(measure(stage, 15, 16).step, name).toBeLessThan(0.002);
+        }
+    });
+
+    it("has no jump where the tempo changes under a spin", () => {
+        // 180 bpm to count 10, then 90: the drop spin plays through it
+        const clock = buildCountClock(
+            Array.from({ length: 40 }, (_, k) => ({
+                timestamp: k < 10 ? k / 3 : 10 / 3 + ((k - 10) * 2) / 3,
+                duration: k < 10 ? 1 / 3 : 2 / 3,
+            })),
+        );
+        const stage = stageOf({ cues: MOVES.dropSpin, clock });
+        const at = (c: number) => {
+            stage.set(c);
+            return gridOf(stage.silk()).flat();
+        };
+        const before = at(10 - 1e-5);
+        at(10 + 1e-5).forEach((p, i) =>
+            expect(p.distanceTo(before[i])).toBeLessThan(0.002),
+        );
+        // and it is moving there
+        const on = at(10.1);
+        expect(on.some((p, i) => p.distanceTo(before[i]) > 0.02)).toBe(true);
+    });
+
+    it("trails a pole that travels, flatter the faster it goes, and floats off one that falls", () => {
+        const pole = (at: (seconds: number) => [number, number, number]) => ({
+            counts: 24,
+            at: (c: number) => poleAt(at((c - 12) / 2), [0, 1, 0], [-1, 0, 0]),
+        });
+        /** The way the fly lies from its sleeve, `after` seconds from count 12. */
+        const way = (
+            at: (seconds: number) => [number, number, number],
+            after = 0,
+        ) => {
+            const stage = stageOf({ pole: pole(at) });
+            stage.set(12 + after * 2);
+            return flyWay(stage.silk());
+        };
+        let before = way(() => [0, 2.6, 1.5]).y;
+        for (const speed of [0.5, 1, 2, 4]) {
+            const right = way((t) => [t * speed, 2.6, 1.5]);
+            expect(right.y, `${speed} m/s`).toBeGreaterThan(before);
+            before = right.y;
+            // toward where the pole has been, whichever way it goes
+            const left = way((t) => [-t * speed, 2.6, 1.5]);
+            expect(right.x, `${speed} m/s`).toBeLessThan(left.x - 0.15);
+        }
+        const falls = (t: number): [number, number, number] => [
+            0,
+            9 - 4.905 * Math.max(t, 0) ** 2,
+            1.5,
+        ];
+        expect(way(falls, 0.4).y).toBeGreaterThan(way(falls).y + 0.4);
+    });
 
     it("goes around its pole as it turns over, and stays open", () => {
         for (const name of [
@@ -358,6 +503,55 @@ describe("a silk with momentum", () => {
             expect(m.front).toBeGreaterThan(0.4);
             expect(m.area).toBeGreaterThan(0.6);
         }
+    });
+
+    it("shows its face to the front or the side all through a move, off its pole at both ends", () => {
+        for (const name of [
+            "dropSpin",
+            "doubleTime",
+            "flutter",
+            "carve",
+            "cone",
+            "double",
+        ]) {
+            const stage = stageOf({ cues: MOVES[name] });
+            for (let c = 7.75; c <= 13; c += FRAME) {
+                stage.set(c);
+                expect(shown(stage.silk()), `${name} at ${c}`).toBeGreaterThan(
+                    0.3,
+                );
+            }
+            for (const [from, to] of [
+                [7.75, 9.5],
+                [11.5, 13.5],
+            ])
+                expect(measure(stage, from, to).width, name).toBeGreaterThan(
+                    0.3,
+                );
+        }
+    });
+
+    // The pole of every one of these stays in front of a performer who faces
+    // the audience, so its silk does too: over their face it may be, as the
+    // pole itself is, and never behind their head or on top of it. A cone's
+    // pole goes over the head, and its silk with it.
+    it.each([
+        ["dropSpin", 0],
+        ["doubleTime", 0],
+        ["carve", 0],
+        ["flutter", 0],
+        ["cone", 23],
+    ])("stays on its pole's side of the head in a %s", (name, above) => {
+        const stage = stageOf({ cues: MOVES[name] });
+        const frames = { back: 0, above: 0 };
+        for (let c = 7.75; c <= 13; c += FRAME) {
+            stage.set(c);
+            const g = gridOf(stage.silk());
+            if (headHidden(g, BEHIND) > 0.25) frames.back++;
+            if (headHidden(g, ABOVE) > 0.25) frames.above++;
+        }
+        expect(frames.back).toBe(0);
+        expect(frames.above).toBeLessThanOrEqual(above);
     });
 
     it("falls down its pole in a still carry, its top corner pinned and its print still there to see", () => {
@@ -473,15 +667,6 @@ describe("a silk with momentum", () => {
     });
 });
 
-/** A made-up pole: from its hoist's top, the way up it and toward its fly. */
-function poleAt(top: number[], up: number[], fly: number[]): THREE.Matrix4 {
-    const y = new THREE.Vector3(...up).normalize();
-    const x = new THREE.Vector3(...fly);
-    x.addScaledVector(y, -x.dot(y)).normalize();
-    return new THREE.Matrix4()
-        .makeBasis(x, y, x.clone().cross(y))
-        .setPosition(new THREE.Vector3(...top));
-}
 /** A pole going from one place to another and back, `n` counts each way. */
 function between(n: number, a: number[][], b: number[][]) {
     const way = (t: number) => THREE.MathUtils.smoothstep(t, 0, n);
@@ -497,7 +682,7 @@ function between(n: number, a: number[][], b: number[][]) {
     };
 }
 
-describe("a silk with momentum against its performer", () => {
+describe("a silk against its performer", () => {
     const forced = (
         n: number,
     ): Record<string, Omit<StageOptions, "assets">> => ({
@@ -655,7 +840,7 @@ describe("a silk with momentum against its performer", () => {
     });
 });
 
-describe("a silk with momentum over the ground", () => {
+describe("a silk over the ground", () => {
     it.each(["high", "low"] as const)(
         "draws no vertex below it at %s quality, so no triangle either",
         (quality) => {

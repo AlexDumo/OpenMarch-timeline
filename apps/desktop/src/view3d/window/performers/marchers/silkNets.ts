@@ -1,11 +1,9 @@
 // cspell:words glsl
 /**
- * The silks with momentum (trial; props-spec.md section 7, "Silk with
- * momentum"), for a `SilkSet` drawn that way: each silk's springs
- * (`silkSprings.ts`) replayed from where its pole was over the last 2 to 4
- * seconds, and laid out for the shader (`silkNet.ts`) in one small float
- * texture. Today's silks (`silkDrive.ts`) are drawn unless the development
- * switch (`silkSwitch.ts`) says otherwise.
+ * A `SilkSet`'s silks at a count (props-spec.md section 7): each one's
+ * springs (`silkSprings.ts`) replayed from where its pole was over the last 2
+ * to 4 seconds, and laid out for the shader (`silkNet.ts`) in one small float
+ * texture.
  *
  * What a silk does at a count depends on the count alone: the past it reads
  * ({@link SilkHistory}) is the show's, at the moment asked for, not what was
@@ -28,7 +26,7 @@ import {
     writeSilkNet,
     type SilkNetMore,
 } from "@/view3d/core/instruments/silkNet";
-import { silkFrameAt, type SilkBind } from "./silkPole";
+import { silkFrameAt, silkSpace, silkSpaceAt, type SilkOf } from "./silkPole";
 import type { MarcherQuality } from "./marcherBodies";
 import type { SilkBones } from "./silkSet";
 
@@ -39,7 +37,7 @@ export const SILK_NETS_PER_ROW = 60;
 export const silkNetFor = (quality: MarcherQuality) =>
     quality === "low" ? SILK_NET_LOW : SILK_NET;
 
-/** The show's past, for the silks with momentum: everything at any moment, whatever is drawn now. */
+/** The show's past, for the silks: everything at any moment, whatever is drawn now. */
 export interface SilkHistory {
     /** The count clock at show time `seconds`; the first or last count outside the show. */
     countAt(seconds: number): number;
@@ -51,15 +49,6 @@ export interface SilkHistory {
     hornAt?(slot: number, count: number): ChannelPlay | null | undefined;
     /** Changes when the slot's past is another one: a piece picked up, a podium stepped onto. */
     key?(slot: number): number;
-}
-
-/** What a silk is, as `SilkSet` has it. */
-export interface SilkOf {
-    slot: number;
-    /** The bare pole below it, m. */
-    bare: number;
-    /** `aSilk`: (fly, header, mirror, bone index); and its frame. */
-    values: SilkBind & { aSilk: ArrayLike<number> };
 }
 
 /** The arms' bones, and where their joints are in those bones' bind pose. */
@@ -105,7 +94,7 @@ interface Kept {
     key: number;
 }
 
-export class SilkMomentum {
+export class SilkNets {
     readonly springs: SilkSprings;
     /** The silks as the shader reads them (`writeSilkNet`). */
     readonly data: Float32Array;
@@ -121,15 +110,16 @@ export class SilkMomentum {
     /** The silk's frame at the moment solved for. */
     private readonly now = new Float32Array(16);
     private readonly motion = new Float64Array(3);
+    /** The performer as that frame has them. */
+    private readonly space = silkSpace();
     private readonly more: SilkNetMore & {
         body: number[];
-        side: number[];
-        down: number[];
         arms: Float64Array;
     } = {
-        body: [0, 0, 0, 0],
-        side: [1, 0, 0],
-        down: [0, -1, 0],
+        // (the space's feet, and how tall they are)
+        body: this.space.feet,
+        side: this.space.side,
+        down: this.space.down,
         air: 0,
         wavePhase: 0,
         arms: new Float64Array(24),
@@ -164,6 +154,17 @@ export class SilkMomentum {
             THREE.FloatType,
         );
         this.ends = new Float64Array(this.springs.nodes * 3);
+        // out flat until they are written
+        silks.forEach(({ values: { aSilk } }, i) => {
+            const { ends } = this;
+            for (let r = 0, o = 0; r < net.rows; r++)
+                for (let s = 1; s <= net.segments; s++, o += 3) {
+                    ends[o] = (aSilk[0] * s) / net.segments;
+                    ends[o + 1] = (-aSilk[1] * r) / (net.rows - 1);
+                }
+            writeSilkNet(this.data, i * this.floats, net, ends, this.more);
+        });
+        this.texture.needsUpdate = true;
         this.kept = silks.map(({ bare, values: { aSilk } }) => ({
             replay: this.springs.replay(),
             cloth: {
@@ -186,21 +187,20 @@ export class SilkMomentum {
 
     /**
      * Writes silk `i`, `silk`, as it is at show time `seconds` and count
-     * clock `count`. `seed` (`silkSeed`) is its own, so a band's silks don't all start
-     * their replays in one frame; `heading` and `scale` are its slot's now.
+     * clock `count`; `heading` and `scale` are its slot's now. Its seed is its
+     * own, so a band's silks don't all start their replays in one frame.
      */
     write(
         i: number,
         silk: SilkOf,
         seconds: number,
         count: number,
-        seed: number,
         wavePhase: number,
         bones: SilkBones,
         heading: number,
         scale: number,
     ): void {
-        const { slot, values } = silk;
+        const { slot, seed, values } = silk;
         const { history, motion, frame, now, more } = this;
         const k = this.kept[i];
         const key = history?.key?.(slot) ?? 0;
@@ -284,32 +284,9 @@ export class SilkMomentum {
 
     /** Takes the springs' ends, the performer's body and their arms from the performer's space into the silk's frame as it is now. */
     private toSilk(body: number): void {
-        const { now: m, ends, more } = this;
-        // the inverse of the frame's linear part
-        const a = m[0],
-            b = m[4],
-            c = m[8];
-        const d = m[1],
-            e = m[5],
-            f = m[9];
-        const g = m[2],
-            h = m[6],
-            i = m[10];
-        const A = e * i - f * h;
-        const B = f * g - d * i;
-        const C = d * h - e * g;
-        const det = a * A + b * B + c * C || 1;
-        const inv = [
-            A / det,
-            (c * h - b * i) / det,
-            (b * f - c * e) / det,
-            B / det,
-            (a * i - c * g) / det,
-            (c * d - a * f) / det,
-            C / det,
-            (b * g - a * h) / det,
-            (a * e - b * d) / det,
-        ];
+        const { now: m, ends, more, space } = this;
+        silkSpaceAt(m, space);
+        const inv = space.into;
         // (points from the frame's place; ways as they are)
         const into = (v: Float64Array, at: number) => {
             for (let o = 0; o < v.length; o += 3) {
@@ -328,19 +305,7 @@ export class SilkMomentum {
             into(more.arms, 1);
             into(this.springs.sides, 0);
         }
-        for (let r = 0; r < 3; r++) {
-            more.body[r] =
-                -inv[r * 3] * m[12] -
-                inv[r * 3 + 1] * m[13] -
-                inv[r * 3 + 2] * m[14];
-            more.side[r] = inv[r * 3];
-            more.down[r] = -inv[r * 3 + 1];
-        }
         more.body[3] = body;
-        for (const v of [more.side, more.down]) {
-            const l = Math.hypot(v[0], v[1], v[2]) || 1;
-            for (let r = 0; r < 3; r++) v[r] /= l;
-        }
     }
 
     /** Call once a frame's silks are written. */

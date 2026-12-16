@@ -1,11 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import {
-    buildCountClock,
-    countAt,
-    msAtCount,
-    countBefore,
-} from "../countClock";
+import { buildCountClock, countAt, msAtCount } from "../countClock";
 
 // beat 0 has no duration (the first page's start), then 4 at 120 bpm and 2 at 60
 const beats = [
@@ -58,38 +53,5 @@ describe("show time at a count", () => {
     it("clamps to the show's start and end", () => {
         expect(msAtCount(clock, -1)).toBe(0);
         expect(msAtCount(clock, 99)).toBe(4000);
-    });
-});
-
-describe("a moment before a count", () => {
-    it("goes back through the tempo map: the same time on either side of a tempo change", () => {
-        // 4 counts at 120 bpm, then 2 at 60 bpm: the change is at count 4
-        // inside one tempo
-        expect(countBefore(clock, 2, 0.3)).toBeCloseTo(1.4, 12);
-        expect(countBefore(clock, 5.5, 0.3)).toBeCloseTo(5.2, 12);
-        // just after the change, 0.3 s back is still in the fast counts
-        expect(countBefore(clock, 4.1, 0.3)).toBeCloseTo(3.6, 12);
-        // the time between is what was asked, wherever it lands
-        for (const c of [0.7, 3.9, 4, 4.05, 4.2, 4.4, 5.9])
-            for (const s of [0.12, 0.3])
-                expect(
-                    msAtCount(clock, c) -
-                        msAtCount(clock, countBefore(clock, c, s)),
-                ).toBeCloseTo(s * 1000, 9);
-        // and it has no jump at the change
-        expect(countBefore(clock, 4 - 1e-9, 0.3)).toBeCloseTo(
-            countBefore(clock, 4 + 1e-9, 0.3),
-            6,
-        );
-    });
-
-    it("runs on at the first and last tempo outside the show", () => {
-        expect(countBefore(clock, 0.1, 0.3)).toBeCloseTo(-0.5, 12);
-        expect(countBefore(clock, -1, 0.5)).toBeCloseTo(-2, 12);
-        // past the end, 60 bpm goes on
-        expect(countBefore(clock, 7, 0.5)).toBeCloseTo(6.5, 12);
-        expect(countBefore(clock, 6.2, 0.5)).toBeCloseTo(5.7, 12);
-        // no beats at all: 120 bpm
-        expect(countBefore(buildCountClock([]), 3, 0.25)).toBeCloseTo(2.5, 12);
     });
 });

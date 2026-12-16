@@ -1,45 +1,70 @@
 // @vitest-environment node
 // cspell:words highp swiftshader blocklist
 /**
- * The silk with momentum's GLSL against its TypeScript, by running both, as
- * `silkShader.test.ts` does today's: `silkNetLoad` and `silkNetPoint`
- * compiled in a headless Chromium's WebGL2 and read back through transform
- * feedback, next to `silkNetPoint` on the same texture. The silks are real
- * ones, caught in the middle of real moves, against the performer and on the
- * ground. Without a Chromium to launch it is skipped and says so.
+ * The silks' GLSL against its TypeScript, by running both: the shader's
+ * functions compiled in a headless Chromium's WebGL2 and read back through
+ * transform feedback, next to `silkNetPoint` and `silkFigurePoint` on the
+ * same texture. The 3D View's silks are real ones, caught in the middle of
+ * real moves, against the performer and on the ground; the figures' symbols
+ * are on poles every way up. Without a Chromium to launch it is skipped and
+ * says so.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import {
-    SILK_WAVE_SHADER,
+    SILK_SHEET_SHADER,
     silkCutIndex,
     silkCutProfiles,
-} from "@/view3d/core/instruments/silkWave";
+    silkPlanar,
+} from "@/view3d/core/instruments/silkSheet";
+import {
+    SILK_FIGURE_TEXELS,
+    silkFigurePoint,
+    silkFigureShader,
+    silkFigureWay,
+    writeSilkFigure,
+    type SilkFigurePose,
+} from "@/view3d/core/instruments/silkFigure";
 import {
     silkNetPoint,
     silkNetShader,
     silkNetTexels,
 } from "@/view3d/core/instruments/silkNet";
 import type { MarcherQuality } from "../marchers/marcherBodies";
-import { SILK_NETS_PER_ROW, silkNetFor } from "../marchers/silkMomentum";
+import { SILK_NETS_PER_ROW, silkNetFor } from "../marchers/silkNets";
+import { SILK_FIGURES_PER_ROW } from "../marchers/silkFigures";
 import { SilkStage, flagLook, type StageOptions } from "./silkStage";
 import { stageAssets } from "./silkStageAssets";
 
-const vertex = (quality: MarcherQuality) => /* glsl */ `#version 300 es
+/** A vertex shader that writes the point `point` works out, its normal and where it lies flat. */
+const vertex = (head: string, point: string) => /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
-${SILK_WAVE_SHADER}
-${silkNetShader(silkNetFor(quality), SILK_NETS_PER_ROW)}
-uniform highp sampler2D uDrive;
+${SILK_SHEET_SHADER}
+${head}
+uniform highp sampler2D uSilks;
 in vec4 aPoint; // u, v, the silk's place in the texture, its cut
 in vec4 aSize; // fly, header, mirror
 out vec3 oPos;
 out vec3 oNormal;
+out vec2 oPlanar;
 void main() {
-  silkNetLoad(uDrive, int(aPoint.z + 0.5));
-  silkNetPoint(aPoint.x, aPoint.y, aSize.xyz, aPoint.w, oPos, oNormal);
+  ${point}
+  oPlanar = silkPlanar(aPoint.x, aPoint.y, aPoint.w);
   gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 }`;
+/** The floats it writes a point. */
+const WRITES = 8;
+const netVertex = (quality: MarcherQuality) =>
+    vertex(
+        silkNetShader(silkNetFor(quality), SILK_NETS_PER_ROW),
+        `silkNetLoad(uSilks, int(aPoint.z + 0.5));
+  silkNetPoint(aPoint.x, aPoint.y, aSize.xyz, aPoint.w, oPos, oNormal);`,
+    );
+const figureVertex = vertex(
+    silkFigureShader(SILK_FIGURES_PER_ROW),
+    "silkFigurePoint(uSilks, int(aPoint.z + 0.5), aPoint.x, aPoint.y, aSize.xyz, aPoint.w, oPos, oNormal);",
+);
 
 interface Run {
     vertex: string;
@@ -70,7 +95,7 @@ function runInPage(r: Run): number[] | string {
     }
     gl.transformFeedbackVaryings(
         program,
-        ["oPos", "oNormal"],
+        ["oPos", "oNormal", "oPlanar"],
         gl.INTERLEAVED_ATTRIBS,
     );
     gl.linkProgram(program);
@@ -101,18 +126,18 @@ function runInPage(r: Run): number[] | string {
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.uniform1i(gl.getUniformLocation(program, "uDrive"), 0);
+    gl.uniform1i(gl.getUniformLocation(program, "uSilks"), 0);
     const n = r.points.length / 4;
     gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, gl.createBuffer());
     const feedback = gl.createBuffer();
     gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, feedback);
-    gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, n * 6 * 4, gl.STATIC_READ);
+    gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, n * 8 * 4, gl.STATIC_READ);
     gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, feedback);
     gl.enable(gl.RASTERIZER_DISCARD);
     gl.beginTransformFeedback(gl.POINTS);
     gl.drawArrays(gl.POINTS, 0, n);
     gl.endTransformFeedback();
-    const out = new Float32Array(n * 6);
+    const out = new Float32Array(n * 8);
     gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out);
     return Array.from(out);
 }
@@ -174,7 +199,90 @@ const CASES: {
 const US = [0, 0.03, 0.21, 0.34, 0.52, 0.77, 0.97];
 const VS = [0, 0.26, 0.5, 0.81, 1];
 
-describe("the silk with momentum's shader, run", () => {
+const PROFILES = silkCutProfiles();
+
+/** A symbol's pole: the way to the ground, where its performer stands, and the way across them, in the silk's frame. */
+const poseOf = (
+    down: number[],
+    feet: number[],
+    across: number[],
+    height: number,
+    header: number,
+): SilkFigurePose => ({
+    way: silkFigureWay(down, feet, header),
+    height,
+    down,
+    feet,
+    tall: 1.75,
+    across,
+});
+const SIX_FT = { fly: 1.37, header: 0.9, mirror: 1, cut: 0 };
+const SWING = {
+    fly: 66 * 0.0254,
+    header: 44 * 0.0254,
+    mirror: -1,
+    cut: silkCutIndex("swing"),
+};
+const FIGURES: (typeof SIX_FT & {
+    name: string;
+    at: number;
+    phase: number;
+    pose: SilkFigurePose;
+})[] = [
+    {
+        name: "an upright pole",
+        at: 0,
+        ...SIX_FT,
+        phase: 1.2,
+        pose: poseOf([0, -1, 0], [-0.4, -1.6, 0.1], [0, 0, 1], 1.7, 0.9),
+    },
+    {
+        name: "a leaning pole, its performer near",
+        at: 16,
+        ...SIX_FT,
+        phase: 2.1,
+        pose: poseOf(
+            [0.3, -0.9, 0.316],
+            [0.25, -1.3, 0.2],
+            [0.8, 0.267, 0.538],
+            1.6,
+            0.9,
+        ),
+    },
+    {
+        name: "a hoist that ends under the ground, by the legs",
+        at: SILK_FIGURES_PER_ROW - 1,
+        ...SIX_FT,
+        phase: 5.2,
+        pose: poseOf([0, -1, 0], [-0.1, -0.6, 0.05], [0.6, 0, 0.8], 0.6, 0.9),
+    },
+    {
+        name: "a level pole, a swing cut's mirror image",
+        at: SILK_FIGURES_PER_ROW * 2 + 5,
+        ...SWING,
+        phase: 0.3,
+        pose: poseOf([1, 0, 0], [1.3, -0.5, 0.2], [0, 0, 1], 1.3, SWING.header),
+    },
+];
+
+/** Whether the shader's floats `got` are the TypeScript's points, normals and places on the flat silk. */
+function agrees(
+    got: number[],
+    want: { where: string; p: number[]; n: number[]; flat: number[] }[],
+): void {
+    expect(got).toHaveLength(want.length * WRITES);
+    want.forEach(({ where, p, n, flat }, i) => {
+        const g = got.slice(i * WRITES, (i + 1) * WRITES);
+        const off = Math.hypot(g[0] - p[0], g[1] - p[1], g[2] - p[2]);
+        expect(off, where).toBeLessThan(1e-3);
+        const cos = g[3] * n[0] + g[4] * n[1] + g[5] * n[2];
+        expect(cos, where).toBeGreaterThan(0.9986);
+        expect(g[6], where).toBeCloseTo(flat[0], 4);
+        expect(g[7], where).toBeCloseTo(flat[1], 4);
+    });
+}
+
+describe("the silks' shaders, run", () => {
     let browser: Browser | null = null;
     let page: Page | null = null;
     let unavailable = "";
@@ -214,11 +322,11 @@ describe("the silk with momentum's shader, run", () => {
             const silks = CASES.map((c) => {
                 const stage = new SilkStage({ assets, quality, ...c.stage });
                 stage.set(c.count);
-                const { momentum, meshes } = stage.bodies.silkSet!;
+                const { nets, meshes } = stage.bodies.silkSet!;
                 const i = c.silk ?? 0;
                 const from = i * floats;
                 data.set(
-                    momentum!.data.subarray(from, from + floats),
+                    nets!.data.subarray(from, from + floats),
                     c.at * floats,
                 );
                 const a = meshes[0].geometry.attributes.aSilk.array;
@@ -235,7 +343,7 @@ describe("the silk with momentum's shader, run", () => {
             expect(silks.at(-1)!.mirror).toBe(-1);
             const got = page
                 ? await page.evaluate(runInPage, {
-                      vertex: vertex(quality),
+                      vertex: netVertex(quality),
                       points,
                       sizes,
                       data: Array.from(data),
@@ -245,47 +353,92 @@ describe("the silk with momentum's shader, run", () => {
                 : unavailable;
             if (typeof got === "string") {
                 // eslint-disable-next-line no-console -- a skipped check should say why
-                console.warn(`silkNetShader.test.ts skipped: ${got}`);
+                console.warn(`silkShaders.test.ts skipped: ${got}`);
                 ctx.skip();
                 return;
             }
-            const profiles = silkCutProfiles();
-            const p = [0, 0, 0];
-            const n = [0, 0, 0];
-            let k = 0;
-            CASES.forEach((c, i) => {
-                const { cut, ...size } = silks[i];
-                for (const u of US)
-                    for (const v of VS) {
+            const at = silks.flatMap(({ cut, ...size }, i) =>
+                US.flatMap((u) =>
+                    VS.map((v) => {
+                        const p = [0, 0, 0];
+                        const n = [0, 0, 0];
                         silkNetPoint(
                             u,
                             v,
-                            { ...size, cut: cut ? profiles[cut] : undefined },
+                            { ...size, cut: PROFILES[cut] },
                             data,
-                            c.at * floats,
+                            CASES[i].at * floats,
                             net,
                             p,
                             n,
                         );
-                        const o = k++ * 6;
-                        const where = `${c.name}, u ${u}, v ${v}`;
-                        expect(
-                            Math.hypot(
-                                got[o] - p[0],
-                                got[o + 1] - p[1],
-                                got[o + 2] - p[2],
-                            ),
+                        const where = `${CASES[i].name}, u ${u}, v ${v}`;
+                        return {
                             where,
-                        ).toBeLessThan(1e-3);
-                        expect(
-                            got[o + 3] * n[0] +
-                                got[o + 4] * n[1] +
-                                got[o + 5] * n[2],
+                            p,
+                            n,
+                            flat: silkPlanar(u, v, PROFILES[cut]),
+                        };
+                    }),
+                ),
+            );
+            agrees(got, at);
+        },
+    );
+
+    it(
+        "puts every point of a figure's symbol where the TypeScript does",
+        { timeout: 60000 },
+        async (ctx) => {
+            const floats = SILK_FIGURE_TEXELS * 4;
+            const rows = 3;
+            const data = new Float32Array(SILK_FIGURES_PER_ROW * rows * floats);
+            for (let k = 0; k < data.length; k++) data[k] = 3 + (k % 17);
+            const points: number[] = [];
+            const sizes: number[] = [];
+            const want = FIGURES.flatMap((f) => {
+                const { fly, header, mirror, cut, pose, phase } = f;
+                writeSilkFigure(data, f.at * floats, pose, phase);
+                return US.flatMap((u) =>
+                    VS.map((v) => {
+                        points.push(u, v, f.at, cut);
+                        sizes.push(fly, header, mirror, 0);
+                        const p = [0, 0, 0];
+                        const n = [0, 0, 0];
+                        const size = {
+                            fly,
+                            header,
+                            mirror,
+                            cut: PROFILES[cut],
+                        };
+                        silkFigurePoint(u, v, size, pose, phase, p, n);
+                        const where = `${f.name}, u ${u}, v ${v}`;
+                        return {
                             where,
-                        ).toBeGreaterThan(0.9986);
-                    }
+                            p,
+                            n,
+                            flat: silkPlanar(u, v, PROFILES[cut]),
+                        };
+                    }),
+                );
             });
-            expect(k).toBe(CASES.length * US.length * VS.length);
+            const got = page
+                ? await page.evaluate(runInPage, {
+                      vertex: figureVertex,
+                      points,
+                      sizes,
+                      data: Array.from(data),
+                      width: SILK_FIGURES_PER_ROW * SILK_FIGURE_TEXELS,
+                      height: rows,
+                  })
+                : unavailable;
+            if (typeof got === "string") {
+                // eslint-disable-next-line no-console -- a skipped check should say why
+                console.warn(`silkShaders.test.ts skipped: ${got}`);
+                ctx.skip();
+                return;
+            }
+            agrees(got, want);
         },
     );
 });

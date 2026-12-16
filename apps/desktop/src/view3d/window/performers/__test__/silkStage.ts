@@ -29,15 +29,6 @@ import {
 } from "@/view3d/core/marchers/equipmentSpans";
 import type { HornEvent } from "@/view3d/core/marchers/hornChannel";
 import type { HoldRef } from "@/view3d/core/guard";
-import {
-    silkGround,
-    silkPoint,
-    silkPlanar,
-} from "@/view3d/core/instruments/silkWave";
-import {
-    SILK_DRIVE_FLOATS,
-    readSilkDrive,
-} from "@/view3d/core/instruments/silkDrive";
 import { silkNetPoint } from "@/view3d/core/instruments/silkNet";
 import type { ChannelPlay } from "@/view3d/render/channelState";
 import type { HornRowSpec } from "@/view3d/render/channelBake";
@@ -60,7 +51,7 @@ import {
 } from "../marchers/marcherMotion";
 import { SilkMotion } from "../marchers/silkMotion";
 import { silkFrameAt } from "../marchers/silkPole";
-import { silkArmsOf } from "../marchers/silkMomentum";
+import { silkArmsOf } from "../marchers/silkNets";
 
 export interface StageAssets {
     body: LoadedBody;
@@ -90,7 +81,6 @@ export interface StageCue {
 
 export interface StageOptions {
     assets: StageAssets;
-    momentum?: boolean;
     quality?: MarcherQuality;
     clock?: CountClock;
     /** The position they hold to start with: a flag position's name, "up" by default (carry). */
@@ -267,7 +257,6 @@ export class SilkStage {
         }
         const bake = bakeForBodies(types, clips, "left", horn);
         this.bodies = new MarcherBodies(types, bake, [worn], quality);
-        this.bodies.setSilkMomentum(o.momentum ?? true);
         if (o.pole) {
             const row = bake.rows[POLE_ROW];
             this.polePlay = () => ({
@@ -305,8 +294,6 @@ export class SilkStage {
             plans,
             clock,
             this.bodies.silkSlots,
-            (s, c) => (pole ? pole(c) : this.motion.hornPlayAt(s, c)),
-            (s) => (pole ? [] : this.motion.hornEventsOf(s)),
             past,
         );
     }
@@ -339,7 +326,7 @@ export class SilkStage {
             this.placed,
             c,
             null,
-            this.silkMotion.update(c, closed),
+            this.silkMotion.update(c),
         );
     }
 
@@ -350,7 +337,7 @@ export class SilkStage {
         const a = (k: string, n: number) =>
             (g[k].array as Float32Array).subarray(i * n, i * n + n);
         const [fly, header, mirror, bone] = a("aSilk", 4);
-        const at = a("aDrive", 1)[0];
+        const at = a("aSilkAt", 1)[0];
         this.bodies.composer.boneInto(0, this.count, bone, this.bone);
         const m = new Float32Array(16);
         silkFrameAt(
@@ -365,32 +352,25 @@ export class SilkStage {
         const frame = new THREE.Matrix4().fromArray(m);
         const p = [0, 0, 0];
         const n = [0, 0, 0];
-        const { momentum } = set;
+        const nets = set.nets!;
         const size = { fly, header, mirror };
-        const d = momentum
-            ? null
-            : readSilkDrive(set.drives, at * SILK_DRIVE_FLOATS);
         return {
             frame,
             arms: this.arms(),
             fly,
             header,
             point: (u, v) => {
-                if (momentum)
-                    silkNetPoint(
-                        u,
-                        v,
-                        size,
-                        momentum.data,
-                        at * momentum.floats,
-                        momentum.springs.net,
-                        p,
-                        n,
-                    );
-                else silkPoint(u, v, { ...size, ...d! }, p, n);
-                const w = new THREE.Vector3(...p).applyMatrix4(frame);
-                if (!momentum) w.y = silkGround(w.y);
-                return w;
+                silkNetPoint(
+                    u,
+                    v,
+                    size,
+                    nets.data,
+                    at * nets.floats,
+                    nets.springs.net,
+                    p,
+                    n,
+                );
+                return new THREE.Vector3(...p).applyMatrix4(frame);
             },
         };
     }
@@ -414,5 +394,3 @@ export class SilkStage {
         this.bodies.dispose();
     }
 }
-
-export { silkPlanar };

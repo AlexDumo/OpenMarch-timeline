@@ -1,29 +1,28 @@
 // cspell:words highp
 /**
- * The surface of a silk with momentum (trial; props-spec.md section 7, "Silk
- * with momentum"): a smooth sheet through the ends of its springs
+ * The surface of a silk (props-spec.md section 7): a smooth sheet through the ends of its springs
  * (`silkSprings.ts`), evaluated per vertex. Between its strips the cloth
  * that has no room folds, a small wave runs out along it, and whatever the
  * bend would put inside the performer goes around them.
  *
  * Also how a silk is laid out for the shader ({@link writeSilkNet}). The
  * shader (`silkNetShader`) mirrors {@link silkNetPoint} line for line;
- * `silkNetShader.test.ts` runs the two on the same numbers. The silk frame,
- * the cuts, the artwork's place on the cloth and the ground are today's
- * (`silkWave.ts`). Pure: no three.js.
+ * `silkShaders.test.ts` runs the two on the same numbers. The silk frame, the
+ * cuts and the artwork's place on the cloth are `silkSheet.ts`'s. Pure: no
+ * three.js.
  */
 import {
     SILK_BODY,
-    SILK_CUT_SAMPLES,
     SILK_WAVE,
-    type SilkCutProfile,
-    type SilkDriveInput,
-} from "./silkWave";
+    silkEdges,
+    silkFloat as f6,
+    type SilkSize,
+} from "./silkSheet";
 import { SILK_LIMBS, type SilkNet } from "./silkSprings";
 
 /** The look of the cloth between the springs. First takes, tuned by eye. */
 export const SILK_CLOTH = {
-    /** The running wave's height, as a share of today's: at rest, and in full air. */
+    /** The running wave's height, as a share of `SILK_WAVE.amplitude`: at rest, and in full air. */
     ripple: [0.12, 0.4],
     /** The air at which it is full, m/s. */
     rippleAir: 2.5,
@@ -202,14 +201,13 @@ function offSheet(
 const SLOPE_U = 0.01;
 const SLOPE_DEPTH = 0.02;
 
-const DRIVE: SilkDriveInput = {
-    tops: [],
-    bottoms: [],
+/** The performer of the silk being drawn. */
+const BY = {
     down: [0, -1, 0],
-    drift: [0, 0, 0],
     body: [0, 0, 0, 0],
     side: [1, 0, 0],
 };
+const EDGES = [0, 1, 0, 0];
 
 /**
  * The silk's point at (u, v), u from the pole (0) to the fly (1) and v from
@@ -221,7 +219,7 @@ const DRIVE: SilkDriveInput = {
 export function silkNetPoint(
     u: number,
     v: number,
-    size: { fly: number; header: number; mirror: number; cut?: SilkCutProfile },
+    size: SilkSize,
     data: ArrayLike<number>,
     o: number,
     net: SilkNet,
@@ -231,9 +229,7 @@ export function silkNetPoint(
     const { fly: W, header: H } = size;
     const m = size.mirror < 0 ? -1 : 1;
     const b = o + net.rows * net.segments * 4;
-    const body = DRIVE.body as number[];
-    const side = DRIVE.side as number[];
-    const down = DRIVE.down as number[];
+    const { body, side, down } = BY;
     for (let k = 0; k < 4; k++) body[k] = data[b + k];
     for (let k = 0; k < 3; k++) {
         side[k] = data[b + 4 + k];
@@ -243,21 +239,8 @@ export function silkNetPoint(
     ARMS_AT.o = b + 12;
     const air = data[b + 7];
     const phase = data[b + 11];
-    // the Cut's top and bottom at u, and their slopes along u
-    let top = 0;
-    let bot = 1;
-    let dTop = 0;
-    let dBot = 0;
-    if (size.cut) {
-        const { cut } = size;
-        const f = Math.min(Math.max(u, 0), 1) * SILK_CUT_SAMPLES;
-        const i = Math.min(Math.floor(f), SILK_CUT_SAMPLES - 1);
-        const w = f - i;
-        top = cut.top[i] + w * (cut.top[i + 1] - cut.top[i]);
-        bot = cut.bottom[i] + w * (cut.bottom[i + 1] - cut.bottom[i]);
-        dTop = (cut.top[i + 1] - cut.top[i]) * SILK_CUT_SAMPLES;
-        dBot = (cut.bottom[i + 1] - cut.bottom[i]) * SILK_CUT_SAMPLES;
-    }
+    silkEdges(u, size.cut, EDGES);
+    const [top, bot, dTop, dBot] = EDGES;
     const depth = top + (1 - v) * (bot - top);
     const dDepth = dTop + (1 - v) * (dBot - dTop);
     const p = [0, 0, 0];
@@ -367,12 +350,10 @@ function offArms(p: number[], h: number, held: number): void {
     }
 }
 
-/** `silkClear` (`silkWave.ts`) with the head drawn up to its crown. */
+/** How far `p` is out of the performer's body (below 0 in it), and into `n` the way out of it there. */
 function clear(p: number[], n: number[]): number {
     const B = SILK_BODY;
-    const b = DRIVE.body!;
-    const { down } = DRIVE;
-    const side = DRIVE.side!;
+    const { body: b, down, side } = BY;
     const h = b[3];
     if (!(h > 0)) return 1e6;
     const up = [-down[0], -down[1], -down[2]];
@@ -437,7 +418,8 @@ function place(
     p[1] += z * ny;
     p[2] += z * nz;
     const held = Math.min(out / SILK_BODY.fade, 1);
-    if (DRIVE.body![3] > 0) offArms(p, DRIVE.body![3], held);
+    const { body: b, down: d } = BY;
+    if (b[3] > 0) offArms(p, b[3], held);
     const inside = clear(p, CLEAR);
     if (inside < 0) {
         for (let k = 0; k < 3; k++) p[k] -= inside * held * CLEAR[k];
@@ -446,10 +428,8 @@ function place(
         if (still < 0)
             for (let k = 0; k < 3; k++) p[k] -= still * held * CLEAR[k];
     }
-    if (!(DRIVE.body![3] > 0)) return;
+    if (!(b[3] > 0)) return;
     // above the ground its performer stands on, bending up from it
-    const b = DRIVE.body!;
-    const d = DRIVE.down;
     const high =
         (b[0] - p[0]) * d[0] + (b[1] - p[1]) * d[1] + (b[2] - p[2]) * d[2];
     const { ground, groundSoft } = SILK_CLOTH;
@@ -459,13 +439,11 @@ function place(
     for (let k = 0; k < 3; k++) p[k] -= up * d[k];
 }
 
-const f6 = (x: number) => x.toFixed(6);
-
 /**
  * The shader's copy of {@link silkNetPoint}, for silks on `net` laid out
  * `perRow` to a row of their texture: `silkNetLoad(tex, silk)` then
  * `silkNetPoint(u, v, size, cut, pos, normal)`. It goes after
- * `SILK_WAVE_SHADER`, whose cuts and body it uses.
+ * `SILK_SHEET_SHADER`.
  */
 // eslint-disable-next-line max-lines-per-function -- one shader
 export const silkNetShader = (net: SilkNet, perRow: number): string => {
@@ -475,7 +453,8 @@ export const silkNetShader = (net: SilkNet, perRow: number): string => {
     return /* glsl */ `
 vec3 silkEnds[${n}];
 vec4 silkArms[${2 * ARM_TEXELS}];
-SilkDrive silkBody;
+struct SilkPerformer { vec4 body; vec3 side; vec3 down; };
+SilkPerformer silkBody;
 float silkAir, silkWavePhase;
 void silkNetLoad(highp sampler2D tex, int silk) {
   ivec2 at = ivec2((silk % ${perRow}) * ${silkNetTexels(net)}, silk / ${perRow});
@@ -594,16 +573,10 @@ vec3 silkOffBody(vec3 p, float far) {
 }
 void silkNetPoint(float u, float v, vec3 size, float cut, out vec3 pos, out vec3 nrm) {
   const float DU = ${f6(SLOPE_U)}, DD = ${f6(SLOPE_DEPTH)};
-  const int SAMPLES = ${SILK_CUT_SAMPLES};
   float W = size.x, H = size.y, m = size.z < 0.0 ? -1.0 : 1.0;
-  float f = clamp(u, 0.0, 1.0) * float(SAMPLES);
-  int i = min(int(floor(f)), SAMPLES - 1);
-  int base = int(cut + 0.5) * (SAMPLES + 1);
-  vec2 cut0 = SILK_CUTS[base + i], cut1 = SILK_CUTS[base + i + 1];
-  vec2 tb = mix(cut0, cut1, f - float(i));
-  vec2 dtb = (cut1 - cut0) * float(SAMPLES);
-  float depth = tb.x + (1.0 - v) * (tb.y - tb.x);
-  float dDepth = dtb.x + (1.0 - v) * (dtb.y - dtb.x);
+  vec4 edges = silkEdges(u, cut);
+  float depth = edges.x + (1.0 - v) * (edges.y - edges.x);
+  float dDepth = edges.z + (1.0 - v) * (edges.w - edges.z);
   vec3 p = silkSheet(u, depth, H), pu = silkSheet(u + DU, depth, H), pd = silkSheet(u, depth + DD, H);
   vec3 e = pu - p, g = p - pd;
   vec3 n = cross(e, g);

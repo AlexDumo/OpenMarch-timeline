@@ -45,7 +45,6 @@ import {
 } from "@/view3d/core/marchers/hornChannel";
 import type { HeldHornEvent } from "@/view3d/core/marchers/equipmentSpans";
 import { hornPlay } from "./hornRows";
-import { pastHornEvent } from "@/view3d/core/instruments/silkDrive";
 import type { ChannelPlay, FeetPlay } from "@/view3d/render/channelState";
 import { feetPlayOf, upperBodySway } from "./upperBodySway";
 
@@ -595,23 +594,6 @@ export class MarcherMotion {
         return true;
     }
 
-    /**
-     * What slot `slot`'s Horn/Equipment channel plays at count clock
-     * `count`, whatever the count now: null for nothing of its own,
-     * undefined for a slot with no events, or when it held another piece
-     * then (`pastHornEvent`). For reading where its hands
-     * were a moment ago (the silks, `SilkMotionFrame.hornAt`).
-     */
-    hornPlayAt(slot: number, count: number): ChannelPlay | null | undefined {
-        const h = this.horns[slot];
-        if (!h || h.events.length === 0) return undefined;
-        const e = pastHornEvent(h.events, count, this.hornCursor[slot]);
-        // another piece was in hand then: as the channel is now
-        if (!e) return undefined;
-        const family = "held" in e ? e.family : h.family;
-        return family ? hornPlay(e, family, this.bodies.bake.rows) : null;
-    }
-
     /** The first event of the run in which slot `slot` holds the piece it holds now. */
     private runStart(slot: number): number {
         const events = this.horns[slot]?.events ?? [];
@@ -625,7 +607,8 @@ export class MarcherMotion {
     /**
      * What slot `slot`'s Horn/Equipment channel plays at count clock
      * `count`, the piece it holds now taken as held all along: before it was
-     * picked up, what it was picked up in. As {@link hornPlayAt} otherwise.
+     * picked up, what it was picked up in. Null for nothing of its own,
+     * undefined for a slot with no events.
      */
     heldPlayAt(slot: number, count: number): ChannelPlay | null | undefined {
         const h = this.horns[slot];
@@ -665,11 +648,6 @@ export class MarcherMotion {
     pastKey(slot: number): number {
         const at = this.cursor[slot];
         return this.runStart(slot) * 8 + (at < CLOSED ? -at : 0);
-    }
-
-    /** Every event of slot `slot`'s Horn/Equipment channel, in order (a hold's `to` is its `from`). */
-    hornEventsOf(slot: number): readonly { from: number; to: number }[] {
-        return this.horns[slot]?.events ?? [];
     }
 
     /**

@@ -1,9 +1,8 @@
 /**
- * The silk's momentum (trial; props-spec.md section 7, "Silk with
- * momentum"): how a silk lies at a moment, worked out from where its pole
- * has been over the last 2 to 4 seconds. Nothing is kept from one drawn
- * frame to the next, so a count gives the same silk played, scrubbed,
- * jumped to or exported.
+ * How a flag's silk moves (props-spec.md section 7): how it lies at a
+ * moment, worked out from where its pole has been over the last 2 to 4
+ * seconds. Nothing is kept from one drawn frame to the next, so a count
+ * gives the same silk played, scrubbed, jumped to or exported.
  *
  * The cloth is a few strips down the hoist, each a few segments out to the
  * fly. A segment's direction is on a spring that swings: it is pulled toward
@@ -24,9 +23,9 @@
  * so a performer who turns carries the pole through still air. Pure: no
  * three.js.
  */
-import { SILK_BODY } from "./silkWave";
+import { SILK_BODY } from "./silkSheet";
 
-/** How a silk with momentum moves. First takes, tuned by eye against real guard work, not measured cloth. */
+/** How a silk moves. First takes, tuned by eye against real guard work, not measured cloth. */
 export const SILK_SPRINGS = {
     /** The replay's step, s, and how many at least a whole replay takes: 2 s, longer than a swing lasts. */
     step: 0.025,
@@ -112,7 +111,7 @@ export const SILK_SPRINGS = {
 } as const;
 
 /**
- * What a silk with momentum goes around besides `SILK_BODY`'s trunk and legs,
+ * What a silk goes around besides `SILK_BODY`'s trunk and legs,
  * as shares of the performer's height unless in meters: the head, a ball
  * drawn from down in the shoulders up to the crown and carried a little back,
  * and the arms, round along their bones. (As wide at the neck as it is at

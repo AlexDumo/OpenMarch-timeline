@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { SILK_LIMBS } from "@/view3d/core/instruments/silkSprings";
-import { SILK_BODY } from "@/view3d/core/instruments/silkWave";
+import { SILK_BODY } from "@/view3d/core/instruments/silkSheet";
 import type { SilkStage, StageSilk } from "./silkStage";
 
 /** Counts a frame, 60 a second at 120 bpm. */

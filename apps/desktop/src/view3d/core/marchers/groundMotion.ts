@@ -53,24 +53,9 @@ export function groundDistanceAt(track: GroundTrack, c: number): number {
 }
 
 /**
- * The ground speed at count clock `c`: each count's speed at its middle,
- * linear between, so a silk eases into a move instead of jumping at the
- * count boundary.
- */
-export function groundSpeedAt(track: GroundTrack, c: number): number {
-    const s = track.speed;
-    const K = s.length;
-    if (K === 0 || !(c >= 0) || c > K) return 0;
-    const m = Math.min(Math.max(c - 0.5, 0), K - 1);
-    const k = Math.min(Math.floor(m), K - 1);
-    const next = Math.min(k + 1, K - 1);
-    return s[k] + (m - k) * (s[next] - s[k]);
-}
-
-/**
  * The ground velocity at count clock `c`, (x, z) in m/s into `out`: each
- * count's at its middle, linear between, as {@link groundSpeedAt} eases the
- * speed. Through a corner it passes below either leg's speed.
+ * count's at its middle, linear between, so a silk eases into a move instead
+ * of jumping at the count boundary. Through a corner it passes below either leg's speed.
  */
 export function groundVelocityAt(
     track: GroundTrack,
@@ -87,25 +72,4 @@ export function groundVelocityAt(
     out[0] = v[k * 2] + (m - k) * (v[next * 2] - v[k * 2]);
     out[1] = v[k * 2 + 1] + (m - k) * (v[next * 2 + 1] - v[k * 2 + 1]);
     return out;
-}
-
-const wrapAngle = (a: number) =>
-    a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-
-/** The window the turn rate is measured over, in counts either side. */
-export const TURN_RATE_SPAN = 0.05;
-
-/**
- * The turn rate at count clock `c`, rad/s: the heading's central
- * difference over {@link TURN_RATE_SPAN} counts either side.
- */
-export function turnRateAt(
-    heading: (c: number) => number,
-    c: number,
-    secondsPerCount: (k: number) => number,
-): number {
-    const e = TURN_RATE_SPAN;
-    const s = secondsPerCount(Math.max(0, Math.floor(c)));
-    if (!(s > 0)) return 0;
-    return wrapAngle(heading(c + e) - heading(c - e)) / (2 * e * s);
 }

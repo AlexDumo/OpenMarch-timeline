@@ -18,7 +18,6 @@
 // --step 0.25 shoots quarter counts; --start and --end (counts from the first click) cut the range.
 // --views front,side,back,figure picks the rows; figure is the performer from straight above, the silk
 // laid out as a 2D figure's is, 3.2 m across.
-// --silk momentum draws a flag's silk with momentum (trial; silkSwitch.ts).
 // Without --url it serves the page itself for the run. --software draws with SwiftShader.
 /* eslint-disable no-console -- a command-line script: it reports to the terminal */
 import fs from "node:fs";
@@ -54,7 +53,6 @@ const out = path.resolve(opt("out", `${move}-L${length}-${bpm}bpm.png`));
 const zoom = opt("zoom", "fit");
 const views = opt("views", "front,side").split(",");
 const query = new URLSearchParams({ piece, move, length, bpm, feet, zoom });
-if (opt("silk")) query.set("silk", opt("silk"));
 if (opt("from")) query.set("from", opt("from"));
 if (opt("to")) query.set("to", opt("to"));
 if (turns) query.set("turns", turns);
