@@ -434,49 +434,42 @@ First take, 2026-12-14; the coordinator's call, not an owner ruling.
 
 ## With the silk on
 
-Looked at in the scrub page, 2026-12-14, and again 2026-12-15 with the silk
-that goes by its pole's side of the performer (props-spec section 7). These
-notes are for a performer standing still. Marching, the air of the travel
-still carries the silk back over the performer, most in a drop spin and a
-flutter.
+Looked at in the app, 2026-12-15, every move standing and marching 8 to 5 at
+120 bpm, the later ones at 160, with the silk that has momentum
+([props-spec.md](../props-spec.md) section 7). The earlier silk and its notes
+are gone. It carries on past each stop, swings back and settles over the next
+count or so, and goes around the performer where a pole brings it to them.
 
-- Double time: the silk wraps close round the pole and crosses in front of
-  the chest and face on each turn. It reads as a fast spin.
-- Flutter: the pole stands in front of the face, so the silk is across the
-  face from the front for most of each eight.
-- Cone and carve, looked at again for the silk crossing the face
-  (2026-12-14). In both it is the silk trailing the pole, not the pole. In
-  the cone the silk hangs in front of the face through the first count, and
-  passes over the top of the head in the third and fourth; the tab is at the
-  height of the head because the cone starts in front angle. In the carve it
-  is flung up in front of the face as the tip falls. The carve was tried
-  3 in and 2 in further forward: the left arm flips on the way into a slam
-  (148 and 161 degrees in a sample). 1 in forward passes and changes nothing
-  to the eye, so both are as they were.
-- Flutter at 32 degrees (2026-12-14): the silk swings out wide to the side
-  the tip leaves and is flung across as the pole snaps through the middle,
-  so it reads as the pole's move. It still crosses the face each time
-  through the middle.
-- Drop spin out of carry, its first quarter count (2026-12-14, looked at
-  because the silk goes thin from the front there). The pole stays in the
-  plane across the body: its tab goes 12 in toward the center line, 2 in
-  up and 3 in forward, mostly across the pole's length, and the silk's
-  face stays to the front. It does not slide along its own length. The
-  turn starts slow and then runs half again faster than the spin for an
-  eighth of a count (2, 10, 17 and 17 degrees in the first four sixteenths
-  of a count, 11 from there). The silk going edge on to the front there is
-  the cloth's. It stays in front of the performer, not over the head.
-- Cone: clean. The silk streams behind the pole all the way round.
-- Carve: at the bottom of each swoop the silk sweeps past in front of the
-  legs, clear of them. On the even counts it hangs from the level pole to
-  the ground.
-- The flats (2026-12-15): the 54 in fly still reaches the turf, and 5 to 7
-  in of it lies there once it has settled (7 to 9 in when the flats were at
-  the waist). The owner, the same day: some silk on the ground in a flat is
-  fine.
-- 45 toss: the silk stays in front of the performer as the pole comes down.
-  It stands above the pole at the catch and falls forward to its hang over
-  the next count.
+- Carry: the silk falls down the pole to the performer's right, 55 degrees
+  below level, clear of them. Marching it opens and lies back beside them.
+- Drop spin: as the pole first comes level the silk crosses in front of the
+  chest and the lower face, then it passes in front of the legs, its lower
+  edge close to the turf. When the pole stops it is carried up out to the
+  side and falls back.
+- Double time: on each turn the silk flies out to the right at full width,
+  then folds in front of the legs and opens again. It reads as a fast spin.
+  Marching, it still flies ahead of its pole as it turns.
+- Flutter: the pole stands in front of the face, and each time it snaps
+  across the silk folds narrow beside it and opens on the other side. The
+  snap reads as the pole's move.
+- Flutter and the carve were set with the earlier silk: the flutter at 32
+  degrees each way, and the carve's hands no further forward, since 2 in and
+  3 in flip the left arm on the way into a slam (148 and 161 degrees in a
+  sample) and 1 in changes nothing to the eye. Both still hold.
+- Cone: the silk trails the pole all the way round, above the performer's
+  head, and crosses the face only in the first count.
+- Carve: the silk crosses the chest and face as the tip falls, then sweeps
+  past in front of the legs. Where the pole is level it hangs from it.
+- The flats: it swings in under the pole and hangs as a curtain, about 7 in
+  of the 4 ft 6 in fly on the turf. The owner, the same day: some silk on the
+  ground in a flat is fine.
+- A slam: it hangs from the low pole with its corner along the turf.
+- Toss: the silk trails the pole up and down, and comes into the catch above
+  it and falls forward over the next count.
+- 45 toss: the silk comes down over the raised hand and in front of the head
+  before the catch, and the fingers show through it for a few frames.
+- Parallel toss and pop: the silk goes over with the pole and hangs below it
+  again at the catch, with no flip over the pole.
 
 ## For the owner to look at
 

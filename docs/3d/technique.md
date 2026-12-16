@@ -422,6 +422,15 @@ per height class, loaded only for a show with percussion.
   total and that some silk lying on the ground in a flat is fine. This is
   the flag's rule only: "leave rifle and sabre flats where they are" (owner,
   2026-12-15), at the waist.
+- **A flag's silk has momentum** (owner, 2026-12-15): it "needs some
+  movement and should have some physics". It carries on past a stop, swings
+  back and settles, and it isn't to look "a bit stiff". "If it ever hits the
+  body it adjusts appropriately to it (it shouldn't but if it does)." It
+  must not flip over the pole when a toss is let go: it goes around. "The
+  flag can't go into the ground", though some silk lying on it in a flat is
+  fine, as above. Standing still in carry it falls most of the way down its
+  pole, 55 degrees below level. How it is done:
+  [props-spec.md](props-spec.md) section 7.
 - A rifle toss trades the hands over and under (owner, 2026-12-11). It
   leaves the hands in left flat's grips and is caught in right flat's
   (`RIFLE_GRIPS` in `core/guard/rifle.ts`, one definition for both the

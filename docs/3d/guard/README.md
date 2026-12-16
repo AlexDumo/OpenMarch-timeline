@@ -695,12 +695,10 @@ it so in a comment on the move and with a dated line in
   count 2; that needs keys before a spin's loop ([flag.md](flag.md)).
 - **`ON.tab` (0.345 m, `flag.ts`) assumes the default silk header.** Another
   silk shape moves the tape the drop spin turns about.
-- **The silk follows the pole without folding** (`silkWave.ts`,
-  `silkDrive.ts`; [props-spec.md](../props-spec.md) section 7): it hangs
-  toward the ground, trails the pole and settles, and stops at the ground,
-  but it does not wrap the pole or avoid the performer, so it passes through
-  the body in a drop spin. It reads the pole from the baked rows alone:
-  `MoveSample.turnRate` and a spin's `plane` still have no consumer.
+- **The silk reads the pole from the baked rows alone**
+  ([props-spec.md](../props-spec.md) section 7): it swings, settles and goes
+  around the performer by itself, so `MoveSample.turnRate` and a spin's
+  `plane` still have no consumer.
 - **The head tips 25 degrees during a toss** in `ready`, an absolute pitch.
   The default is 15.
 - **A hold's `on` is a guess** from the wrist's place (see above).
