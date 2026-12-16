@@ -631,11 +631,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                       showPlans,
                       clock,
                       marcherBodies.silkSlots,
-                      // where the hands were a moment ago, across a change of move
-                      motion
-                          ? (slot, c) => motion.hornPlayAt(slot, c)
-                          : undefined,
-                      motion ? (slot) => motion.hornEventsOf(slot) : undefined,
+                      motion,
                   )
                 : null,
         [marcherBodies, showPlans, clock, motion],
@@ -1067,7 +1063,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 );
                 // bass drums look to the front from where they finally face
                 motion?.writeHeads(headings, players);
-                const silks = silkMotion?.update(c, closed) ?? null;
+                const silks = silkMotion?.update(c) ?? null;
                 withoutHidden(() =>
                     marcherBodies.writeFrame(
                         xz,

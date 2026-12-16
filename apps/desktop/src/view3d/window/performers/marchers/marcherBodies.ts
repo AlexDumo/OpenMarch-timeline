@@ -342,7 +342,9 @@ export class MarcherBodies {
     /** The instruments, one group per look, near and far detail (`hornSet.ts`). */
     private readonly horns: HornSet | null;
     /** The flags' silks, one cloth mesh per tier (`silkSet.ts`). */
-    private readonly silks: SilkSet | null;
+    private silks: SilkSet | null;
+    /** Builds the silks, as the 3D View's or as 2D figures' (`setFigureSilks`). */
+    private readonly silksOf: (figure: boolean) => SilkSet;
     /** The shakos' plumes, one mesh for the band (`plumeSet.ts`). */
     private readonly plumes: PlumeSet | null = null;
     private readonly blockSource: THREE.BufferGeometry | null = null;
@@ -473,12 +475,16 @@ export class MarcherBodies {
             this.group.add(mesh);
         }
         this.plumes = this.buildPlumes(bodies, looks, quality);
-        [this.horns, this.silks] = this.buildCarried(
-            bodies,
-            looks,
-            quality,
-            flagTiles,
-        );
+        this.silksOf = (figure) =>
+            new SilkSet(
+                anyBody.mesh.skeleton,
+                looks,
+                quality,
+                silkMaterial(this.composer, quality, figure),
+                flagTiles,
+                figure,
+            );
+        [this.horns, this.silks] = this.buildCarried(bodies, looks, quality);
     }
 
     /**
@@ -489,7 +495,6 @@ export class MarcherBodies {
         bodies: ReadonlyMap<BodyType, LoadedBody>,
         looks: readonly MarcherSlotLook[],
         quality: MarcherQuality,
-        flagTiles: FlagTiles,
     ): [HornSet | null, SilkSet | null] {
         if (!looks.some((l) => heldLooks(l).some((u) => u.options.carry)))
             return [null, null];
@@ -498,14 +503,11 @@ export class MarcherBodies {
         this.materials.push(material);
         const horns = new HornSet(bodies, looks, quality, material);
         for (const m of horns.meshes) this.group.add(m);
-        const skeleton = bodies.values().next().value!.mesh.skeleton;
-        const cloth = silkMaterial(this.composer);
-        const silks = new SilkSet(skeleton, looks, quality, cloth, flagTiles);
+        const silks = this.silksOf(false);
         if (silks.count === 0) {
-            cloth.dispose();
+            silks.dispose();
             return [horns, null];
         }
-        this.materials.push(cloth);
         for (const m of silks.meshes) this.group.add(m);
         return [horns, silks];
     }
@@ -602,6 +604,23 @@ export class MarcherBodies {
     /** The slots that carry a silk: the ones `writeFrame`'s silk motion needs. */
     get silkSlots(): readonly number[] {
         return this.silks?.slots ?? [];
+    }
+
+    /**
+     * Draws the silks as 2D figures show them (`silkFigure.ts`), or as the
+     * 3D View does, from the next `writeFrame` with silk motion.
+     */
+    setFigureSilks(on: boolean): void {
+        if (!this.silks || (this.silks.figures !== null) === on) return;
+        for (const m of this.silks.meshes) this.group.remove(m);
+        this.silks.dispose();
+        this.silks = this.silksOf(on);
+        for (const m of this.silks.meshes) this.group.add(m);
+    }
+
+    /** The flags' silks, for whoever measures them; null when nobody carries one. */
+    get silkSet(): SilkSet | null {
+        return this.silks;
     }
 
     /** Sets what slot `slot`'s Feet play; call when its clip changes. */
@@ -752,6 +771,8 @@ export class MarcherBodies {
                 count,
                 heading,
                 this.scaleOf,
+                this.heldOf,
+                placed,
             );
         this.silks?.writeFrame(
             xz,

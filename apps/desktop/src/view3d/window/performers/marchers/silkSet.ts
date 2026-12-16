@@ -4,9 +4,9 @@
  * section 7, ADR 0010 D-17): one instanced cloth mesh per detail tier for
  * every silk in the band, whatever the look, so 40 silks or 400 add one
  * draw call per tier. Each instance is one silk: a flat grid of UVs that
- * the vertex shader waves (`silkWave.ts`) in the silk's own frame, carries
+ * the vertex shader lays out (`silkNet.ts`) in the silk's own frame, carries
  * to its bone's bind pose, then skins from the composer's texture like the
- * instruments. The wave goes in before skinning, so a silk follows its
+ * instruments. The cloth moves before skinning, so a silk follows its
  * hand through any hold or transition.
  *
  * - Cloth, not metal: metalness 0, matte, double-sided. A silk is plain in
@@ -21,41 +21,34 @@
  *   lies outside its outline, read from {@link silkMaskTexture}, with an
  *   antialiased edge (alpha to coverage).
  * - No shadows at any quality (props-spec.md section 7, "Rendering").
- * - Each silk's drive (`silkDrive.ts`: where its pole was a moment ago,
- *   which way the ground is, how its performer travels, where their body
- *   stands) and wave phases are written from the count alone into a small
- *   float texture, thirteen texels a silk, so a scrub back to a count draws the same silks as playing there.
- *   A texture, not attributes: the compiled program uses 14 of the 16 vertex
- *   attribute slots WebGL2 guarantees (the instance matrix takes four), and
- *   a drive is thirteen more.
- * - A silk stops at the ground under its performer's feet.
+ * - How each silk lies at a count (`silkNets.ts`: its springs replayed over
+ *   the show's last seconds) is written into a small float texture, 33
+ *   texels a silk, from the count alone, so a scrub back to a count draws
+ *   the same silks as playing there. A texture, not attributes: the compiled
+ *   program uses 14 of the 16 vertex attribute slots WebGL2 guarantees (the
+ *   instance matrix takes four).
+ * - A set can draw its silks as the 2D figures show them instead
+ *   (`silkFigure.ts`), for the figure bake.
  */
 import * as THREE from "three";
 import { writeMatrix } from "@/view3d/render/instanced-marchers.js";
 import { STAND_Y } from "../performerData";
 import { COMPOSED_BONE_SHADER, type Composer } from "@/view3d/render/composer";
-import type { ChannelPlay } from "@/view3d/render/channelState";
 import { instrumentModel, type Detail } from "@/view3d/core/instruments";
 import { holdOf } from "@/view3d/core/guard";
 import type { SilkSpec } from "@/view3d/core/instruments/model";
 import {
     SILK_GRID,
-    SILK_WAVE_SHADER,
+    SILK_SHEET_SHADER,
     silkCutIndex,
-    silkPhases,
-    silkRestDrive,
+    silkPhase,
     silkSeed,
-    type SilkDriveInput,
-} from "@/view3d/core/instruments/silkWave";
+} from "@/view3d/core/instruments/silkSheet";
 import {
-    SILK_DRIVE_FLOATS,
-    SILK_DRIVE_TEXELS,
-    SILK_READ_SECONDS,
-    silkDrive,
-    silkSpread,
-    silkDriveShader,
-    writeSilkDrive,
-} from "@/view3d/core/instruments/silkDrive";
+    SILK_FIGURE,
+    silkFigureShader,
+} from "@/view3d/core/instruments/silkFigure";
+import { silkNetShader } from "@/view3d/core/instruments/silkNet";
 import {
     SILK_MASK_EDGE,
     SILK_MASK_SIZE,
@@ -72,6 +65,15 @@ import { poseArms } from "./armPose";
 import { instrumentFrames } from "./instrumentGeometry";
 import { heldLooks, isNearCarrier } from "./hornSet";
 import type { MarcherQuality, MarcherSlotLook } from "./marcherBodies";
+import { SILK_FIGURES_PER_ROW, SilkFigures } from "./silkFigures";
+import type { SilkOf } from "./silkPole";
+import {
+    SILK_NETS_PER_ROW,
+    SilkNets,
+    silkArmsOf,
+    silkNetFor,
+    type SilkHistory,
+} from "./silkNets";
 import {
     NO_FLAG_TILES,
     flagDesignKey,
@@ -85,8 +87,8 @@ export const SILK_ROUGHNESS = 0.8;
 /**
  * A silk's grid of `fly` × `header` cells: positions are (u, v, 0), u
  * from the pole to the fly and v from the bottom to the top, which the
- * shader waves; `uv` is the same (u, v) for artwork. Wound so each
- * triangle faces ∂P/∂u × ∂P/∂v, the side the wave's normal is on.
+ * shader lays out; `uv` is the same (u, v) for artwork. Wound so each
+ * triangle faces ∂P/∂u × ∂P/∂v, the side the cloth's normal is on.
  */
 export function silkGrid(fly: number, header: number): THREE.BufferGeometry {
     const row = fly + 1;
@@ -261,8 +263,8 @@ const INSTANCE_ATTRIBUTES = {
     aFrame0: 4,
     aFrame1: 4,
     aFrame2: 4,
-    /** The silk's place in the drive texture ({@link SILK_DRIVES_PER_ROW} to a row). */
-    aDrive: 1,
+    /** The silk's place in the silks' texture. */
+    aSilkAt: 1,
     /** Linear RGB, for a plain silk. */
     aColor: 3,
     /**
@@ -279,26 +281,24 @@ const STATIC: InstanceAttribute[] = [
     "aFrame0",
     "aFrame1",
     "aFrame2",
-    "aDrive",
+    "aSilkAt",
     "aColor",
     "aPattern",
 ];
 
-/** Silks to a row of the drive texture. */
-export const SILK_DRIVES_PER_ROW = 256;
-
-const SILK_HEAD = /* glsl */ `
+/** The silks' vertex shader head: `silks` is what lays them out. */
+const silkHead = (silks: string) => /* glsl */ `
 ${COMPOSED_BONE_SHADER}
-${SILK_WAVE_SHADER}
-${silkDriveShader(SILK_DRIVES_PER_ROW)}
-uniform highp sampler2D uSilkDrive;
+${SILK_SHEET_SHADER}
+${silks}
+uniform highp sampler2D uSilks;
 attribute float aSlot;
 attribute vec4 aSilk;
 attribute float aCut;
 attribute vec4 aFrame0;
 attribute vec4 aFrame1;
 attribute vec4 aFrame2;
-attribute float aDrive;
+attribute float aSilkAt;
 attribute vec3 aColor;
 attribute float aPattern;
 varying vec3 vSilkColor;
@@ -307,6 +307,15 @@ varying vec2 vSilkPlanar;
 varying float vSilkPattern;
 varying float vSilkCut;
 `;
+
+/** A silk at this vertex: `silkLocal` and `silkNormal`, in its own frame. */
+const SILK_AT = /* glsl */ `silkNetLoad(uSilks, int(aSilkAt + 0.5));
+  silkNetPoint(position.x, position.y, aSilk.xyz, aCut, silkLocal, silkNormal);`;
+/** The same for a 2D figure's. */
+const SILK_FIGURE_AT = /* glsl */ `silkFigurePoint(uSilks, int(aSilkAt + 0.5), position.x, position.y, aSilk.xyz, aCut, silkLocal, silkNormal);`;
+/** A figure's silk stops at the ground under its performer's feet; the 3D View's already lies on it. */
+const SILK_FIGURE_GROUND = /* glsl */ `
+  transformed.y = max(transformed.y, ${SILK_FIGURE.ground.toFixed(6)});`;
 
 const SILK_FRAGMENT_HEAD = /* glsl */ `
 uniform sampler2D uSilkPatterns;
@@ -351,21 +360,33 @@ vec3 silkPatternColor(vec2 uv, float pattern) {
 }
 `;
 
-/** A silk material's drive texture uniform, which its {@link SilkSet} fills. */
-function driveUniform(material: THREE.Material): {
+/** A silk material's texture of how its silks lie, which its {@link SilkSet} fills. */
+function silksUniform(material: THREE.Material): {
     value: THREE.Texture | null;
 } {
-    return (material.userData.silkDrive ??= { value: null }) as {
+    return (material.userData.silks ??= { value: null }) as {
         value: THREE.Texture | null;
     };
 }
 
 /**
- * The silks' cloth material, skinned from `composer`: the wave and the
- * silk frame before skinning, the normal from the wave's derivatives. One
- * {@link SilkSet} draws with it, and gives it its drive texture.
+ * The silks' cloth material, skinned from `composer`: the cloth's shape and
+ * the silk frame before skinning, the normal from its slopes. One
+ * {@link SilkSet} draws with it, at the same `quality` and, drawn as 2D
+ * figures show silks, the same `figure`.
  */
-export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
+// eslint-disable-next-line max-lines-per-function -- one shader's edits, in its order
+export function silkMaterial(
+    composer: Composer,
+    quality: MarcherQuality,
+    figure = false,
+): THREE.MeshStandardMaterial {
+    const net = silkNetFor(quality);
+    const head = silkHead(
+        figure
+            ? silkFigureShader(SILK_FIGURES_PER_ROW)
+            : silkNetShader(net, SILK_NETS_PER_ROW),
+    );
     const material = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         metalness: 0,
@@ -387,16 +408,14 @@ export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
         shader.uniforms.uSilkMaskCount = { value: SILK_SHAPE_IDS.length + 1 };
         shader.uniforms.uFlagArtworks = flagArtworkUniforms.uFlagArtworks;
         shader.uniforms.uFlagArtworkGrid = flagArtworkUniforms.uFlagArtworkGrid;
-        shader.uniforms.uSilkDrive = driveUniform(material);
+        shader.uniforms.uSilks = silksUniform(material);
         shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", `#include <common>\n${SILK_HEAD}`)
+            .replace("#include <common>", `#include <common>\n${head}`)
             .replace(
                 "#include <beginnormal_vertex>",
                 `mat4 silkFrame = transpose(mat4(aFrame0, aFrame1, aFrame2, vec4(0.0, 0.0, 0.0, 1.0)));
   vec3 silkLocal, silkNormal;
-  vec2 silkPhases;
-  SilkDrive silkDrive = silkDriveAt(uSilkDrive, int(aDrive + 0.5), silkPhases);
-  silkPoint(position.x, position.y, aSilk.xyz, silkPhases, silkDrive, aCut, silkLocal, silkNormal);
+  ${figure ? SILK_FIGURE_AT : SILK_AT}
   vec3 objectNormal = mat3(silkFrame) * silkNormal;
   vSilkColor = aColor;
   vSilkUv = position.xy;
@@ -412,12 +431,10 @@ export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
                 "#include <skinnormal_vertex>",
                 "objectNormal = (bakeSkin * vec4(objectNormal, 0.0)).xyz;",
             )
-            // the wave and the silk frame go in before skinning; then the
-            // ground, which is under the performer's feet (y = 0 here)
+            // the cloth's shape and the silk frame go in before skinning
             .replace(
                 "#include <skinning_vertex>",
-                `transformed = (bakeSkin * (silkFrame * vec4(silkLocal, 1.0))).xyz;
-  transformed.y = silkGround(transformed.y);`,
+                `transformed = (bakeSkin * (silkFrame * vec4(silkLocal, 1.0))).xyz;${figure ? SILK_FIGURE_GROUND : ""}`,
             );
         shader.fragmentShader = shader.fragmentShader
             .replace(
@@ -435,58 +452,34 @@ export function silkMaterial(composer: Composer): THREE.MeshStandardMaterial {
     : silkPatternColor(vSilkUv, floor(vSilkPattern + 0.5));`,
             );
     };
-    material.customProgramCacheKey = () => "view3d-silk";
+    material.customProgramCacheKey = () =>
+        figure
+            ? "view3d-silk-figure"
+            : `view3d-silk-${net.rows}x${net.segments}`;
     return material;
 }
 
 /** One silk: whose it is and what the shader needs that never changes. */
-interface SilkInstance {
-    slot: number;
+interface SilkInstance extends SilkOf {
     /** Which of the slot's held looks carries it (`heldLooks`). */
     held: number;
-    seed: number;
     /** INSTANCE_ATTRIBUTES' static values, by name. */
     values: Record<InstanceAttribute, number[]>;
 }
 
-/** Each slot's motion at a moment, for the silks. */
+/** The silks' moment, and the show before it. */
 export interface SilkMotionFrame {
     /** The show clock, s. */
     seconds: number;
-    /**
-     * The count clock at the earlier moments the silks read their poles
-     * at, the nearest first: every 0.12 s back to 0.6 s before this one
-     * (`SILK_READ_SECONDS`), through the tempo map (`countBefore`). All the
-     * count now: the poles are taken as still.
-     */
-    past: readonly number[];
-    /** Per slot: ground velocity in the world, m/s (x, z interleaved). */
-    velocity: Float32Array;
-    /**
-     * Per slot: how far the performer is traveling and not standing, 0 to
-     * 1, eased over the count they step off or halt in. Without it, by the
-     * velocity alone (`silkTravel`).
-     */
-    travel?: Float32Array;
-    /** Per slot: turn rate (rad/s), distance covered (m). */
-    turn: Float32Array;
-    distance: Float64Array;
-    /**
-     * What slot `slot`'s Horn/Equipment channel played at count clock
-     * `count`, a moment ago; null for nothing of its own. Without it, or
-     * when it answers undefined, the channel is taken to have played what
-     * it plays now.
-     */
-    hornAt?: (slot: number, count: number) => ChannelPlay | null | undefined;
-    /**
-     * Lay every silk out level beside its pole (`silkSpread`): for a
-     * picture from above, where a hanging silk shows as a line.
-     */
-    spread?: boolean;
+    /** Per slot: distance covered, m. */
+    distance: ArrayLike<number>;
+    /** The show's past (`silkNets.ts`); without it their poles have always been where they are. */
+    history?: SilkHistory;
 }
 
-/** Where a slot's bones are at a count: the composer (`Composer.boneInto`). */
-export type SilkBones = Pick<Composer, "boneInto">;
+/** Where a slot's bones are at a count: the composer (`Composer.boneInto`), which gives several at once for less. */
+export type SilkBones = Pick<Composer, "boneInto"> &
+    Partial<Pick<Composer, "bonesInto">>;
 
 interface Tier {
     mesh: THREE.InstancedMesh;
@@ -589,8 +582,9 @@ function addSilks(
             slot,
             held,
             // by slot, so a marcher added earlier in the band doesn't
-            // change the wave of every silk after it
+            // change the ripple of every silk after it
             seed: silkSeed(slot * 2 + n),
+            bare: spec.bare ?? 0,
             values: {
                 aSlot: [slot],
                 aSilk: [spec.fly, spec.header, spec.mirror, bone],
@@ -598,32 +592,12 @@ function addSilks(
                 aFrame0: frame.slice(0, 4),
                 aFrame1: frame.slice(4, 8),
                 aFrame2: frame.slice(8, 12),
-                aDrive: [silks.length],
+                aSilkAt: [silks.length],
                 aColor: [color.r, color.g, color.b],
                 aPattern: [pattern],
             },
         }),
     );
-}
-
-/**
- * The silk frame in its performer's space: `bone` (the bone's composed
- * matrix, column-major) times the silk's bind frame (`aFrame0` to `aFrame2`,
- * the rows of a 3 × 4 affine), into `out`.
- */
-function silkFrameAt(
-    bone: Float32Array,
-    values: Record<InstanceAttribute, number[]>,
-    out: Float32Array,
-): void {
-    const rows = [values.aFrame0, values.aFrame1, values.aFrame2];
-    for (let c = 0; c < 4; c++)
-        for (let r = 0; r < 4; r++)
-            out[c * 4 + r] =
-                bone[r] * rows[0][c] +
-                bone[4 + r] * rows[1][c] +
-                bone[8 + r] * rows[2][c] +
-                (c === 3 ? bone[12 + r] : 0);
 }
 
 /** The bone at the base of the head, and how high it stands in a body, as a share of the body's height. */
@@ -676,58 +650,36 @@ export class SilkSet {
     private readonly tiers: Tier[] = [];
     /** Per silk: whether it was near last frame. */
     private readonly near = new Map<number, boolean>();
-    /** Per silk: its drive and phases, as the shader reads them (`writeSilkDrive`). */
-    readonly drives: Float32Array;
-    private readonly driveTexture: THREE.DataTexture;
-    private readonly scratch = {
-        bone: new Float32Array(16),
-        now: new Float32Array(16),
-        past: SILK_READ_SECONDS.map(() => new Float32Array(16)),
-        phases: { wavePhase: 0, bellyPhase: 0 },
-        rest: silkRestDrive(1) as SilkDriveInput & { bottoms: number[][] },
-    };
     /** The slots that carry a silk, each once. */
     readonly slots: readonly number[];
-    /** How tall a performer stands in their own space, m: what the silks go around. */
-    private readonly bodyHeight: number;
+    /** How each silk lies (`silkNets.ts`); null for a set that draws them as 2D figures do. */
+    readonly nets: SilkNets | null = null;
+    /** The symbols of a set that draws those (`silkFigures.ts`). */
+    readonly figures: SilkFigures | null = null;
 
     constructor(
         skeleton: THREE.Skeleton,
         looks: readonly MarcherSlotLook[],
         quality: MarcherQuality,
+        /** `silkMaterial`'s for the same `quality` and `figure`; disposed with the set. */
         readonly material: THREE.Material,
         /** Each show flag design's tile in the flags' texture (`flagDesigns.ts`) */
         flagTiles: FlagTiles = NO_FLAG_TILES,
+        /** Draws the silks as 2D figures show them. */
+        figure = false,
     ) {
         this.silks = silkInstances(skeleton, looks, flagTiles);
-        this.bodyHeight = bodyHeightOf(skeleton);
         this.slots = [...new Set(this.silks.map((s) => s.slot))];
-        const rows = Math.max(
-            1,
-            Math.ceil(this.silks.length / SILK_DRIVES_PER_ROW),
-        );
-        this.drives = new Float32Array(
-            SILK_DRIVES_PER_ROW * rows * SILK_DRIVE_FLOATS,
-        );
-        this.driveTexture = new THREE.DataTexture(
-            this.drives,
-            SILK_DRIVES_PER_ROW * SILK_DRIVE_TEXELS,
-            rows,
-            THREE.RGBAFormat,
-            THREE.FloatType,
-        );
-        this.silks.forEach((s, i) => {
-            const p = silkPhases(0, 0, s.seed);
-            writeSilkDrive(
-                this.drives,
-                i * SILK_DRIVE_FLOATS,
-                silkRestDrive(s.values.aSilk[1]),
-                p.wavePhase,
-                p.bellyPhase,
+        const body = bodyHeightOf(skeleton);
+        if (figure) this.figures = new SilkFigures(this.silks, body);
+        else
+            this.nets = new SilkNets(
+                this.silks,
+                quality,
+                body,
+                silkArmsOf(skeleton, body),
             );
-        });
-        this.driveTexture.needsUpdate = true;
-        driveUniform(material).value = this.driveTexture;
+        silksUniform(material).value = this.lies.texture;
         if (this.silks.length === 0) return;
         const details: Detail[] =
             quality === "high" ? ["high", "low"] : ["low"];
@@ -736,6 +688,10 @@ export class SilkSet {
             this.tiers.push({ mesh, silks: [] });
             this.meshes.push(mesh);
         }
+    }
+
+    private get lies(): SilkNets | SilkFigures {
+        return (this.nets ?? this.figures)!;
     }
 
     /** Draw calls per frame: one per tier, however many silks. */
@@ -749,80 +705,42 @@ export class SilkSet {
     }
 
     /**
-     * Each silk's drive and wave phases at count clock `count`, from its
-     * slot's motion and from where `bones` puts its bone at the count and at
-     * earlier reads (`frame.past`). Call it after the slots'
-     * channels are set for the count. `heading` and `scale` are the slots'
-     * as `writeFrame` takes them. Every value comes from the arguments
-     * alone, so the same moment writes the same numbers however the clock
-     * got there. Without `bones` the poles are taken as standing still.
+     * Works out how each silk lies at count clock `count`, from the show's
+     * past (`frame.history`) and from where `bones` puts its pole and its
+     * performer's arms then. Call it after the slots' channels are set for
+     * the count. `heading` and `scale` are the slots' as `writeFrame` takes
+     * them. Every value comes from the arguments alone, so the same moment
+     * writes the same numbers however the clock got there. `held` and
+     * `placed` are `writeFrame`'s: a silk that isn't drawn isn't worked out.
      */
     writeMotion(
         frame: SilkMotionFrame,
-        bones: SilkBones | null = null,
-        count = 0,
-        heading: ArrayLike<number> | null = null,
-        scale: ArrayLike<number> | null = null,
+        bones: SilkBones,
+        count: number,
+        heading: ArrayLike<number>,
+        scale: ArrayLike<number>,
+        held: ArrayLike<number> | null = null,
+        placed: ArrayLike<number> | null = null,
     ): void {
-        const { bone, now, past, phases, rest } = this.scratch;
-        for (let i = 0; i < this.silks.length; i++) {
-            const s = this.silks[i];
-            silkPhases(
+        this.figures?.write(bones, count);
+        const { nets } = this;
+        if (!nets) return;
+        nets.begin(frame.history ?? null);
+        this.silks.forEach((s, i) => {
+            const { slot } = s;
+            if ((held?.[slot] ?? 0) !== s.held || placed?.[slot] === 0) return;
+            nets.write(
+                i,
+                s,
                 frame.seconds,
-                frame.distance[s.slot] ?? 0,
-                s.seed,
-                phases,
+                count,
+                silkPhase(frame.seconds, frame.distance[slot] ?? 0, s.seed),
+                bones,
+                heading[slot],
+                scale[slot] || 1,
             );
-            const header = s.values.aSilk[1];
-            let drive: SilkDriveInput = rest;
-            for (const b of rest.bottoms) b[1] = -header;
-            // still or not, the bone says which way the ground is
-            if (bones) {
-                const index = s.values.aSilk[3];
-                bones.boneInto(s.slot, count, index, bone);
-                silkFrameAt(bone, s.values, now);
-                for (let k = 0; k < past.length; k++) {
-                    // a show too short of reads to give: the pole as it is now
-                    const at = frame.past[k] ?? count;
-                    bones.boneInto(
-                        s.slot,
-                        at,
-                        index,
-                        bone,
-                        frame.hornAt?.(s.slot, at),
-                    );
-                    silkFrameAt(bone, s.values, past[k]);
-                }
-                // the travel over the ground, in the performer's own space
-                const h = heading?.[s.slot] ?? 0;
-                const size = scale?.[s.slot] || 1;
-                const c = Math.cos(h) / size;
-                const sn = Math.sin(h) / size;
-                const vx = frame.velocity[s.slot * 2] ?? 0;
-                const vz = frame.velocity[s.slot * 2 + 1] ?? 0;
-                drive = silkDrive(
-                    now,
-                    past,
-                    header,
-                    c * vx - sn * vz,
-                    sn * vx + c * vz,
-                    frame.turn[s.slot] ?? 0,
-                    s.values.aSilk[2],
-                    this.bodyHeight,
-                    frame.travel?.[s.slot],
-                );
-                if (frame.spread) silkSpread(drive, header);
-            }
-            writeSilkDrive(
-                this.drives,
-                i * SILK_DRIVE_FLOATS,
-                drive,
-                phases.wavePhase,
-                phases.bellyPhase,
-                s.values.aSilk[2],
-            );
-        }
-        this.driveTexture.needsUpdate = true;
+        });
+        nets.end();
     }
 
     /**
@@ -898,9 +816,10 @@ export class SilkSet {
     }
 
     dispose(): void {
-        this.driveTexture.dispose();
-        const uniform = driveUniform(this.material);
-        if (uniform.value === this.driveTexture) uniform.value = null;
+        const uniform = silksUniform(this.material);
+        if (uniform.value === this.lies.texture) uniform.value = null;
+        this.lies.dispose();
+        this.material.dispose();
         for (const mesh of this.meshes) {
             mesh.geometry.dispose();
             mesh.dispose();

@@ -31,8 +31,8 @@ import {
 import { FRONT_HEADING } from "@/view3d/core/marchers/facing";
 import type { MarcherBodies } from "@/view3d/window/performers/marchers/marcherBodies";
 import type { SilkMotionFrame } from "@/view3d/window/performers/marchers/silkSet";
+import type { SilkHistory } from "@/view3d/window/performers/marchers/silkNets";
 import type { ChannelPlay } from "@/view3d/render/channelState";
-import { silkLagCounts } from "@/view3d/core/instruments/silkDrive";
 import { FT, STEP_M } from "./scrubState";
 
 /** The backdrop's tile: 8 steps (5 yards) wide, 32 ft tall, with a band of ground under it. */
@@ -114,7 +114,7 @@ function labelTexture(): CanvasTexture {
 export type StageView = "front" | "side";
 /**
  * A view a contact sheet can shoot: the stage's two, the performer from
- * behind, or from straight above with the silk laid out as a 2D figure's is (`silkSpread`),
+ * behind, or from straight above with the silk laid out as a 2D figure's is (`silkFigure.ts`),
  * 3.2 m across as a figure's tile is.
  */
 export type ShotView = StageView | "back" | "figure";
@@ -134,7 +134,7 @@ export interface StageFrame {
     seconds: number;
     speed: number;
     secondsPerCount: number;
-    /** What the Horn/Equipment channel played at an earlier count, for the silk's memory of the pole. */
+    /** What the Horn/Equipment channel played at an earlier count, for the silk's past. */
     hornAt?: (count: number) => ChannelPlay | null;
 }
 
@@ -156,13 +156,12 @@ export class ScrubStage {
     private readonly xz = new Float32Array(2);
     private readonly heading = new Float32Array([FRONT_HEADING]);
     private readonly placed = new Uint8Array([1]);
-    private readonly silk: SilkMotionFrame = {
+    private readonly silk: SilkMotionFrame & { distance: number[] } = {
         seconds: 0,
-        past: [],
-        velocity: new Float32Array(2),
-        turn: new Float32Array(1),
-        distance: new Float64Array(1),
+        distance: [0],
     };
+    /** The frame posed last: what the silk's history reads. */
+    private posed: StageFrame | null = null;
 
     constructor(canvas: HTMLCanvasElement) {
         this.renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -220,12 +219,30 @@ export class ScrubStage {
     setBodies(bodies: MarcherBodies | null): void {
         if (this.bodies) this.scene.remove(this.bodies.group);
         this.bodies = bodies;
+        // another performer or another plan: another past
+        this.silk.history = this.history();
         if (bodies) this.scene.add(bodies.group);
+    }
+
+    /** The silk's past: one tempo, one way of going, the same feet all through. */
+    private history(): SilkHistory {
+        const now = () => this.posed!;
+        return {
+            countAt: (seconds) => seconds / now().secondsPerCount,
+            motionAt: (_, __, out) => {
+                out[0] = FRONT_HEADING;
+                out[1] = 0;
+                out[2] = now().speed;
+            },
+            hornAt: (_, count) => now().hornAt?.(count),
+            key: () => now().speed + 1000 * now().secondsPerCount,
+        };
     }
 
     /** Places the performer and composes its bones at `frame`. */
     private pose(frame: StageFrame): void {
         const { bodies } = this;
+        this.posed = frame;
         this.xz[1] = frame.z;
         this.backdrops.front.position.z = frame.z - BEHIND_M;
         this.backdrops.side.position.x = BEHIND_M;
@@ -235,14 +252,6 @@ export class ScrubStage {
         }
         if (!bodies) return;
         this.silk.seconds = frame.seconds;
-        // one tempo all through: the same counts back at any count
-        this.silk.past = silkLagCounts(frame.secondsPerCount).map(
-            (lag) => frame.count - lag,
-        );
-        // forward is +Z
-        this.silk.velocity[1] = frame.speed;
-        const { hornAt } = frame;
-        this.silk.hornAt = hornAt && ((_, count) => hornAt(count));
         this.silk.distance[0] = frame.z;
         bodies.writeFrame(
             this.xz,
@@ -347,12 +356,12 @@ export class ScrubStage {
         this.size = "";
         this.renderer.setPixelRatio(1);
         this.renderer.setSize(w, h, false);
-        this.silk.spread = view === "figure";
+        this.bodies?.setFigureSilks(view === "figure");
         this.pose(frame);
-        this.silk.spread = false;
         this.renderer.setScissorTest(false);
         if (view === "figure") this.drawFigure(frame, w, h);
         else this.drawView(view, frame, [0, 0, w, h]);
+        this.bodies?.setFigureSilks(false);
         // read in the same task as the draw, before the buffer is cleared
         return this.renderer.domElement.toDataURL("image/png");
     }
