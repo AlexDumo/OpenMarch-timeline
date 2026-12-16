@@ -93,11 +93,7 @@ import {
     tossNumberOf,
 } from "@/cues/position";
 import type { DatabaseCue } from "@/db-functions/cues";
-import {
-    MenuTick,
-    PositionValueMenu,
-    TossNumberField,
-} from "./PositionCueMenu";
+import { PositionValueMenu, TossNumberField } from "./PositionCueMenu";
 import { withEquipmentSet } from "@/cues/equipment";
 import { compileShowCues } from "@/cues/showCues";
 import type { CueEdit } from "@/hooks/queries/useCues";
@@ -1566,7 +1562,6 @@ function CueMenuView({
                             }
                         >
                             {t("cues.lane.naturalFor", { count: natural })}
-                            {position.length === natural && <MenuTick />}
                         </MenuItemWithReason>
                     )}
                     {!lastingOnly && (
@@ -1635,7 +1630,6 @@ function CueMenuView({
                                             : t("cues.lane.changeOver", {
                                                   count: counts,
                                               })}
-                                        {now && <MenuTick />}
                                     </MenuItemWithReason>
                                 );
                             })}

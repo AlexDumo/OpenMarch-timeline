@@ -373,7 +373,10 @@ describe("the Position lane (fork #1297)", () => {
         expect(useCueSelectionStore.getState().cueId).toBe(2);
         expect(getByTestId("cue-menu-heading").textContent).toContain("Toss 6");
         expect(getByTestId("cue-menu-change-to")).toBeTruthy();
-        // ticked: it's at the length a six takes there
+        // ticked, once: it's at the length a six takes there
+        expect(
+            getByTestId("cue-menu-cueNaturalLength").querySelectorAll("svg"),
+        ).toHaveLength(1);
         expect(getByTestId("cue-menu-cueNaturalLength").textContent).toContain(
             "3 counts",
         );

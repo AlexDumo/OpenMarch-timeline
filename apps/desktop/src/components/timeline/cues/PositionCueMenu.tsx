@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretRightIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import { cueSettingNumber, currentCueValueId } from "@openmarch/core";
 import {
@@ -37,11 +37,6 @@ import {
     tossTurnsField,
 } from "@/cues/position";
 import type { EditorCues } from "@/cues/useShowCues";
-
-/** The tick after the entry in effect, where a menu lists choices of one thing */
-export const MenuTick = () => (
-    <CheckIcon size={14} aria-hidden className="ml-auto shrink-0 pl-2" />
-);
 
 /** Change to ›: the values that fit the cue's performers, positions then spins and tosses */
 export function PositionValueMenu({
@@ -79,7 +74,6 @@ export function PositionValueMenu({
                         }
                     >
                         {t(`cues.position.${key}`)}
-                        {v.id === current && <MenuTick />}
                     </MenuItemWithReason>
                 );
             });
