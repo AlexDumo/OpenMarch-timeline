@@ -568,6 +568,31 @@ describe("the Position lane (fork #1297)", () => {
         expect(bar(container, 2).hasAttribute("data-unfit")).toBe(false);
     });
 
+    it("a cue's menu says why it doesn't play, which a finger can't read in the tooltip", async () => {
+        const parallel = {
+            ...toss(3, 14, 1, 1),
+            value: "builtin:rifle.parallelToss",
+        };
+        const view = renderLane([toss(2, 12, 2, 2), parallel]);
+        const open = (id: number) =>
+            act(async () => {
+                fireEvent.contextMenu(bar(view.container, id), {
+                    clientX: 300,
+                    clientY: 30,
+                });
+            });
+        await open(3);
+        expect(view.getByTestId("cue-menu-problem").textContent).toMatch(
+            /^Not played: it needs half a count/,
+        );
+        await act(async () => {
+            fireEvent.keyDown(view.getByTestId("cue-menu"), { key: "Escape" });
+        });
+        await open(2);
+        expect(view.getByTestId("cue-menu")).toBeTruthy();
+        expect(view.queryByTestId("cue-menu-problem")).toBeNull();
+    });
+
     it("a toss on the first count is clear of the row's name, which starts after it", () => {
         const parallel = {
             ...toss(2, 0, 1, 1),

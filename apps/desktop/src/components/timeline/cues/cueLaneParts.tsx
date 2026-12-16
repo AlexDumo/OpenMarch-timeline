@@ -9,6 +9,7 @@ import {
     type MouseEvent as ReactMouseEvent,
     type PointerEvent as ReactPointerEvent,
 } from "react";
+import type { LanePiece } from "@/cues/equipmentLane";
 
 export const HEADER = 20;
 export const ROW = 20;
@@ -73,6 +74,24 @@ export function useLongPressMenu(
             },
         },
     };
+}
+
+/**
+ * Why a Position cue's bar doesn't play whole here, and what to do about it: no time to prepare,
+ * too short for one turn, or nobody in it holds what it needs. Null for a bar that plays. The
+ * bar's tooltip and its menu both say it: a finger has no tooltip.
+ */
+export function pieceProblem(
+    piece: Pick<LanePiece, "prep" | "short" | "unfit">,
+    t: (key: string, params?: Record<string, number>) => string,
+): string | null {
+    if (piece.prep === 0.5) return t("cues.lane.noPrepHalf");
+    if (piece.prep === 0.75) return t("cues.lane.noPrepThreeQuarters");
+    if (piece.prep !== undefined)
+        return t("cues.lane.noPrep", { count: piece.prep });
+    if (piece.short !== undefined)
+        return t("cues.lane.tooShortHere", { count: piece.short });
+    return piece.unfit ? t("cues.lane.unfit") : null;
 }
 
 /** The room between a row's pinned name and a bar's own name, in px */

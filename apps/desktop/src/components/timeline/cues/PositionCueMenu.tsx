@@ -198,7 +198,7 @@ export function TossNumberField({ cue }: { cue: DatabaseCue }) {
                     e.stopPropagation();
                     if (e.key === "Enter") write();
                 }}
-                className="rounded-6 border-stroke bg-fg-2 text-body h-26 w-64 border px-8 text-right"
+                className="rounded-6 border-stroke bg-fg-2 text-body touch:h-44 h-26 w-64 border px-8 text-right"
             />
         </div>
     );

@@ -153,6 +153,7 @@ import {
     SUMMARY,
     barName,
     isTightName,
+    pieceProblem,
     useLongPressMenu,
     useRowNameWidth,
 } from "./cueLaneParts";
@@ -527,6 +528,16 @@ export function EquipmentLaneView({
         const at = cue && specOf.get(cue.beatId);
         const where = at === undefined ? null : beatWhere(at, pageBoxes);
         return where ? translateTimelineText(where) : null;
+    };
+    /** Why a menu's cue doesn't play whole, or null: a finger has no tooltip to read it in */
+    const menuProblem = (cueId: number) => {
+        for (const row of rows)
+            for (const piece of row.pieces) {
+                const problem =
+                    piece.cueId === cueId ? pieceProblem(piece, t) : null;
+                if (problem) return problem;
+            }
+        return null;
     };
     /** The count a cue starts on */
     const startCountOf = (cueId: number) => {
@@ -938,6 +949,7 @@ export function EquipmentLaneView({
                     beats={beats}
                     heading={cueHeading(menu.cueId)}
                     where={menuWhere(menu.cueId)}
+                    problem={menuProblem(menu.cueId)}
                     onClose={() => setMenu(null)}
                 />
             )}
@@ -1096,6 +1108,7 @@ function Piece({
     /** A note about the piece, after its name where the bar doesn't show the whole of it */
     const noted = (note: string) =>
         shown === name ? note : t("cues.lane.nameAndNote", { name, note });
+    const problem = pieceProblem(piece, t);
     /** One edge's handle: an ew-resize cursor, a bar on hover, and a finger's 44 px while picked */
     const edge = (side: "start" | "end") => {
         const label = t(
@@ -1166,29 +1179,15 @@ function Piece({
             data-unprepared={piece.prep !== undefined ? "" : undefined}
             data-short={piece.short !== undefined ? "" : undefined}
             title={
-                piece.prep !== undefined
-                    ? noted(
-                          piece.prep === 0.5
-                              ? t("cues.lane.noPrepHalf")
-                              : piece.prep === 0.75
-                                ? t("cues.lane.noPrepThreeQuarters")
-                                : t("cues.lane.noPrep", {
-                                      count: piece.prep,
-                                  }),
-                      )
-                    : piece.short !== undefined
-                      ? noted(
-                            t("cues.lane.tooShortHere", { count: piece.short }),
-                        )
-                      : piece.unfit
-                        ? noted(t("cues.lane.unfit"))
-                        : piece.caught
-                          ? noted(t("cues.lane.caught"))
-                          : isCue && lockedReason
-                            ? lockedReason
-                            : shown !== name
-                              ? name
-                              : undefined
+                problem
+                    ? noted(problem)
+                    : piece.caught
+                      ? noted(t("cues.lane.caught"))
+                      : isCue && lockedReason
+                        ? lockedReason
+                        : shown !== name
+                          ? name
+                          : undefined
             }
             className={clsx(
                 "text-micro absolute top-2 flex items-center leading-none whitespace-nowrap",
@@ -1418,6 +1417,7 @@ function CueMenuView({
     beats,
     heading,
     where,
+    problem,
     onClose,
 }: {
     /** The lane it opened in: a Position cue's menu also changes its value, number and change */
@@ -1432,6 +1432,8 @@ function CueMenuView({
     heading: string;
     /** "Page 3 count 1" */
     where: string | null;
+    /** Why it doesn't play whole here ("Too short here: …"), or null */
+    problem: string | null;
     onClose: () => void;
 }) {
     const { t } = useTranslate();
@@ -1514,6 +1516,17 @@ function CueMenuView({
                             className={MENU_LABEL_CLASS}
                         >
                             {where}
+                        </DropdownMenu.Label>
+                    )}
+                    {cue && problem && (
+                        <DropdownMenu.Label
+                            data-testid="cue-menu-problem"
+                            className={clsx(
+                                MENU_LABEL_CLASS,
+                                "text-text max-w-240 whitespace-normal",
+                            )}
+                        >
+                            {problem}
                         </DropdownMenu.Label>
                     )}
                     {item("cueAddSelected")}
