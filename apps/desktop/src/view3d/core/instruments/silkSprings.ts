@@ -540,9 +540,39 @@ export interface SilkReplay {
     /** Reads of the pole by step, in a ring, and the step each is of. */
     reads: Float64Array;
     readAt: Float64Array;
+    /** Where replays were every {@link KEEP} steps, for going back over: those of the last {@link STARTS} starts, and how many steps each has; and whose they are. */
+    marks: Float64Array;
+    marked: Int32Array;
+    starts: Float64Array;
 }
 
+/** How often a replay's state is kept, steps, and of how many starts: a scrub back goes on from the mark before it. */
+const KEEP = 10;
+const STARTS = 4;
+/** The marks of one replay: at its start, and every {@link KEEP} steps of the most it runs. */
+const MARKS = (SILK_SPRINGS.steps + SILK_SPRINGS.stay) / KEEP + 1;
+
 const READS = SILK_SPRINGS.steps + SILK_SPRINGS.stay + 4;
+
+/** Where the marks of the replay that starts at step `from` are kept. */
+const startSlot = (from: number): number => {
+    const k = Math.round(from / SILK_SPRINGS.stay) % STARTS;
+    return k < 0 ? k + STARTS : k;
+};
+
+/** Keeps `state`, the replay from `from` at step `i`, if that is the next mark. */
+function mark(
+    r: SilkReplay,
+    from: number,
+    i: number,
+    state: Float64Array,
+): void {
+    const slot = startSlot(from);
+    const k = (i - from) / KEEP;
+    if (k !== r.marked[slot] || r.starts[slot] !== from) return;
+    r.marks.set(state, (slot * MARKS + k) * state.length);
+    r.marked[slot] = k + 1;
+}
 
 /** Replays silks on one net. Its scratch is shared: one silk at a time. */
 export class SilkSprings {
@@ -594,6 +624,9 @@ export class SilkSprings {
             newer: new Float64Array(this.nodes * 9 + 7),
             reads: new Float64Array(READS * SILK_READ_FLOATS),
             readAt: new Float64Array(READS).fill(NaN),
+            marks: new Float64Array(STARTS * MARKS * (this.nodes * 9 + 7)),
+            marked: new Int32Array(STARTS),
+            starts: new Float64Array(STARTS).fill(NaN),
         };
     }
 
@@ -601,6 +634,7 @@ export class SilkSprings {
     static forget(r: SilkReplay): void {
         r.at = NaN;
         r.readAt.fill(NaN);
+        r.starts.fill(NaN);
     }
 
     /**
@@ -697,7 +731,7 @@ export class SilkSprings {
         // farther on from the step before, or from its start
         const on = (from: number, after: number, state: Float64Array) => {
             for (let i = after + 1; i <= m; i++)
-                this.step(cloth, from, i, pole, r.reads, state);
+                this.step(cloth, from, i, pole, r, state);
         };
         if (r.at < m && was === start) {
             on(start, r.at, r.older);
@@ -707,34 +741,70 @@ export class SilkSprings {
             r.older = r.newer;
             r.newer = spare;
             on(start, r.at, r.older);
-            this.run(cloth, start + stay, m, pole, r.reads, r.newer);
+            this.run(cloth, start + stay, m, pole, r, r.newer);
         } else {
-            this.run(cloth, start, m, pole, r.reads, r.older);
-            this.run(cloth, start + stay, m, pole, r.reads, r.newer);
+            this.run(cloth, start, m, pole, r, r.older);
+            this.run(cloth, start + stay, m, pole, r, r.newer);
         }
         r.at = m;
     }
 
-    /** Replays from step `from`, where the silk is taken as hanging still, to step `to`, into `state`. */
+    /**
+     * Replays from step `from`, where the silk is taken as hanging still, to
+     * step `to`, into `state`: on from the last mark before it, if this
+     * replay has been there, which is to the same numbers.
+     */
     private run(
         cloth: SilkCloth,
         from: number,
         to: number,
         pole: (i: number) => number,
-        reads: Float64Array,
+        r: SilkReplay,
         state: Float64Array,
     ): void {
-        const h = SILK_SPRINGS.step;
-        // hanging: let go from straight out of the pole, the springs dead
-        const o = pole(from);
+        const slot = startSlot(from);
+        let at = from;
+        if (r.starts[slot] === from) {
+            const n = state.length;
+            const mark = Math.min(
+                Math.floor((to - from) / KEEP),
+                r.marked[slot] - 1,
+            );
+            const o = (slot * MARKS + mark) * n;
+            for (let i = 0; i < n; i++) state[i] = r.marks[o + i];
+            at = from + mark * KEEP;
+        } else {
+            this.hang(cloth, r.reads, pole(from), state);
+            r.starts[slot] = from;
+            r.marked[slot] = 0;
+            mark(r, from, from, state);
+        }
+        for (let i = at + 1; i <= to; i++)
+            this.step(cloth, from, i, pole, r, state);
+    }
+
+    /** Hangs `state` still from the pole read at `o`: let go from straight out of it, the springs dead. */
+    private hang(
+        cloth: SilkCloth,
+        reads: Float64Array,
+        o: number,
+        state: Float64Array,
+    ): void {
         this.start(cloth, reads, o, state);
         for (let k = 0; k < SETTLE; k++) {
-            this.advance(cloth, reads, o, o, reads, o, h, state);
+            this.advance(
+                cloth,
+                reads,
+                o,
+                o,
+                reads,
+                o,
+                SILK_SPRINGS.step,
+                state,
+            );
             for (let i = 0; i < this.nodes; i++)
                 state[i * 9 + 3] = state[i * 9 + 4] = state[i * 9 + 5] = 0;
         }
-        for (let i = from + 1; i <= to; i++)
-            this.step(cloth, from, i, pole, reads, state);
     }
 
     /** Replays the step to `i` into `state`, of a window that started at `from`. */
@@ -743,19 +813,20 @@ export class SilkSprings {
         from: number,
         i: number,
         pole: (i: number) => number,
-        reads: Float64Array,
+        r: SilkReplay,
         state: Float64Array,
     ): void {
         this.advance(
             cloth,
-            reads,
+            r.reads,
             pole(Math.max(i - 2, from)),
             pole(i - 1),
-            reads,
+            r.reads,
             pole(i),
             SILK_SPRINGS.step,
             state,
         );
+        mark(r, from, i, state);
         this.replayed++;
     }
 

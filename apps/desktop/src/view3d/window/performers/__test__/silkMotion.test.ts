@@ -246,6 +246,32 @@ describe("a silk", () => {
         }
     });
 
+    it("goes back over what it has replayed, to the same silk for less", () => {
+        const played = stageOf({ cues: MOVES.double, path: forward });
+        const springs = played.bodies.silkSet!.nets!.springs;
+        const counts = Array.from({ length: 90 }, (_, f) => 8 + f * FRAME);
+        const on = counts.map((c) => {
+            played.set(c);
+            return points(played);
+        });
+        const before = springs.replayed;
+        const back = [...counts].reverse().map((c) => {
+            played.set(c);
+            return points(played);
+        });
+        expect(back.reverse()).toEqual(on);
+        // from its start each frame would take 120 steps at the least
+        expect((springs.replayed - before) / counts.length).toBeLessThan(20);
+        // and a change of its past forgets it all
+        const stage = stageOf({ cues: MOVES.double, path: forward });
+        stage.set(9);
+        const nets = stage.bodies.silkSet!.nets!;
+        const was = nets.springs.replayed;
+        nets.begin(null);
+        stage.set(9);
+        expect(nets.springs.replayed - was).toBeGreaterThan(100);
+    });
+
     it("swings past a stop, comes back and settles", () => {
         // a drop spin stops with its silk still sailing up: how far above
         // where it comes to rest it gets
