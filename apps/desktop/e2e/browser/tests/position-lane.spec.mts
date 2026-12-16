@@ -1,6 +1,14 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect, type Show } from "../fixtures.mjs";
-import { clickMarcher, drawnMarchers, goTo, waitForIdle } from "../app.mjs";
+import {
+    clickMarcher,
+    drawnMarchers,
+    goTo,
+    longPress,
+    tap,
+    touchDrag,
+    waitForIdle,
+} from "../app.mjs";
 import { seedShowSql, type SeedPosition } from "../seed.mjs";
 
 // The Position lane (fork #1297): how performers hold what they hold, set for the selection from
@@ -808,5 +816,97 @@ test.describe("with a flag's carry on the count its carve ends", () => {
         await expect(
             page.getByTestId("field-menu-positionFlagCarry-reason-icon"),
         ).toHaveCount(0);
+    });
+});
+
+// Every lane action with a finger (docs/conventions/tablet-parity.md): the long press opens the
+// menus a right-click does, a tap picks a cue, and a picked cue's end has a 44 px hit area.
+test.describe("with a finger", () => {
+    test.use({
+        touchScreen: true,
+        initScript: "localStorage.setItem('openmarch:inputMode', 'touch');",
+        seedSql: [
+            ...SHOW,
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label)
+             VALUES (900, 'position', 9, 'builtin:rifle.toss', '{"turns":6}', 3, NULL, 'Rifles')`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 1), (900, 2)",
+        ],
+    });
+
+    const center = async (locator: Locator) => {
+        await locator.scrollIntoViewIfNeeded();
+        const box = (await locator.boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const press = async (page: Page, testId: string) =>
+        tap(page, await center(page.getByTestId(testId)));
+
+    test("a long press on a marcher sets a position from the field menu", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m5");
+        await waitForIdle(page);
+        const g1 = (await drawnMarchers(page)).find(
+            (m) => m.drillNumber === "G1",
+        )!;
+        await longPress(page, g1.screen);
+        await press(page, "field-menu-position");
+        await press(page, "field-menu-positionFlagRightShoulder");
+        await waitForIdle(page);
+        await expect
+            .poll(() => positionCues(show))
+            .toContainEqual({
+                beat_id: 17,
+                value: "builtin:flag.rightShoulder",
+                settings_json: "{}",
+                length: null,
+                transition: null,
+                who: "4",
+            });
+    });
+
+    test("a long press on a cue says where it is, and its menu changes the number and the value", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        const cue = page.getByTestId("position-lane-cue").first();
+        await longPress(page, await center(cue));
+        await expect(page.getByTestId("cue-menu-where")).toHaveText(
+            /^Page \d+ count \d+$/,
+        );
+        const number = page.getByTestId("cue-menu-toss-number");
+        expect((await number.boundingBox())!.height).toBeGreaterThanOrEqual(
+            43.5,
+        );
+        await tap(page, await center(number));
+        await number.fill("4");
+        await number.press("Enter");
+        await expect
+            .poll(async () => (await positionCues(show))[0]!.settings_json)
+            .toBe('{"turns":4}');
+        await press(page, "cue-menu-change-to");
+        await press(page, "cue-menu-position-rifle.vertical");
+        await expect
+            .poll(async () => (await positionCues(show))[0]!.value)
+            .toBe("builtin:rifle.vertical");
+    });
+
+    test("a tap picks a cue, and a finger drags its end", async ({ show }) => {
+        const { page } = show;
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        const cue = page.getByTestId("position-lane-cue").first();
+        await tap(page, await center(cue));
+        await expect(cue).toHaveClass(/ring-accent/);
+        const box = (await cue.boundingBox())!;
+        const count = box.width / 3;
+        const end = { x: box.x + box.width + 8, y: box.y + box.height / 2 };
+        await touchDrag(page, end, { x: end.x + count * 2, y: end.y });
+        await expect
+            .poll(async () => (await positionCues(show))[0]!.length)
+            .toBe(5);
     });
 });
