@@ -3,9 +3,7 @@
 The 3D View draws guard equipment (flag, rifle, sabre) from Position cues. A
 cue names either a **position** (a lasting hold) or a **move** (a toss or spin
 that plays over the position underneath it). This guide is for the people who
-add positions and moves to one family. It describes the code as built. Where
-the design in [plans/2026-12-10-guard-moves.md](../plans/2026-12-10-guard-moves.md)
-says more, the code wins.
+add positions and moves to one family. It describes the code as built.
 
 Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
 `rifle.vertical`, `rifle.rightShoulder` and `rifle.overheadFlat`, the rifle toss, thrown by its

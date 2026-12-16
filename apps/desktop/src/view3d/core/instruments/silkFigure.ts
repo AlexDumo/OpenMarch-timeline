@@ -29,7 +29,11 @@ export const SILK_FIGURE = {
     fan: 1.4,
     /** The fly as drawn, m: the fan's chord is about a step (22.5 in.). */
     fly: 0.42,
-    /** The farthest it is drawn from the performer's upright, m: 1.25 steps. */
+    /**
+     * The farthest it is drawn from the performer's upright, m: 1.25 steps.
+     * A pole held out past there (a swing flag's) has its silk along it all
+     * the same: each strip may go its `fly` out from its place on the hoist.
+     */
     reach: 0.71,
     /** Its ripple's height, as a share of the cloth's wave (`SILK_WAVE.amplitude`). */
     ripple: 0.15,
@@ -95,6 +99,20 @@ export function silkFigureWay(
     const k = (away < 0 ? -1 : 1) / l;
     for (let j = 0; j < 3; j++) out[j] *= k;
     return out;
+}
+
+/** How near to level (a sine) a pole's fan turns by its side. */
+const LEVEL = 0.5;
+
+/**
+ * Which way a silk's strips are fanned about its pole, radians from the
+ * hoist's top to its bottom. A level pole's turn the same way to the ground
+ * on either side of the performer, so a pair of swing flags are each other's
+ * mirror image; any other pole's turn one way.
+ */
+function fanOf({ way, down }: SilkFigurePose): number {
+    const level = way[2] * down[0] - way[0] * down[2];
+    return level > LEVEL ? -SILK_FIGURE.fan : SILK_FIGURE.fan;
 }
 
 type V3 = [number, number, number];
@@ -200,12 +218,16 @@ function near(
     p[0] *= k;
     p[1] = k * (p[1] + down) - down;
     p[2] *= k;
-    const q: V3 = [p[0] - feet[0], p[1] - feet[1], p[2] - feet[2]];
-    const t = dot(q, d);
-    const o: V3 = [q[0] - t * d[0], q[1] - t * d[1], q[2] - t * d[2]];
+    const off = (x: number, y: number, z: number): V3 => {
+        const q: V3 = [x - feet[0], y - feet[1], z - feet[2]];
+        const t = dot(q, d);
+        return [q[0] - t * d[0], q[1] - t * d[1], q[2] - t * d[2]];
+    };
+    const o = off(p[0], p[1], p[2]);
     const far = Math.hypot(...o);
-    if (far > F.reach)
-        for (let j = 0; j < 3; j++) p[j] -= o[j] * (1 - F.reach / far);
+    const reach = Math.max(F.reach, Math.hypot(...off(0, -down, 0), F.fly));
+    if (far > reach)
+        for (let j = 0; j < 3; j++) p[j] -= o[j] * (1 - reach / far);
 }
 
 /** One strip of the symbol, from the pole out to `u`. */
@@ -226,8 +248,9 @@ function strip(
     u: number,
     depth: number,
     { fly: W, header: H }: SilkSize,
-    { way, height, down }: SilkFigurePose,
+    pose: SilkFigurePose,
 ): Strip {
+    const { way, height, down } = pose;
     const F = SILK_FIGURE;
     const m = unit(way[0], way[1], way[2]);
     const dirs = Array.from({ length: STEPS }, (_, j) =>
@@ -261,7 +284,7 @@ function strip(
         h += dh;
         if (t < 1) live = 0;
     }
-    const fan = F.fan * (depth - 0.5);
+    const fan = fanOf(pose) * (depth - 0.5);
     const c = Math.cos(fan);
     const s = Math.sin(fan);
     const l = Math.max(Math.hypot(m[0], m[2]), EDGE_ON);
@@ -362,9 +385,10 @@ export const SILK_FIGURE_TEXELS = 4;
 export function writeSilkFigure(
     data: Float32Array,
     o: number,
-    { way, height, down, feet, tall, across }: SilkFigurePose,
+    pose: SilkFigurePose,
     phase: number,
 ): void {
+    const { way, height, down, feet, tall, across } = pose;
     data[o + 3] = height;
     for (let k = 0; k < 3; k++) {
         data[o + k] = way[k];
@@ -374,7 +398,7 @@ export function writeSilkFigure(
     }
     data[o + 7] = phase;
     data[o + 11] = tall;
-    data[o + 15] = SILK_FIGURE.fan;
+    data[o + 15] = fanOf(pose);
 }
 
 /**
@@ -433,7 +457,10 @@ vec3 silkFigureNear(vec3 p, float down, float fly, SilkFigure d) {
   vec3 q = p - d.body.xyz;
   vec3 o = q - dot(q, d.down) * d.down;
   float far = length(o);
-  return far > ${f6(F.reach)} ? p - o * (1.0 - ${f6(F.reach)} / far) : p;
+  vec3 h = at - d.body.xyz;
+  h -= dot(h, d.down) * d.down;
+  float reach = max(${f6(F.reach)}, length(vec4(h, ${f6(F.fly)})));
+  return far > reach ? p - o * (1.0 - reach / far) : p;
 }
 void silkFigureStrip(float u, float depth, float W, float H, SilkFigure d, out vec3 run, out vec2 side, out float laid) {
   const int STEPS = ${STEPS};

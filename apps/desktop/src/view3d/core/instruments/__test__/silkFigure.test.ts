@@ -105,11 +105,17 @@ describe("a figure's silk", () => {
             for (const v of [0, 0.5, 1])
                 for (const u of [0.25, 0.5, 1]) {
                     const { p } = at(u, v, pose);
-                    const q = p.map((x, k) => x - pose.feet[k]);
-                    const t = dot(q, pose.down);
-                    const off = q.map((x, k) => x - t * pose.down[k]);
-                    expect(Math.hypot(...off), name).toBeLessThan(
-                        F.reach + 1e-9,
+                    const off = (x: number[]) => {
+                        const q = x.map((c, k) => c - pose.feet[k]);
+                        const t = dot(q, pose.down);
+                        return Math.hypot(
+                            ...q.map((c, k) => c - t * pose.down[k]),
+                        );
+                    };
+                    // or its fly out from a pole held farther off
+                    const hoist = off([0, -(1 - v) * H, 0]);
+                    expect(off(p), name).toBeLessThan(
+                        Math.max(F.reach, Math.hypot(hoist, F.fly)) + 1e-9,
                     );
                 }
         // nor is it farther from its place on the hoist than the short fly
@@ -125,6 +131,40 @@ describe("a figure's silk", () => {
                 Math.hypot(F.fly, SILK_WAVE.amplitude * F.ripple),
             );
         }
+    });
+
+    it("stays on a pole held out past where it is drawn: a swing flag's", () => {
+        // level, straight out from the shoulder: its silk starts about 27 in. out and ends 71 in. out
+        const pose = poseOf([1, 0, 0], [1.2, -1.81, 0], {
+            height: 1.2,
+            header: SWING.header,
+        });
+        for (const v of [0.1, 0.5, 0.9]) {
+            const hoist = at(0, v, pose, SWING, 0).p;
+            const fly = at(1, v, pose, SWING, 0).p;
+            // its hoist is on the pole, not drawn in along it
+            expect(Math.hypot(hoist[0], hoist[2])).toBeLessThan(1e-9);
+            expect(hoist[1]).toBeCloseTo(-(1 - v) * SWING.header, 2);
+            // and it shows from above beside the pole, at least a foot of it
+            expect(Math.abs(fly[2] - hoist[2])).toBeGreaterThan(0.3);
+        }
+    });
+
+    it("draws a pair of swing flags as each other's mirror image", () => {
+        const half = (side: 1 | -1) =>
+            poseOf([side, 0, 0], [side * 1.2, -1.4, 0.2], {
+                height: 1.2,
+                header: SWING.header,
+            });
+        for (const u of [0.3, 1])
+            for (const v of [0, 0.5, 1]) {
+                const one = at(u, v, half(1), { ...SWING, mirror: 1 }, 0).p;
+                const two = at(u, v, half(-1), { ...SWING, mirror: -1 }, 0).p;
+                // the ripple stands off either the same way: compare the rest
+                expect(two[0]).toBeCloseTo(-one[0], 1);
+                expect(two[1]).toBeCloseTo(one[1], 1);
+                expect(two[2]).toBeCloseTo(one[2], 1);
+            }
     });
 
     it("fans its strips about the pole: a wedge 80 degrees wide", () => {
@@ -155,7 +195,7 @@ describe("a figure's silk", () => {
     });
 
     it("lies where the baked figures have it", () => {
-        expect(FIGURE_VERSION).toBe(8);
+        expect(FIGURE_VERSION).toBe(9);
         const seen = [
             ...POSES.map(([, pose]) => at(0.77, 0.26, pose)),
             at(0.52, 0.81, POSES[1][1], SWING),
