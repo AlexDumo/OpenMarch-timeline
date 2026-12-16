@@ -400,8 +400,8 @@ coordinator's, 2026-12-14, a first take and not an owner ruling.
   test asserts that only this toss declares one and every other toss
   still passes with none. No limit was changed.
 
-What it grew out of: a catch at the chest (the branch
-`3d/guard-rifle-parallel-wip`, parked) put both ends through the chest and
+What it grew out of: an earlier version with a catch
+at the chest put both ends through the chest and
 chin at the table's heights; over the head fixed the way down but not the
 way up with no prep, which is what the least prep is for.
 
