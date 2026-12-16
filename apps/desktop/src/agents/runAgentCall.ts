@@ -29,6 +29,9 @@ export function agentDisplayName(client: string | null): string {
     return cleaned;
 }
 
+/** The requester when main sent none: every such call shares one, so its limits hold for all */
+export const UNKNOWN_REQUESTER = "unknown";
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -176,6 +179,7 @@ export async function runAgentCall(
     try {
         const output = await tool.run(shared.args, {
             agent: agentDisplayName(call.client),
+            requester: call.requester ?? UNKNOWN_REQUESTER,
             signal,
             show,
         });

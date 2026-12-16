@@ -1,3 +1,13 @@
+// ESLint type-checks staged desktop files against the whole repo TypeScript program, which can
+// outgrow Node's default heap on a large commit. Same limit as the desktop lint scripts; see
+// docs/conventions/troubleshooting.md.
+process.env.NODE_OPTIONS = [
+    process.env.NODE_OPTIONS,
+    "--max-old-space-size=8192",
+]
+    .filter(Boolean)
+    .join(" ");
+
 module.exports = {
     "*.{js,jsx,ts,tsx,astro}": [
         "cspell --no-must-find-files",

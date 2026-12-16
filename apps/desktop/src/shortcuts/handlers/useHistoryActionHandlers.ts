@@ -1,4 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { db } from "@/global/database/db";
+import type { DbConnection } from "@/db-functions/types";
+import { topStepIsCameraLaneOnly } from "@/db-functions/cameraCuts";
+import { isPreviewMode } from "@/stores/PreviewModeStore";
+import { directorModeActive } from "@/cameraLane/directorModeStore";
 import { toast } from "sonner";
 import { useTranslate } from "@tolgee/react";
 import { usePerformHistoryAction } from "@/hooks/queries/useHistory";
@@ -42,6 +47,17 @@ export function useHistoryActionHandlers() {
         direction: HistoryDirection,
         issued?: HistoryIssue,
     ): Promise<boolean> => {
+        // In Preview's Director Mode only Cameras lane steps go back, checked here, in the
+        // queue, against the stack the press before left (`topStepIsCameraLaneOnly`)
+        if (
+            isPreviewMode() &&
+            directorModeActive() &&
+            !(await topStepIsCameraLaneOnly(
+                db as unknown as DbConnection,
+                direction,
+            ))
+        )
+            return false;
         const response = await performHistoryAction(
             issued ? { direction, issued } : direction,
         );

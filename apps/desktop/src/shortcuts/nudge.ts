@@ -1,10 +1,15 @@
+import type { FieldProperties } from "@openmarch/core";
 import type { FieldPoint } from "@/field/editor/fieldEditor";
 import {
     edgesAndCenter,
     nextLineShift,
     type FieldLines,
 } from "@/field/editor/linePull";
+import type { MarcherPosition } from "@/field/editor/moveGesture";
+import { ruledMove } from "@/field/editor/moveRules";
 import { fieldDirection, useFieldViewStore } from "@/field/three/fieldView";
+import type { UiSettings } from "@/stores/UiSettingsStore";
+import { roundingLinesOf } from "@/utilities/CoordinateActions";
 import type { NudgeArgs } from "./definitions";
 
 type Direction = NudgeArgs["direction"];
@@ -70,4 +75,86 @@ export function nudgeToNextLine(
         sign,
     );
     return shift === null ? null : Math.abs(shift) / pixelsPerStep;
+}
+
+/**
+ * How far short of its distance a step-rounded nudge moves, in pixels, before the rounding: a
+ * marcher exactly halfway between two grid points then takes the one nearer where it started, so a
+ * press never jumps further than its distance, Right and Left alike. The rounding takes it off again.
+ */
+const TIE_TOWARD_START_PX = 1e-6;
+
+const NO_ROLES = { fine: false, constrain: false, fromCenter: false };
+
+/**
+ * Where a nudge puts `positions`: a drag of the nudge's distance along its arrow, through the drag's
+ * own rules (`ruledMove`), the other axis held, so the keys and the drag are one tool.
+ *
+ * - One marcher lands on the Coordinate Rounding grid of the arrow's axis, offset included.
+ * - A group moves in whole rounding steps and keeps its shape: no marcher is rounded on its own
+ *   (Snap to grid is the command that does that).
+ * - With rounding None, the plain arrow moves exactly one step, as a drag moves freely there.
+ * - An axis set to Lines goes on to the next line (`nudgeToNextLine`); with no line ahead (the
+ *   field's edge) it moves its distance exactly. Mod+Arrow moves 4 steps, then lands on a line as a
+ *   drag does.
+ * - The free, fine, tenth and coarse-free nudges, and any with the Snap toggle off, move exactly.
+ * - Keys never pull onto the field's lines (#585 is a pointer's reach): four presses, four steps.
+ *
+ * One position per start, in the same order.
+ */
+export function nudgedPositions({
+    nudge,
+    positions,
+    rounding,
+    field,
+    snapOn,
+}: {
+    nudge: NudgeArgs;
+    positions: readonly MarcherPosition[];
+    rounding: UiSettings["coordinateRounding"];
+    field: FieldProperties;
+    snapOn: boolean;
+}): MarcherPosition[] {
+    const snap = nudge.snap && snapOn;
+    const vertical = nudge.direction === "up" || nudge.direction === "down";
+    const toLine = nudgeToNextLine(
+        { ...nudge, snap },
+        rounding,
+        positions,
+        roundingLinesOf(field),
+        field.pixelsPerStep,
+    );
+    const onLines = !!(vertical ? rounding?.toLinesY : rounding?.toLinesX);
+    const onSteps =
+        !onLines &&
+        !!(vertical ? rounding?.nearestYSteps : rounding?.nearestXSteps);
+    // A Lines axis with no line ahead: its distance, unrounded, so marchers never stack on the last line
+    const pastLastLine =
+        snap && nudge.step === "grid" && onLines && toLine === null;
+    const ruled = snap && !pastLastLine;
+    const short = ruled && onSteps ? TIE_TOWARD_START_PX : 0;
+    const sign =
+        nudge.direction === "up" || nudge.direction === "left" ? -1 : 1;
+    const by =
+        sign *
+        ((toLine ?? resolveNudgeDistance(nudge, rounding)) *
+            field.pixelsPerStep -
+            short);
+    const move = ruledMove(() => ({
+        rounding,
+        grid: field,
+        snap: ruled,
+        pull: null,
+        lockX: vertical,
+        lockY: !vertical,
+    }));
+    const moved = move(
+        vertical ? { x: 0, y: by } : { x: by, y: 0 },
+        NO_ROLES,
+        positions,
+    );
+    // The other axis exactly as it was (the drag's group rule saves both to thousandths)
+    return moved.map((p, i) =>
+        vertical ? { ...p, x: positions[i].x } : { ...p, y: positions[i].y },
+    );
 }

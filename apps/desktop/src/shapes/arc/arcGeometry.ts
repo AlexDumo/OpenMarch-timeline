@@ -776,6 +776,15 @@ export function withStretch(p: LineParams, stretch: number): LineParams {
     return rescaled(p, g, 1, k, 0, backOf(g, box));
 }
 
+/** The arc scaled about its guide's center so its width radius is `radius` (its stretch and sweep kept) */
+export function withArcRadius(p: LineParams, radius: number): LineParams {
+    const g = arcGuide(p);
+    if (!g || !(radius > 0) || !(g.rx > 0)) return p;
+    const scale = radius / g.rx;
+    if (Math.abs(scale - 1) < 1e-12) return p;
+    return onGuide(p, { ...g, rx: g.rx * scale, ry: g.ry * scale });
+}
+
 /** An arc drawn from `from` to `to`: its ends landed as a Line's, bowing a quarter turn left */
 export function drawArc(
     from: XY,
