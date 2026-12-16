@@ -518,6 +518,16 @@ export function EquipmentLaneView({
             name: rowName(cue.marcherIds, cue.label),
         });
     };
+    /**
+     * Where a menu's cue is ("Page 3 count 1"), so a long press on a tablet says which count it
+     * landed on, as the Facing lane's menus do (#1399)
+     */
+    const menuWhere = (cueId: number) => {
+        const cue = show?.cues.find((c) => c.id === cueId);
+        const at = cue && specOf.get(cue.beatId);
+        const where = at === undefined ? null : beatWhere(at, pageBoxes);
+        return where ? translateTimelineText(where) : null;
+    };
     /** The count a cue starts on */
     const startCountOf = (cueId: number) => {
         const cue = show?.cues.find((c) => c.id === cueId);
@@ -927,6 +937,7 @@ export function EquipmentLaneView({
                     show={show}
                     beats={beats}
                     heading={cueHeading(menu.cueId)}
+                    where={menuWhere(menu.cueId)}
                     onClose={() => setMenu(null)}
                 />
             )}
@@ -1406,6 +1417,7 @@ function CueMenuView({
     show,
     beats,
     heading,
+    where,
     onClose,
 }: {
     /** The lane it opened in: a Position cue's menu also changes its value, number and change */
@@ -1418,6 +1430,8 @@ function CueMenuView({
     beats: readonly { id: number; duration: number }[];
     /** What the cue sets and for whom ("Flag · Rifles"), so it's plain which cue it is */
     heading: string;
+    /** "Page 3 count 1" */
+    where: string | null;
     onClose: () => void;
 }) {
     const { t } = useTranslate();
@@ -1492,6 +1506,14 @@ function CueMenuView({
                             className={MENU_LABEL_CLASS}
                         >
                             {heading}
+                        </DropdownMenu.Label>
+                    )}
+                    {cue && where && (
+                        <DropdownMenu.Label
+                            data-testid="cue-menu-where"
+                            className={MENU_LABEL_CLASS}
+                        >
+                            {where}
                         </DropdownMenu.Label>
                     )}
                     {item("cueAddSelected")}
