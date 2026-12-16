@@ -263,6 +263,26 @@ const FIGURES: (typeof SIX_FT & {
         phase: 0.3,
         pose: poseOf([1, 0, 0], [1.3, -0.5, 0.2], [0, 0, 1], 1.3, SWING.header),
     },
+    {
+        name: "a swing flag held straight out, its pole past the reach",
+        at: SILK_FIGURES_PER_ROW * 2 + 6,
+        ...SWING,
+        phase: 1.7,
+        pose: poseOf([1, 0, 0], [1.2, -1.81, 0], [0, 0, 1], 1.2, SWING.header),
+    },
+    {
+        name: "a swing flag held straight out, on the other side",
+        at: SILK_FIGURES_PER_ROW * 2 + 7,
+        ...SWING,
+        phase: 1.7,
+        pose: poseOf(
+            [-1, 0, 0],
+            [-1.2, -1.81, 0.2],
+            [0, 0, 1],
+            1.2,
+            SWING.header,
+        ),
+    },
 ];
 
 /** Whether the shader's floats `got` are the TypeScript's points, normals and places on the flat silk. */
