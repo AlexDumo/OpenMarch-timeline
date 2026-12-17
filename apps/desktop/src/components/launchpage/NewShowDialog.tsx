@@ -25,6 +25,8 @@ import PerformersStep from "./newShow/steps/PerformersStep";
 import AudioStep from "./newShow/steps/AudioStep";
 import FrontEnsembleStep from "./newShow/steps/FrontEnsembleStep";
 import TempoStep from "./newShow/steps/TempoStep";
+import SectionsStep from "./newShow/steps/SectionsStep";
+import type { CastPicks } from "@/drillImport/castMapping";
 import { useNewShowValidation } from "./newShow/hooks/useNewShowValidation";
 import {
     DEFAULT_NEW_SHOW_WIZARD_STATE,
@@ -96,6 +98,10 @@ const STEP_COPY: Record<
         // The Field step comes up for a blank show or a drill, which pick their activity there too
         titleKey: "launchpage.newShow.steps.field.activityTitle",
         descriptionKey: "launchpage.newShow.steps.field.activityDescription",
+    },
+    sections: {
+        titleKey: "launchpage.newShow.steps.sections.title",
+        descriptionKey: "launchpage.newShow.steps.sections.description",
     },
     performers: {
         titleKey: "launchpage.newShow.steps.performers.title",
@@ -479,6 +485,14 @@ export default function NewShowDialog({
         setWizardState((prev) => ({ ...prev, field }));
     }, []);
 
+    const handleCastPicksChange = useCallback((castPicks: CastPicks) => {
+        setWizardState((prev) =>
+            prev.drillImport
+                ? { ...prev, drillImport: { ...prev.drillImport, castPicks } }
+                : prev,
+        );
+    }, []);
+
     const handlePerformersChange = useCallback(
         (performers: NewShowPerformersData) => {
             setWizardState((prev) => ({ ...prev, performers }));
@@ -552,6 +566,13 @@ export default function NewShowDialog({
                         onEnsembleChange={handleEnsembleChange}
                     />
                 );
+            case "sections":
+                return wizardState.drillImport ? (
+                    <SectionsStep
+                        drill={wizardState.drillImport}
+                        onChange={handleCastPicksChange}
+                    />
+                ) : null;
             case "performers":
                 return (
                     <PerformersStep
@@ -602,6 +623,7 @@ export default function NewShowDialog({
         handleProjectChange,
         handleEnsembleChange,
         handleFieldChange,
+        handleCastPicksChange,
         handlePerformersChange,
         handleFrontEnsembleChange,
         handleAudioChange,

@@ -15,6 +15,7 @@
  * Refused, before anything is written, when a move runs past the show's last page (new counts
  * would cut it) or when a drill number the drill uses names two marchers in the show.
  */
+import type { CastPicks } from "./castMapping";
 import { asc, eq, sql } from "drizzle-orm";
 import { createResolver, generatePageNames } from "@openmarch/core";
 import type { DrillShow } from "@openmarch/drill-interop";
@@ -27,7 +28,7 @@ import {
 } from "@/db-functions/page";
 import { getFieldPropertiesInTransaction } from "@/db-functions/fieldEdits";
 import {
-    pageNumberOffsetInTransaction,
+    pageNumberingInTransaction,
     readPageGrid,
     withTimelinePageRipple,
 } from "@/db-functions/timelineRipple";
@@ -66,6 +67,8 @@ export interface DrillAppendOptions {
      * the drill adds; a prop matched to the show's own keeps its model
      */
     propModels?: ReadonlyMap<string, string>;
+    /** The sections and starting equipment picked for the drill's labels */
+    castPicks?: CastPicks;
 }
 
 export interface DrillAppendPlan {
@@ -86,7 +89,7 @@ const drillNumber = (prefix: string, order: number) => `${prefix}${order}`;
 export async function planDrillAppendInTransaction(
     tx: DbConnection | DbTransaction,
     show: DrillShow,
-    { leadInCounts, propModels }: DrillAppendOptions,
+    { leadInCounts, propModels, castPicks }: DrillAppendOptions,
 ): Promise<DrillAppendPlan> {
     if (!Number.isInteger(leadInCounts) || leadInCounts < 1)
         throw new Error("The drill needs at least one count to walk in");
@@ -100,11 +103,13 @@ export async function planDrillAppendInTransaction(
     const subsetOf = new Map(pageRows.map((p) => [p.id, !!p.isSubset]));
     const end = showEndBeat(grid);
     const pagesBefore = grid.pages.map((p) => subsetOf.get(p.id) ?? false);
-    const offset = await pageNumberOffsetInTransaction(t);
+    const numbering = await pageNumberingInTransaction(t);
     const pageName =
-        generatePageNames([...pagesBefore, false], offset)[
-            pagesBefore.length
-        ] ?? "";
+        generatePageNames(
+            [...pagesBefore, false],
+            numbering.pageNumberOffset,
+            numbering.firstPageLetter,
+        )[pagesBefore.length] ?? "";
     const lastProp = await t
         .select({
             max: sql<number>`coalesce(max(${schema.marchers.drill_order}), 0)`,
@@ -121,7 +126,9 @@ export async function planDrillAppendInTransaction(
             ],
             pixelsPerStep: field.pixelsPerStep,
             stepSizeInches: field.stepSizeInches,
-            pageNumberOffset: offset,
+            pageNumberOffset: numbering.pageNumberOffset,
+            firstPageLetter: numbering.firstPageLetter,
+            castPicks,
             pagesBefore,
             firstPropNumber,
         }),
@@ -373,10 +380,16 @@ export async function addDrillToShow(
     {
         leadInCounts,
         pictureDeps,
-    }: { leadInCounts: number; pictureDeps?: PropPictureModelDeps },
+        castPicks,
+    }: {
+        leadInCounts: number;
+        pictureDeps?: PropPictureModelDeps;
+        castPicks?: CastPicks;
+    },
 ): Promise<DrillImportResult & DrillAppendPlan> {
     const planned = await planDrillAppendInTransaction(db, show, {
         leadInCounts,
+        castPicks,
     });
     if (planned.refusals.length > 0)
         throw new Error(planned.refusals.join("\n"));
@@ -385,6 +398,10 @@ export async function addDrillToShow(
         deps: pictureDeps,
     });
     return transactionWithHistory(db, "importDrill", (tx) =>
-        appendDrillInTransaction(tx, show, { leadInCounts, propModels }),
+        appendDrillInTransaction(tx, show, {
+            leadInCounts,
+            propModels,
+            castPicks,
+        }),
     );
 }

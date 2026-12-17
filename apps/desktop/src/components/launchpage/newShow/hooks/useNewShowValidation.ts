@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { castGroups, castIsSettled } from "@/drillImport/castMapping";
 import {
     isTempoOnlyTimeSignature,
     type NewShowStepId,
@@ -33,6 +34,13 @@ export function useNewShowValidation(
                     project !== null &&
                     project.projectName.trim().length > 0 &&
                     project.fileLocation.trim().length > 0
+                );
+            }
+            case "sections": {
+                const drill = state.drillImport;
+                return (
+                    drill !== undefined &&
+                    castIsSettled(castGroups(drill.show), drill.castPicks ?? {})
                 );
             }
             case "ensemble":
