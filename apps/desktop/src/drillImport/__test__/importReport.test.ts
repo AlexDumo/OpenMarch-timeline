@@ -70,7 +70,7 @@ describe("drill import report", () => {
             ),
         ).toEqual([
             'drillImport.skippedAnimations {"count":1,"names":"Squat Right"}',
-            'drillImport.skippedEquipment {"names":"drillImport.equipmentName.spinningBlade {} + drillImport.equipmentName.unknown {\\"id\\":\\"5500\\"}"}',
+            'drillImport.skippedEquipmentNames {"names":"drillImport.equipmentName.spinningBlade {} + drillImport.equipmentName.unknown {\\"id\\":\\"5500\\"}"}',
         ]);
     });
 

@@ -75,6 +75,8 @@ import { useSelectionCoverStore } from "@/field/editor/selectionCoverStore";
 import { useItemHandlesStore } from "@/items/itemHandlesStore";
 import { prefersReducedMotion } from "@/components/timeline/reducedMotion";
 import ClearOfFinger from "./ClearOfFinger";
+import { spotlightOpacity } from "@/field/fieldSpotlight";
+import { useFieldSpotlight } from "@/field/useFieldSpotlight";
 
 /** The selection border width, in CSS px. */
 const BOX_WIDTH = 2;
@@ -142,10 +144,25 @@ const PROP_PREVIEW_WIDTH = 2;
 
 /** The rotate handle's connecting line, in CSS px. */
 const ROTATE_LINE_WIDTH = 1;
-/** A shape's rotate knob, center dot and pivot, in CSS px (08-shape-system-ux.md). */
+/**
+ * A shape's rotate knob, center dot and pivot, in CSS px (08-shape-system-ux.md). The knob and
+ * the dot sit a couple of handles apart, so they differ in fill as well as color: the knob is
+ * the pivot's yellow ringed in ink with a white pip, as every turn control on the field is
+ * drawn (the plain selection box's too); the dot is white ringed in ink, off the shape's color
+ * so it never reads as one more spot. The knob's stem is solid on a white casing, so it holds
+ * on a dark field and at the calm fade
+ */
 const KNOB_RADIUS = 5;
-const CENTER_DOT_RADIUS = 5;
-const CENTER_DOT_RING = 2.5;
+const KNOB_RING = 2;
+const KNOB_PIP = 1.5;
+const CLEAR_KNOB_PIP = 1.25;
+const KNOB_STEM_WIDTH = 1.5;
+const KNOB_STEM_CASING = 3.5;
+const SELECTION_STEM_CASING = 3;
+const CENTER_DOT_RADIUS = 6;
+const CENTER_DOT_EDGE = 2.25;
+/** The ink the knob and dot are ringed in: near black, so it holds on white and on dark */
+const CONTROL_INK = "#111827";
 const PIVOT_RADIUS = 4;
 const PIVOT_COLOR = "#facc15";
 /** The pivot's crosshair once it's out of the center (#350): its arms and ring, in CSS px */
@@ -275,6 +292,9 @@ export default function FieldOverlay({
         () => (hideMarchers ? objects.map((d) => shapeAlone(d)) : objects),
         [objects, hideMarchers],
     );
+    // Other groups' paths step back while who goes where is picked by hand (`fieldSpotlight.ts`).
+    // The shape's own drawing, and its marchers' group path under it, stay as they are
+    const stepBack = spotlightOpacity(useFieldSpotlight());
     // A finger's drag puts its readouts above the finger, where they aren't covered
     const touch = useSyncExternalStore(
         subscribeEditor,
@@ -307,15 +327,17 @@ export default function FieldOverlay({
                     />
                 )}
                 {area?.kind === "lasso" && <Lasso lasso={area} theme={theme} />}
-                {pathObjects.map((drawing, i) => (
-                    <ModeDrawing
-                        key={i}
-                        drawing={drawing}
-                        theme={theme}
-                        marchers={marchers}
-                        testId="fieldPathObject"
-                    />
-                ))}
+                <g opacity={stepBack} data-testid="fieldPathObjects">
+                    {pathObjects.map((drawing, i) => (
+                        <ModeDrawing
+                            key={i}
+                            drawing={drawing}
+                            theme={theme}
+                            marchers={marchers}
+                            testId="fieldPathObject"
+                        />
+                    ))}
+                </g>
                 {pathUnder && pathUnder !== modeDrawing && (
                     <ModeDrawing
                         drawing={pathUnder}
@@ -398,20 +420,35 @@ function SelectionBox({
                 y1={screen.n.y}
                 x2={screen.rot.x}
                 y2={screen.rot.y}
+                stroke="white"
+                strokeWidth={SELECTION_STEM_CASING}
+            />
+            <line
+                x1={screen.n.x}
+                y1={screen.n.y}
+                x2={screen.rot.x}
+                y2={screen.rot.y}
                 stroke={SELECTION_COLOR}
-                strokeWidth={ROTATE_LINE_WIDTH}
+                strokeWidth={KNOB_STEM_WIDTH}
             />
             {shown.map((id) =>
                 id === "rot" ? (
-                    <circle
-                        key={id}
-                        cx={screen.rot.x}
-                        cy={screen.rot.y}
-                        r={clear ? CLEAR_ROTATE_RADIUS : half}
-                        fill="white"
-                        stroke={SELECTION_COLOR}
-                        strokeWidth={1}
-                    />
+                    <g key={id}>
+                        <circle
+                            cx={screen.rot.x}
+                            cy={screen.rot.y}
+                            r={clear ? CLEAR_ROTATE_RADIUS : half}
+                            fill={PIVOT_COLOR}
+                            stroke={CONTROL_INK}
+                            strokeWidth={KNOB_RING}
+                        />
+                        <circle
+                            cx={screen.rot.x}
+                            cy={screen.rot.y}
+                            r={clear ? CLEAR_KNOB_PIP : KNOB_PIP}
+                            fill="white"
+                        />
+                    </g>
                 ) : (
                     <rect
                         key={id}
@@ -738,8 +775,11 @@ const PICK_BEHIND_OPACITY = 0.4;
  * spot stand out (owner, 2026-11-30)
  */
 const PICK_PAIRED_GHOST_OPACITY = 0.15;
-/** Picking by hand: a marcher's walk placed by hand, heavier than the others */
-const PICKED_WALK_WIDTH = 2;
+/**
+ * Picking by hand (2026-12-06), in CSS pixels: a walk not placed by hand, one placed by hand, the
+ * one pointed at; and how faint the other walks go while one is pointed at
+ */
+const PICK_WALK = { line: 1.5, hand: 2.25, strong: 3, faded: 0.2 } as const;
 
 /**
  * Where an open shape's marchers start (#346, #417): a faint, see-through dot in each marcher's
@@ -1581,6 +1621,7 @@ const ShapeBody = memo(function ShapeBody({
                         data-testid="pathPickedLane"
                     />
                 )}
+            {drawing.pick && <PickWalks pick={drawing.pick} theme={theme} />}
             <StartMarks
                 drawing={drawing}
                 theme={theme}
@@ -1661,19 +1702,6 @@ const ShapeBody = memo(function ShapeBody({
                     />
                 );
             })}
-            {drawing.pick?.picked.map(({ from: a, to: b }, i) => (
-                <line
-                    key={`picked${i}`}
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
-                    stroke={shape}
-                    strokeWidth={PICKED_WALK_WIDTH}
-                    vectorEffect="non-scaling-stroke"
-                    data-testid="fieldShapePickedWalk"
-                />
-            ))}
             {drawing.pick?.trail && drawing.pick.trail.length > 1 && (
                 <polyline
                     points={drawing.pick.trail
@@ -1762,6 +1790,52 @@ const ShapeBody = memo(function ShapeBody({
         </>
     );
 });
+
+/**
+ * Picking by hand (09-who-goes-where.md, 2026-12-06), under the starts and spots: every marcher's
+ * walk, thin in the temporary-path color until placed by hand (then heavier, in the shape's color),
+ * the one pointed at standing out while the others fade
+ */
+const PickWalks = memo(function PickWalks({
+    pick,
+    theme,
+}: {
+    pick: NonNullable<FieldModeDrawing["pick"]>;
+    theme: FieldTheme;
+}) {
+    const shape = rgbaToString(theme.shape);
+    const untouched = rgbaToString(theme.tempPath);
+    return (
+        <>
+            {pick.lines.map(({ from: a, to: b, hand, strong, faded }, i) => (
+                <line
+                    key={i}
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke={hand ? shape : untouched}
+                    strokeWidth={
+                        strong
+                            ? PICK_WALK.strong
+                            : hand
+                              ? PICK_WALK.hand
+                              : PICK_WALK.line
+                    }
+                    strokeOpacity={faded ? PICK_WALK.faded : undefined}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                    data-hand={hand}
+                    data-strong={strong || undefined}
+                    data-testid="fieldShapePickWalk"
+                />
+            ))}
+        </>
+    );
+});
+
+/** What a drill number is outlined in while picking by hand: the field's own color, light or dark */
+const haloOf = (theme: FieldTheme) => rgbaToString(theme.background);
 
 /**
  * Picking by hand (09-who-goes-where.md): each spot paired, the marcher going there on it in their
@@ -2324,7 +2398,7 @@ function ModeDrawing({
                         className="font-sans"
                         textAnchor="middle"
                         fill={shape}
-                        stroke="white"
+                        stroke={haloOf(theme)}
                         strokeWidth={3}
                         paintOrder="stroke"
                         opacity={
@@ -2355,7 +2429,7 @@ function ModeDrawing({
                         className="font-sans"
                         textAnchor="end"
                         fill={shape}
-                        stroke="white"
+                        stroke={haloOf(theme)}
                         strokeWidth={3}
                         paintOrder="stroke"
                         data-testid="fieldShapePickMark"
@@ -2376,7 +2450,7 @@ function ModeDrawing({
                             className="font-sans"
                             textAnchor="middle"
                             fill={shape}
-                            stroke="white"
+                            stroke={haloOf(theme)}
                             strokeWidth={3}
                             paintOrder="stroke"
                             data-testid="fieldShapePickHoverLabel"
@@ -2396,17 +2470,30 @@ function ModeDrawing({
                                 y1={a.y}
                                 x2={b.x}
                                 y2={b.y}
+                                stroke="white"
+                                strokeWidth={KNOB_STEM_CASING}
+                            />
+                            <line
+                                x1={a.x}
+                                y1={a.y}
+                                x2={b.x}
+                                y2={b.y}
                                 stroke={shape}
-                                strokeWidth={ROTATE_LINE_WIDTH}
-                                strokeDasharray="3 3"
+                                strokeWidth={KNOB_STEM_WIDTH}
                             />
                             <circle
                                 cx={b.x}
                                 cy={b.y}
                                 r={KNOB_RADIUS}
+                                fill={PIVOT_COLOR}
+                                stroke={CONTROL_INK}
+                                strokeWidth={KNOB_RING}
+                            />
+                            <circle
+                                cx={b.x}
+                                cy={b.y}
+                                r={KNOB_PIP}
                                 fill="white"
-                                stroke={shape}
-                                strokeWidth={SHAPE_HANDLE_WIDTH}
                             />
                         </g>
                     );
@@ -2482,8 +2569,8 @@ function ModeDrawing({
                             cy={p.y}
                             r={CENTER_DOT_RADIUS}
                             fill="white"
-                            stroke={shape}
-                            strokeWidth={CENTER_DOT_RING}
+                            stroke={CONTROL_INK}
+                            strokeWidth={CENTER_DOT_EDGE}
                             style={controls}
                             data-testid="fieldShapeCenterDot"
                         />

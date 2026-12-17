@@ -191,7 +191,7 @@ export function reportExtras(
         );
     if (report.equipment.length > 0)
         out.push(
-            t("drillImport.skippedEquipment", {
+            t("drillImport.skippedEquipmentNames", {
                 names: join(report.equipment.map((e) => equipmentName(e, t))),
             }),
         );

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { useNewShowValidation } from "../hooks/useNewShowValidation";
+import {
+    newShowStepBlocker,
+    useNewShowValidation,
+} from "../hooks/useNewShowValidation";
 import { renderHook } from "@testing-library/react";
 import {
     DEFAULT_NEW_SHOW_WIZARD_STATE,
     type NewShowWizardState,
 } from "../../newShowTypes";
+import type { DrillShow } from "@openmarch/drill-interop";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
 
 describe("useNewShowValidation", () => {
@@ -149,5 +153,73 @@ describe("useNewShowValidation", () => {
             useNewShowValidation(state, "field"),
         );
         expect(result.current).toBe(false);
+    });
+
+    it("names what Next waits for, for its greyed-out reason", () => {
+        const base = DEFAULT_NEW_SHOW_WIZARD_STATE;
+        expect(newShowStepBlocker(base, "start")).toBe(
+            "launchpage.newShow.blocked.start",
+        );
+        expect(
+            newShowStepBlocker(
+                { ...base, project: { projectName: " ", fileLocation: "/x" } },
+                "project",
+            ),
+        ).toBe("launchpage.newShow.blocked.showName");
+        expect(
+            newShowStepBlocker(
+                { ...base, project: { projectName: "Fall", fileLocation: "" } },
+                "project",
+            ),
+        ).toBe("launchpage.newShow.blocked.fileLocation");
+        expect(
+            newShowStepBlocker(
+                { ...base, tempo: { method: "tempo_only", tempo: 400 } },
+                "tempo",
+            ),
+        ).toBe("launchpage.newShow.blocked.tempo");
+        expect(
+            newShowStepBlocker(
+                { ...base, tempo: { method: "tempo_only", tempo: 120 } },
+                "tempo",
+            ),
+        ).toBe("launchpage.newShow.blocked.timeSignature");
+        expect(newShowStepBlocker(base, "audio")).toBeNull();
+    });
+});
+
+describe("newShowStepBlocker on the sections step", () => {
+    const withPicks = (
+        castPicks?: NonNullable<NewShowWizardState["drillImport"]>["castPicks"],
+    ): NewShowWizardState => ({
+        ...DEFAULT_NEW_SHOW_WIZARD_STATE,
+        drillImport: {
+            sourcePath: "/tmp/made-up.3dz",
+            show: {
+                performers: [
+                    {
+                        id: "1",
+                        label: "G1",
+                        drill_prefix: "G",
+                        drill_order: 1,
+                    },
+                ],
+                changes: [],
+                props: [],
+            } as unknown as DrillShow,
+            castPicks,
+        },
+    });
+
+    it("says what to do while a guard's starting equipment isn't picked", () => {
+        expect(newShowStepBlocker(withPicks(), "sections")).toBe(
+            "launchpage.newShow.blocked.sections",
+        );
+    });
+
+    it("lets the step go on once it is", () => {
+        expect(
+            newShowStepBlocker(withPicks({ G: { start: "flag" } }), "sections"),
+        ).toBeNull();
     });
 });
