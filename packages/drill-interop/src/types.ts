@@ -20,6 +20,14 @@ export interface DrillShow {
     supplemental: DrillPerformer[];
     /** Ordered formations ("sets"), each with the coordinates that define it. */
     sets: DrillSet[];
+    /**
+     * The number the source prints for the first set, less any letter (`43` for `43A`): a show in
+     * parts starts each part where the last left off, and some shows open on a set 0. Undefined
+     * when the file holds none.
+     */
+    firstSetNumber?: number;
+    /** The first set's letter (`A` for `43A`), when it has one. */
+    firstSetLetter?: string;
     /** The field boundary rectangle the coordinates are measured against. */
     field: DrillFieldBorder;
     /**
@@ -91,6 +99,7 @@ export type DrillCarry =
  * Generic names, as OpenMarch's sections name them, lower case.
  */
 export type DrillInstrument =
+    | "piccolo"
     | "flute"
     | "clarinet"
     | "bass clarinet"
@@ -105,9 +114,12 @@ export type DrillInstrument =
     | "snare"
     | "tenors"
     | "bass drum"
+    | "cymbals"
     | "flag"
     | "rifle"
-    | "sabre";
+    | "sabre"
+    | "baton"
+    | "drum major baton";
 
 /**
  * Something a performer does from a count on, besides walking. `count` is a
@@ -151,6 +163,17 @@ export type DrillPerformerChange =
           count: number;
           /** The source's own id for the march style (such as single or double time); names are not in the file. */
           source: string;
+      }
+    | {
+          /**
+           * The performer changes the picture they wear ({@link DrillPerformer.wornImage}). Only
+           * changes after the start: the picture worn at the start is `wornImage`, not a change.
+           */
+          kind: "picture";
+          performerId: string;
+          count: number;
+          /** The name of the {@link DrillShow.images} entry worn from here on */
+          image: string;
       };
 
 /**
@@ -210,7 +233,10 @@ export interface DrillPerformer {
     drill_prefix: string;
     /** Parsed numeric suffix from {@link label}, e.g. `3`. */
     drill_order: number;
-    /** Instrument or role as the source names it, e.g. `"Alto Sax"`, when known. */
+    /**
+     * Instrument or role as the source names it, e.g. `"Alto Sax"`, when known. A `.3dz` has one
+     * text for this that designers also type the performer's own name into.
+     */
     section?: string;
     /** Performer's name, when the source stores one. */
     name?: string;
@@ -232,6 +258,12 @@ export interface DrillPerformer {
     propModel?: number;
     /** For a prop: the name of the {@link DrillShow.images} entry drawn on it. */
     propImage?: string;
+    /**
+     * For a performer: the name of the {@link DrillShow.images} entry they wear at the start, by
+     * inference a uniform or costume picture (`FORMAT.md` §2.7). Later changes are `"picture"`
+     * {@link DrillShow.changes}.
+     */
+    wornImage?: string;
 }
 
 /** A formation the performers move between. */

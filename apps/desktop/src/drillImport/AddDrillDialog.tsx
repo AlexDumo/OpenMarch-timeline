@@ -14,6 +14,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import tolgee from "@/global/singletons/Tolgee";
 import { readDrillFile } from "./importDrill";
 import {
+    castGroups,
+    castIsSettled,
+    performerNames,
+    type CastGroup,
+    type CastPicks,
+} from "./castMapping";
+import CastMappingTable from "./CastMappingTable";
+import {
     addDrillToShow,
     planDrillAppendInTransaction,
 } from "./appendDrillImport";
@@ -35,6 +43,8 @@ interface PendingDrill {
     absent: string[];
     matched: number;
     refusals: string[];
+    /** The labels with performers new to the show, who need a section */
+    newGroups: CastGroup[];
 }
 
 /** The drill picked for adding to the open show, until it's added or canceled */
@@ -62,6 +72,7 @@ export async function chooseDrillToAdd(): Promise<void> {
             await planDrillAppendInTransaction(db, show, {
                 leadInCounts: DEFAULT_LEAD_IN_COUNTS,
             });
+        const names = performerNames(show);
         const labels = (kind: "added" | "absent") =>
             notices.filter((n) => n.kind === kind).map((n) => n.label);
         useAddDrillStore.getState().setPending({
@@ -72,6 +83,13 @@ export async function chooseDrillToAdd(): Promise<void> {
             absent: labels("absent"),
             matched: show.performers.filter((p) => matched.has(p.id)).length,
             refusals,
+            // A matched marcher keeps its section
+            newGroups: castGroups(show).flatMap((g) => {
+                const added = g.performerIds.filter((id) => !matched.has(id));
+                // A matched marcher keeps its name too, so only the new ones' come in
+                const named = added.filter((id) => names.has(id)).length;
+                return added.length > 0 ? [{ ...g, named }] : [];
+            }),
         });
     } catch (error) {
         drillImportFailed({
@@ -99,11 +117,13 @@ export default function AddDrillDialog() {
     const setPending = useAddDrillStore((s) => s.setPending);
     const [leadIn, setLeadIn] = useState(DEFAULT_LEAD_IN_COUNTS);
     const [adding, setAdding] = useState(false);
+    const [castPicks, setCastPicks] = useState<CastPicks>({});
     if (!pending) return null;
     const close = () => {
         if (adding) return;
         setPending(null);
         setLeadIn(DEFAULT_LEAD_IN_COUNTS);
+        setCastPicks({});
     };
     const validLeadIn = Number.isInteger(leadIn) && leadIn >= 1;
     const add = async () => {
@@ -112,6 +132,7 @@ export default function AddDrillDialog() {
             // The props it adds wear their pictures; one matched to the show's keeps its model
             const result = await addDrillToShow(db, pending.show, {
                 leadInCounts: leadIn,
+                castPicks,
             });
             await queryClient.invalidateQueries();
             const report = reportOf(
@@ -140,6 +161,7 @@ export default function AddDrillDialog() {
             checkDrillImport({ lines: [lead, ...extras], source: "add drill" });
             setAdding(false);
             setPending(null);
+            setCastPicks({});
         } catch (error) {
             setAdding(false);
             drillImportFailed({
@@ -164,7 +186,7 @@ export default function AddDrillDialog() {
             }}
         >
             <AlertDialogContent
-                className="max-w-[32rem]"
+                className="max-w-[40rem]"
                 data-testid="add-drill-dialog"
             >
                 <AlertDialogTitle>
@@ -257,6 +279,18 @@ export default function AddDrillDialog() {
                                         </li>
                                     )}
                                 </ul>
+                                {pending.newGroups.length > 0 && (
+                                    <div className="flex max-h-[40vh] flex-col gap-8 overflow-y-auto">
+                                        <p>
+                                            <T keyName="addDrill.sections" />
+                                        </p>
+                                        <CastMappingTable
+                                            groups={pending.newGroups}
+                                            picks={castPicks}
+                                            onChange={setCastPicks}
+                                        />
+                                    </div>
+                                )}
                             </>
                         )}
                     </div>
@@ -273,7 +307,11 @@ export default function AddDrillDialog() {
                     {!refused && (
                         <Button
                             onClick={() => void add()}
-                            disabled={adding || !validLeadIn}
+                            disabled={
+                                adding ||
+                                !validLeadIn ||
+                                !castIsSettled(pending.newGroups, castPicks)
+                            }
                             data-testid="add-drill-confirm"
                         >
                             <T keyName="addDrill.add" />

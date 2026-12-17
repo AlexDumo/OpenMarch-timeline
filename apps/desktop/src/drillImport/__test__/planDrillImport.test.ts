@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+    checkExactPath,
     exactPointAt,
     routePath,
     routePoint,
@@ -7,6 +8,7 @@ import {
     TICKS_PER_BEAT,
 } from "@openmarch/core";
 import {
+    drillPathToExactPath,
     parseDrillPackage,
     type DrillPath,
     type DrillShow,
@@ -20,6 +22,8 @@ import {
     followShow,
     followTailHoldShow,
     freeCurveShow,
+    holdBothEndsShow,
+    lateStartShow,
     midHoldShow,
     platformLineShow,
     quarterArcShow,
@@ -28,6 +32,7 @@ import {
     straightShow,
     supplementalFollowShow,
     trailingHoldShow,
+    unevenArcShow,
     verticalPropShow,
 } from "../../../../../packages/drill-interop/src/__test__/threeDzShows";
 import { writeThreeDz } from "../../../../../packages/drill-interop/src/__test__/threeDzWriter";
@@ -40,8 +45,10 @@ import {
     planDrillImport,
     propItemSize,
     routePointsOf,
+    trailMembers,
     withPropModels,
 } from "../planDrillImport";
+import { MIN_PROP_DEPTH_M } from "../drillPropShapes";
 import { planDrillCues } from "../planDrillCues";
 import {
     distanceToPolyline,
@@ -49,6 +56,19 @@ import {
     type XY,
 } from "../smoothRoute";
 import { fitSmoothRoute, TEN_FOOT_GRID, UNIT_CANVAS } from "./fixtures";
+
+/** Set `refuse` to make every exact path break a rule, as a converter bug would */
+const exactCheck = vi.hoisted(() => ({ refuse: false }));
+vi.mock("@openmarch/core", async (importOriginal) => {
+    const core = await importOriginal<typeof import("@openmarch/core")>();
+    return {
+        ...core,
+        checkExactPath: (path: Parameters<typeof core.checkExactPath>[0]) =>
+            exactCheck.refuse
+                ? [{ rule: "EP-1", message: "refused for the test" }]
+                : core.checkExactPath(path),
+    };
+});
 
 /** One performer and one set; source units are 10 ft, +y toward the front sideline at 8. */
 const oneSpot = (x: number, y: number): DrillShow => ({
@@ -236,11 +256,18 @@ describe("planDrillImport follow the leader", () => {
                             [2, 0],
                             [3, 0],
                         ]),
-                        l: line([
-                            [2, 0],
-                            [3, 0],
-                            [4, 2],
-                        ]),
+                        // An even pace: a trail walks its members steadily
+                        l: {
+                            from: { x: 2, y: 0 },
+                            segments: [
+                                {
+                                    kind: "line",
+                                    to: { x: 3, y: 0 },
+                                    at: 1 / (1 + Math.sqrt(5)),
+                                },
+                                { kind: "line", to: { x: 4, y: 2 }, at: 1 },
+                            ],
+                        },
                     },
                     followTheLeader: [
                         {
@@ -249,7 +276,8 @@ describe("planDrillImport follow the leader", () => {
                                 { x: 1, y: 0 },
                                 { x: 2, y: 0 },
                                 { x: 3, y: 0 },
-                                { x: 3.8, y: 0.6, smooth: true },
+                                // On the leader's own walk, so the trail walks it as drawn
+                                { x: 3.5, y: 1, smooth: true },
                                 { x: 4, y: 2 },
                             ],
                         },
@@ -261,6 +289,28 @@ describe("planDrillImport follow the leader", () => {
         const [trail] = planDrillImport(show, field).trails;
         expect(trail!.keys).toEqual(["t", "l"]);
         expect(trail!.points.map((p) => p.tension ?? 0)).toEqual([0, 1, 0]);
+    });
+});
+
+describe("trailMembers", () => {
+    const kept = (bad: string[]) => (id: string) => !bad.includes(id);
+    it("keeps the whole line, or leaves out the members at its tail it can't walk", () => {
+        expect(trailMembers(["a", "b", "c"], kept([]))).toEqual([
+            "a",
+            "b",
+            "c",
+        ]);
+        expect(trailMembers(["a", "b", "c"], kept(["a"]))).toEqual(["b", "c"]);
+        expect(trailMembers(["a", "b", "c", "d"], kept(["a", "b"]))).toEqual([
+            "c",
+            "d",
+        ]);
+    });
+
+    it("gives up the trail for a member further up the line, or when fewer than two remain", () => {
+        expect(trailMembers(["a", "b", "c"], kept(["b"]))).toBeNull();
+        expect(trailMembers(["a", "b", "c"], kept(["c"]))).toBeNull();
+        expect(trailMembers(["a", "b", "c"], kept(["a", "b"]))).toBeNull();
     });
 });
 
@@ -326,8 +376,10 @@ describe("planDrillImport zero-count sets", () => {
             totalCounts: 12,
         };
         const plan = planDrillImport(show, { ...field, pageNumberOffset: 1 });
-        expect(plan.routes.map((r) => r.pageIndex)).toEqual([1]);
-        expect(plan.exactPaths.map((e) => e.pageIndex)).toEqual([1]);
+        // Page 1's walk is kept, as a route or exactly; page 0's is dropped
+        expect(
+            [...plan.routes, ...plan.exactPaths].map((w) => w.pageIndex),
+        ).toEqual([1]);
         const names = plan.notices.map((n) => `${n.kind}:${n.page}`);
         expect(names).toContain("merged:2");
         expect(names.filter((n) => n.endsWith(":4"))).toEqual([]);
@@ -413,27 +465,269 @@ describe("arc segments", () => {
     });
 });
 
+describe("planDrillImport walks with no usable exact path", () => {
+    const field = UNIT_CANVAS;
+
+    /** One marcher walking `path` over `counts` counts, from its start to its end */
+    const walkShow = (path: DrillPath, counts: number): DrillShow => {
+        const base = oneSpot(path.from.x, path.from.y);
+        return {
+            ...base,
+            sets: [
+                base.sets[0]!,
+                {
+                    name: "2",
+                    startCount: counts,
+                    counts,
+                    isSubset: false,
+                    coordinates: { a: path.segments.at(-1)!.to },
+                    paths: { a: path },
+                },
+            ],
+            totalCounts: counts,
+        };
+    };
+    /** Stands, walks 3 units east, stands again */
+    const holdThenWalk: DrillPath = {
+        from: { x: 0, y: 0 },
+        segments: [
+            { kind: "line", to: { x: 0, y: 0 }, at: 0.25 },
+            { kind: "line", to: { x: 3, y: 0 }, at: 0.75 },
+            { kind: "line", to: { x: 3, y: 0 }, at: 1 },
+        ],
+    };
+
+    it("falls back to the route with a notice when the exact path breaks a rule, so the import goes on", async () => {
+        exactCheck.refuse = true;
+        try {
+            const plan = planDrillImport(
+                await parseDrillPackage(await writeThreeDz(midHoldShow())),
+                field,
+            );
+            expect(plan.exactPaths).toEqual([]);
+            // The hold, and how far the even walk is off at a count
+            expect(plan.notices.map((n) => [n.kind, n.label])).toEqual([
+                ["pause", "T1"],
+                ["curve", "T1"],
+            ]);
+            expect(plan.notices[1]!.amount).toBeCloseTo(1, 6);
+            // A walk whose route is close enough still gets no notice
+            const even = planDrillImport(
+                await parseDrillPackage(await writeThreeDz(quarterArcShow(1))),
+                field,
+            );
+            expect(even.exactPaths).toEqual([]);
+            expect(even.routes).toHaveLength(1);
+            expect(even.notices).toEqual([]);
+        } finally {
+            exactCheck.refuse = false;
+        }
+    });
+
+    it("never plans an exact path for a move that isn't a whole number of counts", () => {
+        const whole = planDrillImport(walkShow(holdThenWalk, 8), field);
+        expect(whole.exactPaths.map((e) => e.key)).toEqual(["a"]);
+        // An exact path's last key must be the move's length in ticks, which only whole counts have
+        const part = planDrillImport(walkShow(holdThenWalk, 7.5), field);
+        expect(part.exactPaths).toEqual([]);
+        expect(part.notices.map((n) => [n.kind, n.label])).toEqual([
+            ["pause", "A1"],
+            ["curve", "A1"],
+        ]);
+    });
+});
+
+describe("planDrillImport walks a prop stores exactly", () => {
+    it("stores a prop's walk that holds mid-move as an exact path, as a marcher's", () => {
+        const base = oneSpot(0, 0);
+        const path: DrillPath = {
+            from: { x: 0, y: 2 },
+            segments: [
+                { kind: "line", to: { x: 1, y: 2 }, at: 0.25 },
+                { kind: "line", to: { x: 1, y: 2 }, at: 0.75 },
+                { kind: "line", to: { x: 2, y: 2 }, at: 1 },
+            ],
+        };
+        const show: DrillShow = {
+            ...base,
+            props: [
+                {
+                    id: "p",
+                    label: "Riser",
+                    drill_prefix: "",
+                    drill_order: 1,
+                    propSize: { width: 1, depth: 1, height: 0.2 },
+                },
+            ],
+            sets: [
+                {
+                    ...base.sets[0]!,
+                    coordinates: { a: { x: 0, y: 0 }, p: path.from },
+                },
+                {
+                    name: "2",
+                    startCount: 8,
+                    counts: 8,
+                    isSubset: false,
+                    coordinates: { a: { x: 0, y: 0 }, p: { x: 2, y: 2 } },
+                    paths: { p: path },
+                },
+            ],
+            totalCounts: 8,
+        };
+        const plan = planDrillImport(show, UNIT_CANVAS);
+        expect(plan.items.map((i) => i.key)).toEqual(["p"]);
+        expect(plan.exactPaths.map((e) => [e.pageIndex, e.key])).toEqual([
+            [0, "p"],
+        ]);
+        expect(plan.routes).toEqual([]);
+        expect(plan.notices.filter((n) => n.page !== "")).toEqual([]);
+    });
+});
+
+describe("planDrillImport trail members checked count by count", () => {
+    type P = { x: number; y: number };
+    /** Straight legs through `pts`, at an even pace by length */
+    const evenLine = (pts: P[]): DrillPath => {
+        const lengths = pts
+            .slice(1)
+            .map((p, i) => Math.hypot(p.x - pts[i]!.x, p.y - pts[i]!.y));
+        const total = lengths.reduce((a, b) => a + b, 0);
+        let acc = 0;
+        return {
+            from: pts[0]!,
+            segments: pts.slice(1).map((to, i) => {
+                acc += lengths[i]!;
+                return { kind: "line" as const, to, at: acc / total };
+            }),
+        };
+    };
+    /**
+     * Three in a line (tail t, m, leader l), one unit apart, following a trail east to a corner
+     * at (2, 0), then north, over 12 counts; `tail` is the tail's own walk
+     */
+    const lineShow = (tail: P[]): DrillShow => {
+        const base = oneSpot(0, 0);
+        const performer = (id: string, order: number) => ({
+            id,
+            label: `T${order}`,
+            drill_prefix: "T",
+            drill_order: order,
+            section: "Trumpet",
+        });
+        const paths = {
+            t: evenLine(tail),
+            m: evenLine([
+                { x: -1, y: 0 },
+                { x: 2, y: 0 },
+                { x: 2, y: 3 },
+            ]),
+            l: evenLine([
+                { x: 0, y: 0 },
+                { x: 2, y: 0 },
+                { x: 2, y: 4 },
+            ]),
+        };
+        return {
+            ...base,
+            grid: { ...base.grid, stepsPerUnitX: 1.6, stepsPerUnitY: 1.6 },
+            performers: [
+                performer("t", 1),
+                performer("m", 2),
+                performer("l", 3),
+            ],
+            sets: [
+                {
+                    ...base.sets[0]!,
+                    coordinates: {
+                        t: { x: -2, y: 0 },
+                        m: { x: -1, y: 0 },
+                        l: { x: 0, y: 0 },
+                    },
+                },
+                {
+                    name: "2",
+                    startCount: 12,
+                    counts: 12,
+                    isSubset: false,
+                    coordinates: {
+                        t: tail.at(-1)!,
+                        m: { x: 2, y: 3 },
+                        l: { x: 2, y: 4 },
+                    },
+                    paths,
+                    followTheLeader: [
+                        {
+                            performerIds: ["t", "m", "l"],
+                            trail: [
+                                { x: -2, y: 0 },
+                                { x: -1, y: 0 },
+                                { x: 0, y: 0 },
+                                { x: 2, y: 0 },
+                                { x: 2, y: 4 },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            totalCounts: 12,
+        };
+    };
+
+    it("keeps every member whose walk the trail puts within a quarter step at every count", () => {
+        const plan = planDrillImport(
+            lineShow([
+                { x: -2, y: 0 },
+                { x: 2, y: 0 },
+                { x: 2, y: 2 },
+            ]),
+            UNIT_CANVAS,
+        );
+        expect(plan.trails.map((t) => t.keys)).toEqual([["t", "m", "l"]]);
+        expect(plan.routes).toEqual([]);
+        expect(plan.notices).toEqual([]);
+    });
+
+    it("takes a tail that cuts the corner off the trail, even at an even pace, and the others still follow", () => {
+        const tail = [
+            { x: -2, y: 0 },
+            { x: 1, y: 0 },
+            { x: 2, y: 2 },
+        ];
+        // Its pace is even, so a pace check alone would keep it on the trail
+        expect(paceDeviation(evenLine(tail)).worst).toBeLessThan(1e-9);
+        const plan = planDrillImport(lineShow(tail), UNIT_CANVAS);
+        expect(plan.trails.map((t) => t.keys)).toEqual([["m", "l"]]);
+        // Its own walk is two straight legs: a route with a corner keeps it
+        expect(plan.routes.map((r) => r.key)).toEqual(["t"]);
+        expect(plan.exactPaths).toEqual([]);
+        expect(plan.notices).toEqual([]);
+    });
+});
+
 describe("planDrillImport generated .3dz moves", () => {
     const field = UNIT_CANVAS;
 
-    it("a generated .3dz arc reaches the plan as a route and an exact path", async () => {
+    it("a generated .3dz even arc keeps its route, which walks it within a quarter step, and no exact path", async () => {
         const plan = planDrillImport(
             await parseDrillPackage(await writeThreeDz(quarterArcShow(1))),
             field,
         );
         expect(plan.routes).toHaveLength(1);
-        expect(plan.exactPaths).toHaveLength(1);
-        expect(plan.exactPaths[0]!.path.shapes[0]!.kind).toBe("arc");
-        expect(plan.notices.filter((n) => n.kind === "curve")).toEqual([]);
+        expect(plan.exactPaths).toEqual([]);
+        expect(plan.notices).toEqual([]);
     });
 
-    it("a generated .3dz hold mid-move is reported as a pause and kept in its exact path", async () => {
+    it("a generated .3dz hold mid-move is stored as an exact path, with no route and no notice", async () => {
         const plan = planDrillImport(
             await parseDrillPackage(await writeThreeDz(midHoldShow())),
             field,
         );
-        expect(plan.notices.map((n) => n.kind)).toEqual(["pause"]);
-        expect(plan.exactPaths).toHaveLength(1);
+        expect(plan.notices).toEqual([]);
+        expect(plan.routes).toEqual([]);
+        expect(plan.exactPaths.map((e) => [e.pageIndex, e.key])).toEqual([
+            [0, "1"],
+        ]);
         const exact = plan.exactPaths[0]!.path;
         // 4 steps east of the start, at one pixel per step; held from count 3 to count 5
         const home = plan.marchers[0]!.home;
@@ -444,6 +738,23 @@ describe("planDrillImport generated .3dz moves", () => {
         }
     });
 
+    for (const [name, make] of [
+        ["a late start", lateStartShow],
+        ["holds at both ends of an arc", holdBothEndsShow],
+        ["an arc walked at two paces", unevenArcShow],
+    ] as const) {
+        it(`a generated .3dz walk with ${name} is stored as an exact path, with no route and no notice`, async () => {
+            const plan = planDrillImport(
+                await parseDrillPackage(await writeThreeDz(make())),
+                field,
+            );
+            expect(plan.notices).toEqual([]);
+            expect(plan.routes).toEqual([]);
+            expect(plan.exactPaths).toHaveLength(1);
+            expect(checkExactPath(plan.exactPaths[0]!.path)).toEqual([]);
+        });
+    }
+
     it("a generated .3dz follow-the-leader plans one trail and no trail notice", async () => {
         const plan = planDrillImport(
             await parseDrillPackage(await writeThreeDz(followShow())),
@@ -452,7 +763,7 @@ describe("planDrillImport generated .3dz moves", () => {
         expect(plan.trails).toHaveLength(1);
         expect(plan.trails[0]!.keys).toHaveLength(5);
         expect(plan.routes).toHaveLength(0);
-        expect(plan.notices.filter((n) => n.kind === "trail")).toEqual([]);
+        expect(plan.notices).toEqual([]);
     });
 
     it("a generated .3dz follow-the-leader along an arc plans one trail with smooth points", async () => {
@@ -464,7 +775,7 @@ describe("planDrillImport generated .3dz moves", () => {
         expect(plan.trails[0]!.keys).toHaveLength(4);
         expect(plan.trails[0]!.points.some((p) => p.tension === 1)).toBe(true);
         expect(plan.routes).toHaveLength(0);
-        expect(plan.notices.filter((n) => n.kind === "trail")).toEqual([]);
+        expect(plan.notices).toEqual([]);
     });
 
     it("a generated .3dz of straight moves plans no routes and no exact paths", async () => {
@@ -477,7 +788,7 @@ describe("planDrillImport generated .3dz moves", () => {
         expect(plan.notices).toEqual([]);
     });
 
-    it("a generated .3dz follow group with a performer the cast doesn't name is walked as each marcher's own route, with a trail notice", async () => {
+    it("a generated .3dz follow group with a performer the cast doesn't name is walked as each marcher's own route, with no notice", async () => {
         const show = await parseDrillPackage(
             await writeThreeDz(supplementalFollowShow()),
         );
@@ -489,7 +800,9 @@ describe("planDrillImport generated .3dz moves", () => {
         expect(
             plan.trails.filter((t) => t.keys.includes(supplementalId)),
         ).toEqual([]);
-        expect(plan.notices.filter((n) => n.kind === "trail")).toHaveLength(1);
+        // Every member's walk is kept: each one's route walks it within a quarter step
+        expect(plan.notices).toEqual([]);
+        expect(plan.exactPaths).toEqual([]);
         const marcherMembers =
             show.sets[1]!.followTheLeader![0]!.performerIds.filter(
                 (id) => id !== supplementalId,
@@ -512,19 +825,57 @@ describe("planDrillImport generated .3dz moves", () => {
         for (const n of plan.notices) expect(n.label).not.toBe(supplementalId);
     });
 
-    it("a generated .3dz follow group whose tail holds mid-move stays one trail and reports the hold", async () => {
+    it("a generated .3dz follow group whose tail holds mid-move keeps the others' trail and stores the tail's walk exactly", async () => {
         const plan = planDrillImport(
             await parseDrillPackage(await writeThreeDz(followTailHoldShow())),
             field,
         );
-        expect(plan.trails).toHaveLength(1);
-        expect(plan.trails[0]!.keys).toHaveLength(5);
-        expect(
-            plan.notices.filter((n) => n.kind === "pause" || n.kind === "pace"),
-        ).toEqual([expect.objectContaining({ kind: "pause", label: "T5" })]);
+        // Tail first: T5 leaves the line, the four ahead of it still follow the leader
+        expect(plan.trails.map((t) => t.keys)).toEqual([["4", "3", "2", "1"]]);
+        expect(plan.exactPaths.map((e) => e.key)).toEqual(["5"]);
+        expect(plan.routes).toEqual([]);
+        expect(plan.notices).toEqual([]);
     });
 
-    it("a generated .3dz curve whose pace drifts by over a quarter step, under the pace share, gets a pace notice", async () => {
+    it("a generated .3dz follow group whose middle member holds walks every member on its own, the holder exactly", async () => {
+        // followShow with T3 holding counts 6-8, then walking on one step a count
+        const base = followShow();
+        const trail = (s: number) =>
+            s <= 0 ? { x: s / 1.6, y: 0 } : { x: 0, y: s / 1.6 };
+        const walked = (c: number) => (c <= 6 ? c : c <= 8 ? 6 : c - 2);
+        const show = await parseDrillPackage(
+            await writeThreeDz({
+                ...base,
+                markers: base.markers.map((m) =>
+                    m.id === "3"
+                        ? {
+                              ...m,
+                              track: Array.from({ length: 17 }, (_, c) =>
+                                  trail(-6 + walked(c)),
+                              ),
+                          }
+                        : m,
+                ),
+            }),
+        );
+        expect(show.sets[1]!.followTheLeader?.[0]?.performerIds).toHaveLength(
+            5,
+        );
+        const plan = planDrillImport(show, field);
+        // Dropping a member from the middle of the line would change the line the ones behind
+        // it walk, so nobody follows the leader here
+        expect(plan.trails).toEqual([]);
+        expect(plan.exactPaths.map((e) => e.key)).toEqual(["3"]);
+        expect(plan.routes.map((r) => r.key).sort()).toEqual([
+            "1",
+            "2",
+            "4",
+            "5",
+        ]);
+        expect(plan.notices).toEqual([]);
+    });
+
+    it("a generated .3dz curve whose pace drifts by over a quarter step, under the pace share, is stored exactly", async () => {
         const show = await parseDrillPackage(
             await writeThreeDz(freeCurveShow()),
         );
@@ -535,27 +886,30 @@ describe("planDrillImport generated .3dz moves", () => {
         expect(pace.worst * pace.length * 1.6).toBeGreaterThan(
             CURVE_TOLERANCE_STEPS,
         );
+        // A route walks at a steady pace, so it can't keep this one: the walk is kept exactly
         const plan = planDrillImport(show, field);
-        expect(plan.notices).toEqual([
-            expect.objectContaining({ kind: "pace", label: "T1" }),
-        ]);
+        expect(plan.notices).toEqual([]);
+        expect(plan.routes).toEqual([]);
+        expect(plan.exactPaths.map((e) => e.key)).toEqual(["1"]);
     });
 });
 
 describe("free curves", () => {
     const field = UNIT_CANVAS;
 
-    it("a generated .3dz free curve becomes a few smooth route points", async () => {
-        const plan = planDrillImport(
-            await parseDrillPackage(await writeThreeDz(freeCurveShow())),
-            field,
+    it("a generated .3dz free curve fits a few smooth route points", async () => {
+        const show = await parseDrillPackage(
+            await writeThreeDz(freeCurveShow()),
         );
-        expect(plan.routes).toHaveLength(1);
-        const points = plan.routes[0]!.points;
+        const path = Object.values(show.sets[1]!.paths!)[0]!;
+        const { points, worstGap } = routePointsOf(
+            path,
+            show.grid.stepsPerUnitX,
+        );
         expect(points.length).toBeGreaterThan(0);
         expect(points.length).toBeLessThanOrEqual(SMOOTH_ROUTE_MAX_POINTS);
-        expect(points.every((p) => p.tension === 1)).toBe(true);
-        expect(plan.notices.filter((n) => n.kind === "curve")).toEqual([]);
+        expect(points.every((p) => p.smooth)).toBe(true);
+        expect(worstGap).toBeLessThanOrEqual(CURVE_TOLERANCE_STEPS);
     });
 
     it("a generated .3dz walk with real corners keeps its route", async () => {
@@ -573,7 +927,7 @@ describe("free curves", () => {
         expect(plan.notices).toEqual([]);
     });
 
-    it("a wiggle no route of a few points can follow keeps its corners and its notice", () => {
+    it("a wiggle no route of a few points can follow keeps its corners, and its change of pace keeps it exact", () => {
         // 20 legs of 4 steps, turning 28° left and right in turn: every joint is gentle, but
         // each one is a step off the next
         const spu = 1.6;
@@ -618,20 +972,11 @@ describe("free curves", () => {
             ],
             totalCounts: 20,
         };
+        // Its pace changes halfway, which a route can't keep: it is kept exactly
         const plan = planDrillImport(show, field);
-        expect(plan.routes[0]!.points).toHaveLength(19);
-        expect(
-            plan.routes[0]!.points.every((p) => p.tension === undefined),
-        ).toBe(true);
-        // Taken before free curves were fitted
-        expect(plan.notices).toEqual([
-            {
-                kind: "pace",
-                amount: expect.closeTo(0.1, 9),
-                label: "A1",
-                page: "1",
-            },
-        ]);
+        expect(plan.routes).toEqual([]);
+        expect(plan.exactPaths.map((e) => e.key)).toEqual(["a"]);
+        expect(plan.notices).toEqual([]);
     });
 });
 
@@ -788,19 +1133,31 @@ describe("smooth fits checked in the route they are drawn in", () => {
     const lines = (ends: P[]): DrillPath["segments"] =>
         ends.map((to, i) => ({ kind: "line", to, at: (i + 1) / ends.length }));
 
-    /** How far, in steps, a plan's route is from each source point, and at each count. */
+    /**
+     * How far, in steps, a plan's route is from each source point, and at each count. A walk
+     * stored exactly (`exact`) is 0 off on both.
+     */
     const measure = (show: DrillShow, sourcePoints: P[]) => {
         const plan = planDrillImport(show, field);
         const counts = show.sets[1]!.counts;
         const home = plan.marchers[0]!.home;
         const dest = plan.pages[0]!.spots.get("a")!;
+        const stored = plan.exactPaths.length > 0;
         // A walk the fit straightens has no route: a straight move
         const drawn = routePath(home, plan.routes[0]?.points ?? [], dest);
         const line = routePolyline(drawn);
-        const shape = Math.max(
-            ...sourcePoints.map((p) => distanceToPolyline(toCanvas(p), line)),
-        );
-        const exact = plan.exactPaths[0]!.path;
+        const shape = stored
+            ? 0
+            : Math.max(
+                  ...sourcePoints.map((p) =>
+                      distanceToPolyline(toCanvas(p), line),
+                  ),
+              );
+        const exact = drillPathToExactPath(
+            show.sets[1]!.paths!.a!,
+            counts,
+            toCanvas,
+        )!;
         const perCount = (route: ReturnType<typeof routePath>) => {
             let worst = 0;
             for (let c = 1; c < counts; c++) {
@@ -812,8 +1169,9 @@ describe("smooth fits checked in the route they are drawn in", () => {
         };
         return {
             plan,
+            exact: stored,
             shape,
-            count: perCount(drawn),
+            count: stored ? 0 : perCount(drawn),
             plainCount: (corners: P[]) =>
                 perCount(routePath(home, corners.map(toCanvas), dest)),
         };
@@ -929,6 +1287,7 @@ describe("smooth fits checked in the route they are drawn in", () => {
             );
             const stored = plan.routes[0]?.points ?? [];
             if (
+                plan.exactPaths.length === 0 &&
                 loosest &&
                 (stored.length !== loosest.length ||
                     stored.some((p) => p.tension !== 1))
@@ -963,8 +1322,9 @@ describe("smooth fits checked in the route they are drawn in", () => {
         expect(loosestRejected).toBeGreaterThan(0);
     });
 
-    it("a fit never walks a paced curve further off at a count than its corners did", () => {
+    it("a walk whose route would be over a quarter step off at a count is stored exactly", () => {
         const rand = random(41);
+        let exactly = 0;
         for (let k = 0; k < 200; k++) {
             const from = { x: -10, y: 0 };
             const run = gentle(
@@ -974,15 +1334,17 @@ describe("smooth fits checked in the route they are drawn in", () => {
                 6 + Math.floor(rand() * 12),
                 () => 1 + 2 * rand(),
             );
-            const { count, plainCount } = measure(
+            // Legs of 1 to 3 steps a count: an uneven pace no steady route keeps
+            const { exact, count } = measure(
                 walkShow(from, { from, segments: lines(run.points) }),
                 [from, ...run.points],
             );
-            const plain = plainCount(run.points.slice(0, -1));
+            if (exact) exactly++;
             expect(count, `case ${k}`).toBeLessThanOrEqual(
-                Math.max(CURVE_TOLERANCE_STEPS, plain) + 1e-9,
+                CURVE_TOLERANCE_STEPS + 1e-9,
             );
         }
+        expect(exactly).toBeGreaterThan(0);
     });
 
     it("a trail's fitted runs stay within a quarter step of every trail point, as the trail is drawn", () => {
@@ -1572,6 +1934,9 @@ describe("planDrillImport props that turn, colors, notes and notices", () => {
             ["q", null],
             ["r", null],
         ]);
+        expect(some.notices.filter((n) => n.kind === "propsModeled")).toEqual([
+            { kind: "propsModeled", page: "", label: "props", amount: 1 },
+        ]);
         expect(
             some.notices.filter((n) => n.kind.startsWith("picture")),
         ).toEqual([
@@ -1601,6 +1966,41 @@ describe("planDrillImport props that turn, colors, notes and notices", () => {
         );
         expect(all.notices.filter((n) => n.kind.startsWith("picture"))).toEqual(
             [],
+        );
+        // Props, not models: two props sharing a model count twice
+        expect(all.notices.filter((n) => n.kind === "propsModeled")).toEqual([
+            { kind: "propsModeled", page: "", label: "props", amount: 3 },
+        ]);
+        // No model made: nothing to say
+        expect(
+            withPropModels(
+                planDrillImport(drill, field),
+                drill,
+                new Map(),
+            ).notices.filter((n) => n.kind === "propsModeled"),
+        ).toEqual([]);
+        // A plain generated shape (a sphere with no picture) gets its model, but isn't news
+        const plain = {
+            ...drill,
+            props: [
+                ...drill.props,
+                { ...prop("s", "Ball 1"), propModel: 12008 },
+            ],
+        };
+        const shaped = withPropModels(
+            planDrillImport(plain, field),
+            plain,
+            new Map([
+                ["p", tree],
+                ["s", "library:sphere@" + "c".repeat(64)],
+            ]),
+        );
+        expect(shaped.items.find((i) => i.key === "s")?.model).toBe(
+            "library:sphere@" + "c".repeat(64),
+        );
+        expect(shaped.items.find((i) => i.key === "s")?.outline).toBe("circle");
+        expect(shaped.notices.filter((n) => n.kind === "propsModeled")).toEqual(
+            [{ kind: "propsModeled", page: "", label: "props", amount: 1 }],
         );
     });
 
@@ -1660,6 +2060,334 @@ describe("planDrillImport props that turn, colors, notes and notices", () => {
         expect(
             planDrillImport(show({}), field).notices.map((n) => n.kind),
         ).not.toContain("styleNotApplied");
+    });
+
+    it("draws a round prop (shape 12006) as a circle as wide as its diameter, every other shape as a rectangle", () => {
+        const base = show({});
+        const prop = (id: string, propModel?: number) => ({
+            id,
+            label: `Panel ${id}`,
+            drill_prefix: "",
+            drill_order: 0,
+            // Its depth the file gives apart from its width, to show which is the diameter
+            propSize: { width: 1, depth: 0.5, height: 2 },
+            propSizeSource: "file" as const,
+            ...(propModel === undefined ? {} : { propModel }),
+        });
+        const plan = planDrillImport(
+            {
+                ...base,
+                props: [prop("A", 12006), prop("B", 12001), prop("C")],
+            },
+            field,
+        );
+        const [round, box, plain] = plan.items;
+        expect(plan.items.map((i) => i.outline)).toEqual([
+            "circle",
+            "rectangle",
+            "rectangle",
+        ]);
+        expect(round!.depth).toBe(round!.width);
+        expect(box!.depth).toBeLessThan(box!.width);
+        expect(plain!.depth).toBe(box!.depth);
+        expect(propItemSize(prop("A", 12006), base.grid)).toEqual({
+            width: round!.width,
+            depth: round!.width,
+            height: round!.height,
+        });
+    });
+
+    it("dresses a guessed pit prop as its built-in front ensemble model, at the file's footprint", () => {
+        const base = show({});
+        const prop = (id: string, propModel?: number) => ({
+            id,
+            label: `Pit ${id}`,
+            drill_prefix: "",
+            drill_order: 0,
+            propSize: { width: 0.7, depth: 0.27, height: 0.35 },
+            propSizeSource: "file" as const,
+            ...(propModel === undefined ? {} : { propModel }),
+        });
+        const plan = planDrillImport(
+            {
+                ...base,
+                props: [
+                    prop("A", 12204),
+                    prop("B", 12214),
+                    prop("C", 12201),
+                    prop("D", 12299),
+                    prop("E", 12001),
+                    prop("F"),
+                ],
+            },
+            field,
+        );
+        expect(plan.items.map((i) => i.model)).toEqual([
+            "pit/marimba-4.3",
+            "pit/drum-set-cage",
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+        ]);
+        // Its outline is the file's, as a block's would be
+        const [marimba, , block] = plan.items;
+        expect(marimba!.outline).toBe("rectangle");
+        expect([marimba!.width, marimba!.depth, marimba!.height]).toEqual([
+            block!.width,
+            block!.depth,
+            block!.height,
+        ]);
+    });
+
+    it("says how many props of each kind came in as a stand-in because OpenMarch can't draw them yet", () => {
+        const base = show({});
+        const prop = (id: string, propModel?: number) => ({
+            id,
+            label: `Prop ${id}`,
+            drill_prefix: "",
+            drill_order: 0,
+            propSize: { width: 1, depth: 1, height: 1 },
+            propSizeSource: "file" as const,
+            ...(propModel === undefined ? {} : { propModel }),
+        });
+        const standIns = (ids: (number | undefined)[]) =>
+            planDrillImport(
+                { ...base, props: ids.map((m, i) => prop(`${i}`, m)) },
+                field,
+            ).notices.filter((n) => n.kind === "propsStandIn");
+        // Two podiums and a timpani set still drawn as blocks, a pedal glockenspiel the xylophone
+        // stands in for, an id with no row: a notice per kind, in the order each first appears
+        expect(
+            standIns([
+                12410,
+                12207,
+                12008,
+                12410,
+                12211,
+                12001,
+                12299,
+                undefined,
+                12003,
+            ]),
+        ).toEqual([
+            { kind: "propsStandIn", page: "", label: "podium2Tier", amount: 2 },
+            { kind: "propsStandIn", page: "", label: "timpaniSet", amount: 1 },
+            {
+                kind: "propsStandIn",
+                page: "",
+                label: "pedalGlockenspiel",
+                amount: 1,
+            },
+            {
+                kind: "propsStandIn",
+                page: "",
+                label: "unknownPitPiece",
+                amount: 1,
+            },
+        ]);
+        // None for props drawn as themselves (generated, built-in or a box), nor for props with
+        // no shape id
+        expect(
+            standIns([
+                12001,
+                12003,
+                12004,
+                12005,
+                12006,
+                12008,
+                12009,
+                12204,
+                12205,
+                12208,
+                12214,
+                12404,
+                12409,
+                undefined,
+            ]),
+        ).toEqual([]);
+    });
+
+    it("outlines a round prop's footprint as a circle, the rest as rectangles", () => {
+        const base = show({});
+        const items = planDrillImport(
+            {
+                ...base,
+                props: [12006, 12008, 12012, 12005, 12404, 12010].map(
+                    (propModel, i) => ({
+                        id: `${i}`,
+                        label: `Prop ${i}`,
+                        drill_prefix: "",
+                        drill_order: 0,
+                        propSize: { width: 1, depth: 1, height: 1 },
+                        propSizeSource: "file" as const,
+                        propModel,
+                    }),
+                ),
+            },
+            field,
+        ).items;
+        expect(items.map((i) => i.outline)).toEqual([
+            "circle",
+            "circle",
+            "circle",
+            "rectangle",
+            "rectangle",
+            "rectangle",
+        ]);
+    });
+
+    it("never makes a round prop thinner than a box's thinnest depth, nor of a size that isn't a number", () => {
+        const base = show({});
+        const sized = (width: number) => ({
+            propSize: { width, depth: width, height: 2 },
+            propSizeSource: "file" as const,
+            propModel: 12006,
+        });
+        for (const width of [0, -1, NaN, Infinity]) {
+            const { width: w, depth: d } = propItemSize(
+                sized(width),
+                base.grid,
+            );
+            expect([w, d]).toEqual([MIN_PROP_DEPTH_M, MIN_PROP_DEPTH_M]);
+        }
+        // A box keeps its floor on depth alone, as before (a sized flat panel gets more)
+        expect(
+            propItemSize(
+                { ...sized(0), propModel: 12001, propSizeSource: "inferred" },
+                base.grid,
+            ),
+        ).toMatchObject({ width: 0, depth: MIN_PROP_DEPTH_M });
+    });
+
+    it("says once how many performers wear a picture, and no longer calls their pictures unused", () => {
+        const base = show({});
+        const performer = (id: string, wornImage?: string) => ({
+            id,
+            label: `T${id}`,
+            drill_prefix: "T",
+            drill_order: Number(id),
+            ...(wornImage ? { wornImage } : {}),
+        });
+        const picture = (name: string) => ({
+            name,
+            data: new Uint8Array(1),
+            role: "prop" as const,
+        });
+        const plan = planDrillImport(
+            {
+                ...base,
+                performers: [
+                    performer("1", "uniform.png"),
+                    performer("2", "uniform.png"),
+                    performer("3"),
+                    performer("4"),
+                ],
+                changes: [
+                    // A swap after the start; one for a performer who also wears one from the
+                    // start, and one for someone who isn't a performer, aren't counted again
+                    {
+                        kind: "picture",
+                        performerId: "3",
+                        count: 4,
+                        image: "cape.png",
+                    },
+                    {
+                        kind: "picture",
+                        performerId: "1",
+                        count: 4,
+                        image: "cape.png",
+                    },
+                    {
+                        kind: "picture",
+                        performerId: "x",
+                        count: 4,
+                        image: "cape.png",
+                    },
+                ],
+                images: [
+                    picture("uniform.png"),
+                    picture("cloud.png"),
+                    picture("cape.png"),
+                ],
+            },
+            field,
+        );
+        expect(plan.notices.filter((n) => n.kind !== "merged")).toEqual([
+            {
+                kind: "pictureUnused",
+                page: "",
+                label: "prop picture 2",
+                amount: 0,
+            },
+            {
+                kind: "performerPictures",
+                page: "",
+                label: "performers",
+                amount: 3,
+            },
+        ]);
+        // A picture change has no cue
+        expect(plan.cues).toEqual([]);
+        // Nobody wearing one: no notice
+        expect(
+            planDrillImport(base, field).notices.map((n) => n.kind),
+        ).not.toContain("performerPictures");
+    });
+
+    it("counts a picture only supplemental performers wear as worn, but only performers in the notice", () => {
+        const base = show({});
+        const person = (id: string, wornImage?: string) => ({
+            id,
+            label: `T${id}`,
+            drill_prefix: "T",
+            drill_order: Number(id),
+            ...(wornImage ? { wornImage } : {}),
+        });
+        const picture = (name: string) => ({
+            name,
+            data: new Uint8Array(1),
+            role: "prop" as const,
+        });
+        const swap = (performerId: string, image: string) => ({
+            kind: "picture" as const,
+            performerId,
+            count: 4,
+            image,
+        });
+        const images = [picture("flag.png"), picture("cape.png")];
+        // Only supplemental performers wear them, one from the start and one from a swap
+        const onlySupplemental = planDrillImport(
+            {
+                ...base,
+                supplemental: [person("8", "flag.png"), person("9")],
+                changes: [swap("9", "cape.png")],
+                images,
+            },
+            field,
+        );
+        expect(
+            onlySupplemental.notices.filter((n) => n.kind !== "merged"),
+        ).toEqual([]);
+        // With a performer wearing one too, the notice counts the performer alone
+        const mixed = planDrillImport(
+            {
+                ...base,
+                performers: [person("1", "flag.png")],
+                supplemental: [person("8", "flag.png"), person("9")],
+                changes: [swap("9", "cape.png")],
+                images,
+            },
+            field,
+        );
+        expect(mixed.notices.filter((n) => n.kind !== "merged")).toEqual([
+            {
+                kind: "performerPictures",
+                page: "",
+                label: "performers",
+                amount: 1,
+            },
+        ]);
     });
 });
 
@@ -1881,6 +2609,54 @@ describe("planDrillImport instruments", () => {
         expect(plan.notices).toEqual([]);
     });
 
+    it("gives batons and piccolos their sections, and names equipment no cue carries in the notice", () => {
+        const piece = (
+            performerId: string,
+            count: number,
+            source: string,
+            instrument?: "baton" | "drum major baton" | "piccolo",
+        ) => ({
+            kind: "equipment" as const,
+            performerId,
+            count,
+            ...(instrument === "piccolo" ? { carry: "winds" as const } : {}),
+            ...(instrument ? { instrument } : {}),
+            source,
+        });
+        const plan = planDrillImport(
+            cast(
+                [undefined, "Color Guard", undefined, "Color Guard", undefined],
+                [
+                    piece("a", 0, "5:5014", "baton"),
+                    piece("b", 0, "5:7002", "drum major baton"),
+                    piece("c", 0, "2:2001", "piccolo"),
+                    // an air blade has no section: the named one stays
+                    piece("d", 0, "5:6002"),
+                    piece("e", 4, "5:9999"),
+                ],
+            ),
+            field,
+        );
+        expect(plan.marchers.map((m) => m.section)).toEqual([
+            "Twirler",
+            "Drum Major",
+            "Piccolo",
+            "Color Guard",
+            "Other",
+        ]);
+        // nothing cues a baton or an air blade: each is named once, an unknown id by its number
+        expect(
+            plan.notices
+                .filter((n) => n.kind === "equipment")
+                .map((n) => [n.label, n.amount]),
+        ).toEqual([
+            ["baton", 1],
+            ["drum major baton", 1],
+            ["air blade", 1],
+            ["5:9999", 1],
+        ]);
+    });
+
     it("colors the instrument's section", () => {
         const show = cast(
             [undefined, undefined],
@@ -1896,5 +2672,164 @@ describe("planDrillImport instruments", () => {
         expect([...planDrillImport(show, field).sectionColors]).toEqual([
             ["Trumpet", "rgba(255, 0, 0, 1)"],
         ]);
+    });
+});
+
+describe("planDrillImport props standing on props", () => {
+    // Source units are 10 ft (see oneSpot)
+    const field = {
+        centerFront: [1000, 500] as [number, number],
+        pixelsPerStep: 10,
+        stepSizeInches: 22.5,
+    };
+    /** A prop `w` × `d` × `h` units, at (x, y) on the only set */
+    const prop = (
+        id: string,
+        [w, d, h]: [number, number, number],
+        extra: Partial<DrillShow["props"][number]> = {},
+    ) => ({
+        id,
+        label: id.toUpperCase(),
+        drill_prefix: "P",
+        drill_order: 1,
+        propSize: { width: w, depth: d, height: h },
+        propSizeSource: "file" as const,
+        ...extra,
+    });
+    const showOf = (
+        props: DrillShow["props"],
+        at: Record<string, { x: number; y: number }>,
+    ): DrillShow => {
+        const base = oneSpot(0, 0);
+        return {
+            ...base,
+            props,
+            sets: [
+                {
+                    ...base.sets[0]!,
+                    coordinates: { ...base.sets[0]!.coordinates, ...at },
+                },
+            ],
+        };
+    };
+    const surfaces = (show: DrillShow) =>
+        Object.fromEntries(
+            planDrillImport(show, field).items.map((i) => [
+                i.key,
+                i.surfaceType,
+            ]),
+        );
+
+    // A 3 ft high deck 20 ft by 10 ft, and a 5 ft drum set, 4 ft square
+    const deck = prop("deck", [2, 1, 0.3]);
+    const drums = prop("drums", [0.4, 0.4, 0.5], { propModel: 12214 });
+
+    it("makes a larger, lower prop a Platform when another's center is on it", () => {
+        expect(
+            surfaces(
+                showOf([deck, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0.9, y: 4.4 },
+                }),
+            ),
+        ).toEqual({ deck: "platform", drums: "obstacle" });
+    });
+
+    it("leaves both Obstacles when the center is off the footprint", () => {
+        expect(
+            surfaces(
+                showOf([deck, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 1.1, y: 4 },
+                }),
+            ),
+        ).toEqual({ deck: "obstacle", drums: "obstacle" });
+    });
+
+    it("reads the footprint as the prop is turned", () => {
+        // Turned a quarter, the deck runs front to back: 10 ft across, 20 ft deep
+        const turned = { ...deck, propAngle: 90 };
+        expect(
+            surfaces(
+                showOf([turned, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0, y: 4.9 },
+                }),
+            ),
+        ).toEqual({ deck: "platform", drums: "obstacle" });
+        expect(
+            surfaces(
+                showOf([turned, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0.9, y: 4 },
+                }),
+            ),
+        ).toEqual({ deck: "obstacle", drums: "obstacle" });
+    });
+
+    it("reads a round prop's footprint as a circle", () => {
+        // A 20 ft round riser (shape 12006 is a cylinder): its square's corner is off it
+        const riser = prop("deck", [2, 2, 0.3], { propModel: 12006 });
+        expect(
+            surfaces(
+                showOf([riser, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0.9, y: 4.9 },
+                }),
+            ),
+        ).toEqual({ deck: "obstacle", drums: "obstacle" });
+        expect(
+            surfaces(
+                showOf([riser, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0.6, y: 4.6 },
+                }),
+            ),
+        ).toEqual({ deck: "platform", drums: "obstacle" });
+    });
+
+    it("needs the prop beneath to be both larger and lower", () => {
+        // Taller than what stands in it: a wall around it, not a deck
+        const tall = prop("deck", [2, 1, 0.8]);
+        expect(
+            surfaces(
+                showOf([tall, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0, y: 4 },
+                }),
+            ),
+        ).toEqual({ deck: "obstacle", drums: "obstacle" });
+        // Smaller than what stands on it
+        const small = prop("deck", [0.3, 0.3, 0.3]);
+        expect(
+            surfaces(
+                showOf([small, drums], {
+                    deck: { x: 0, y: 4 },
+                    drums: { x: 0, y: 4 },
+                }),
+            ),
+        ).toEqual({ deck: "obstacle", drums: "obstacle" });
+    });
+
+    it("neither stands a Floor prop on anything nor stands anything on one", () => {
+        const tarp = prop("tarp", [3, 3, 0]);
+        expect(
+            surfaces(
+                showOf([tarp, drums, deck], {
+                    tarp: { x: 0, y: 4 },
+                    drums: { x: 0, y: 4 },
+                    deck: { x: 5, y: 4 },
+                }),
+            ),
+        ).toEqual({ tarp: "floor", drums: "obstacle", deck: "obstacle" });
+        const mat = prop("mat", [0.2, 0.2, 0]);
+        expect(
+            surfaces(
+                showOf([deck, mat], {
+                    deck: { x: 0, y: 4 },
+                    mat: { x: 0, y: 4 },
+                }),
+            ),
+        ).toEqual({ deck: "obstacle", mat: "floor" });
     });
 });
