@@ -15,7 +15,7 @@ export interface ReportDrillFile {
     readonly bytes: ArrayBuffer;
 }
 
-const DRILL_EXTENSIONS = ["3dz", "drl"];
+const DRILL_EXTENSIONS = ["3dz", "3dj", "drl"];
 const CHART_EXTENSIONS = ["pdf", "png", "jpg", "jpeg"];
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {

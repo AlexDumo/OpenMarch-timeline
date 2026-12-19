@@ -1,5 +1,8 @@
 import { readDrillFile } from "@/drillImport/importDrill";
-import { fieldWithDrill } from "@/drillImport/drillShowAssets";
+import {
+    activityWithDrill,
+    fieldWithDrill,
+} from "@/drillImport/drillShowAssets";
 import { isIndoorFloorActivity } from "@/global/classes/Activities";
 import {
     useCallback,
@@ -383,27 +386,36 @@ export default function NewShowDialog({
             if (!file) return false;
             fileName = file.path.split(/[\\/]/).pop() ?? file.path;
             const show = await readDrillFile(file.path, file.bytes);
-            setWizardState((prev) => ({
-                ...prev,
-                start: { mode: "importDrill" },
-                project: {
-                    projectName:
-                        prev.project?.projectName || (show.title ?? ""),
-                    fileLocation: prev.project?.fileLocation ?? "",
-                    designer: prev.project?.designer,
-                    client: prev.project?.client,
-                },
-                // Known before the Field step opens, so its activity picker doesn't reset the
-                // drill's field to the default activity's
-                ensemble: prev.ensemble ?? { activity: DEFAULT_ACTIVITY },
+            setWizardState((prev) => {
                 // Preset from the drill's grid; the field step can still change it
-                field: fieldWithDrill(prev.field, show.grid),
-                // The drill brings the cast and the counts
-                performers: { method: "skip", marchers: [] },
-                tempo: { method: "skip" },
-                previousDotsImport: undefined,
-                drillImport: { sourcePath: file.path, show },
-            }));
+                const field = fieldWithDrill(prev.field, show.grid);
+                return {
+                    ...prev,
+                    start: { mode: "importDrill" },
+                    project: {
+                        projectName:
+                            prev.project?.projectName || (show.title ?? ""),
+                        fileLocation: prev.project?.fileLocation ?? "",
+                        designer: prev.project?.designer,
+                        client: prev.project?.client,
+                    },
+                    // Known before the Field step opens, so its activity picker doesn't reset the
+                    // drill's field to the activity's: a drill on an indoor floor is for an indoor one
+                    ensemble: {
+                        activity: activityWithDrill(
+                            prev.ensemble?.activity,
+                            field,
+                            show,
+                        ),
+                    },
+                    field,
+                    // The drill brings the cast and the counts
+                    performers: { method: "skip", marchers: [] },
+                    tempo: { method: "skip" },
+                    previousDotsImport: undefined,
+                    drillImport: { sourcePath: file.path, show },
+                };
+            });
             setCompletedSteps((prev) => {
                 const next = new Set(prev);
                 next.delete(0);

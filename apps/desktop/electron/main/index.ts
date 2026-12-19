@@ -891,7 +891,7 @@ function initDatabaseIpcHandlers() {
             filters: [
                 {
                     name: t("fileDialog.filters.drillFile"),
-                    extensions: ["drl", "3dz"],
+                    extensions: ["drl", "3dz", "3dj"],
                 },
                 { name: t("fileDialog.filters.allFiles"), extensions: ["*"] },
             ],

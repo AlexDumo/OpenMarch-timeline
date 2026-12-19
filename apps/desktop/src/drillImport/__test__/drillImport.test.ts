@@ -79,6 +79,7 @@ const grid: DrillShow["grid"] = {
     border: { minX: -15, maxX: 15, minY: -8, maxY: 8 },
     stepsPerUnitX: STEPS_PER_UNIT,
     stepsPerUnitY: STEPS_PER_UNIT,
+    stepInches: 22.5,
     sidelinesY: [-8, 8],
     hashesY: [-2.67, 2.67],
     yardLinesX: [],

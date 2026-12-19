@@ -49,7 +49,7 @@ export const useDrillImportNotices = create<{
 }>(() => ({ failed: null, check: null }));
 
 const extensionOf = (fileName: string | null) =>
-    /\.(drl|3dz)$/i.exec(fileName ?? "")?.[1]?.toLowerCase() ?? "unknown";
+    /\.(drl|3dz|3dj)$/i.exec(fileName ?? "")?.[1]?.toLowerCase() ?? "unknown";
 
 /** A drill import failed: ask for the drill, or (no reports in this build) say where to send it. */
 export function drillImportFailed(failed: FailedImport): void {

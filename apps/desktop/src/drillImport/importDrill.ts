@@ -1,4 +1,7 @@
 import {
+    isDrillDocumentBytes,
+    isDrillPackageBytes,
+    parseDrillDocumentFile,
     parseDrillPackage,
     parseDrlDocument,
     type DrillShow,
@@ -23,12 +26,20 @@ import {
 export const isThreeDzPath = (path: string) =>
     path.toLowerCase().endsWith(".3dz");
 
-/** Reads a drill file from another app by its extension: `.drl` or `.3dz`. */
+/**
+ * Reads a drill file from another app: a `.3dz` package, the bare `.3dj` document one wraps, or a
+ * `.drl`. Told apart by their first bytes, so a renamed file still reads; the extension decides
+ * only when those say nothing.
+ */
 export async function readDrillFile(
     path: string,
     bytes: Uint8Array,
 ): Promise<DrillShow> {
+    if (isDrillPackageBytes(bytes)) return await parseDrillPackage(bytes);
+    if (isDrillDocumentBytes(bytes)) return await parseDrillDocumentFile(bytes);
     if (isThreeDzPath(path)) return await parseDrillPackage(bytes);
+    if (path.toLowerCase().endsWith(".3dj"))
+        return await parseDrillDocumentFile(bytes);
     return parseDrlDocument(bytes);
 }
 
