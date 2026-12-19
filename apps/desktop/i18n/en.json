@@ -562,7 +562,7 @@
             "invalidParams": "The “{param}” parameter isn't valid. Check the tool's input schema and try again.",
             "invalidParamsAll": "The parameters aren't valid. Check the tool's input schema and try again.",
             "locked": "A locked item can't be moved. Ask the person to unlock it, or choose another.",
-            "moveIsolated": "The person has a move isolated, so agents can't edit positions right now. Ask them to leave isolation, then try again.",
+            "moveIsolated": "The person has a move isolated, so agents can't edit positions right now. Leave isolation with go_to and isolate set to null, or ask the person to, then try again.",
             "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
             "playing": "The show is playing. Try again once playback stops.",
             "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview.",
@@ -727,7 +727,7 @@
             "title": "Set the time signature"
         },
         "arrangePerformers": {
-            "description": "Lines up, spaces out, mirrors or rounds marchers and props, as one undo step: the same as the app's Align, Distribute, Flip and Round tools. Say where with `when`. Locked items are refused; leave them out. Read the positions first with get_page_positions if the result depends on where they stand.",
+            "description": "Lines up, spaces out, mirrors, rotates or rounds marchers and props, as one undo step: the same as the app's Align, Distribute (with its Steps box), Flip, Rotation and Round tools. Say where with `when`. Locked items are refused; leave them out. Read the positions first with get_page_positions if the result depends on where they stand.",
             "needTwo": "Lining up or spacing out needs at least two marchers or props.",
             "summary": "{count, plural, one {Arranged # marcher or prop.} other {Arranged # marchers and props.}}",
             "summaryDryRun": "{count, plural, one {Would arrange # marcher or prop.} other {Would arrange # marchers and props.}}",
@@ -852,9 +852,11 @@
             "title": "Clear positions on a page"
         },
         "copyPositions": {
-            "description": "Gives marchers on one page the spots they have on another page, as one undo step. `from: \"next_page\"` is the app's Next page spots: each takes its spot on the page after. `changed` lists the marchers that moved; one already there isn't moved. Marchers the edit couldn't move are named in a warning.",
+            "description": "Gives marchers on one page the spots they have on another page, as one undo step. `from: \"next_page\"` is the app's Next page spots: each takes its spot on the page after. `from` with a `page` takes the spots from any other page, like pasting a set exactly where it was. `changed` lists the marchers that moved; one already there isn't moved. Marchers the edit couldn't move are named in a warning.",
             "lastPage": "The last page has no page after it to copy spots from.",
+            "samePage": "Copy the spots from a page other than the one they go on.",
             "summary": "{count, plural, =0 {Everyone already stood there.} one {Moved # marcher to its spot on the next page.} other {Moved # marchers to their spots on the next page.}}",
+            "summaryFromPage": "{count, plural, =0 {Everyone already stood there.} one {Moved # marcher to its spot on that page.} other {Moved # marchers to their spots on that page.}}",
             "title": "Copy positions from another page"
         },
         "cues": {
@@ -910,6 +912,19 @@
             "summary": "{count, plural, one {Changed the hold style of # marcher.} other {Changed the hold style of # marchers.}}",
             "summaryDryRun": "{count, plural, one {Would change the hold style of # marcher.} other {Would change the hold style of # marchers.}}",
             "title": "Set hold style"
+        },
+        "setHoldEnd": {
+            "description": "Shortens or extends existing holds for the named `performers` by moving the end of each hold that ends at `from` to `to`, as one undo step (like dragging a hold's end on the timeline). Moving `to` earlier leaves the counts after it Not defined (down to 1 count minimum); moving `to` later extends the hold up to the performer's next move or the show's end, merging touching holds. Performers without a hold ending at `from` are left alone and reported in `warnings`.",
+            "step": "Change {hold} end",
+            "summary": "{count, plural, one {Changed the end of # marcher's {hold}.} other {Changed the end of # marchers' {hold}s.}}",
+            "summaryDryRun": "{count, plural, one {Would change the end of # marcher's {hold}.} other {Would change the end of # marchers' {hold}s.}}",
+            "title": "Change hold end"
+        },
+        "splitHold": {
+            "description": "Ends existing holds for the named `performers` at `at` (strictly inside each hold, after its start and before its end), as one undo step (the timeline's Split hold here). What follows `at` becomes Not defined so a later edit can start a new move there. Performers without a hold strictly covering `at` are left alone and reported in `warnings`.",
+            "summary": "{count, plural, one {Split # marcher's {hold}.} other {Split # marchers' {hold}s.}}",
+            "summaryDryRun": "{count, plural, one {Would split # marcher's {hold}.} other {Would split # marchers' {hold}s.}}",
+            "title": "Split hold"
         },
         "defineAsShown": {
             "description": "Gives marchers a position of their own on a page where they have none, as one undo step: each keeps exactly the spot it shows there now (the app's Define as shown). Use it to stop later edits of earlier pages from carrying into this page. Marchers that already have their own position there, are held there, or are partway through a move are left alone and named in `warnings`. Nobody moves; running it again changes nothing.",
@@ -1726,6 +1741,16 @@
         "merch": "Get OpenMarch Merch!",
         "newShow": {
             "back": "Back",
+            "blocked": {
+                "activity": "Choose an activity first",
+                "field": "Choose a field first",
+                "fileLocation": "Choose where to save the show first",
+                "floorSize": "Fix the floor's size first",
+                "showName": "Name the show first",
+                "start": "Choose how to start first",
+                "tempo": "Enter a tempo from 1 to 300 first",
+                "timeSignature": "Choose a time signature first"
+            },
             "browse": "Browse",
             "client": "Client",
             "create": "Create show",
@@ -2607,10 +2632,12 @@
         "general.updates.available": "OpenMarch {version} is available.",
         "general.updates.downloading": "Downloading OpenMarch {version}: {percent}%",
         "general.updates.ready": "OpenMarch {version} is ready. It installs the next time you quit, or now from the update button in the title bar.",
+        "general.updates.readyUpdateNowOnly": "OpenMarch {version} is ready. Install it from the update button in the title bar. Your computer asks for your password.",
         "general.updates.failed": "The update didn't work. You have OpenMarch {version}.",
         "general.checkForUpdates": "Check for updates",
         "general.automaticDownload": "Download updates automatically",
         "general.automaticDownload.description": "Updates install when you quit OpenMarch, or right away with Update now.",
+        "general.automaticDownload.descriptionUpdateNowOnly": "Updates install when you choose Update now, which asks for your computer's password.",
         "general.description": "Language, updates and where windows open.",
         "general.editorMode": "Editor mode",
         "general.editorMode.basic": "Basic",
@@ -4284,6 +4311,7 @@
         "popover": {
             "current": "You have {version}.",
             "availableBody": "Download it now. It installs when you choose Update now, or the next time you quit.",
+            "availableBodyUpdateNowOnly": "Download it now. It installs when you choose Update now, which asks for your computer's password.",
             "downloadingBody": "{transferred} of {total} MB, {speed} MB/s",
             "downloadingStarting": "Starting the download…",
             "readyBody": "Update now closes your show, installs the update and opens OpenMarch and your show again. Your work is already saved.",
@@ -4994,11 +5022,23 @@
             "skip": "Skip",
             "slide": "Slide",
             "slides": {
-                "pathways": {
-                    "label": "Pathways",
-                    "media": "Placeholder picture: the clip of the Path pen isn't recorded yet.",
-                    "text": "Draw a path of corners for a marcher with the Path pen, and they walk it instead of a straight line.",
-                    "title": "Pathways"
+                "copy": {
+                    "label": "Copy & paste",
+                    "media": "Copy and paste on the field: a curve of marchers is copied, a loose group of marchers is selected and the curve is pasted onto them, and placing it moves them into the curve.",
+                    "text": "Copy where a group of marchers stands and paste it onto other marchers, who take the same formation.",
+                    "title": "Copy and paste formations"
+                },
+                "follow": {
+                    "label": "Paths",
+                    "media": "Follow the leader on the field: a long line of marchers is selected, a trail is dragged out of the leader's end and finished, and the show plays: each marcher follows the one ahead along the trail.",
+                    "text": "Drag a trail out of the end of a line, and the whole line follows its leader along it, turning at the same corners.",
+                    "title": "Follow the leader"
+                },
+                "mirror": {
+                    "label": "Mirror",
+                    "media": "Paste mirrored on the field: a curve of marchers is copied and pasted mirrored onto another group. The mirror point is dragged to choose the line it mirrors across, the mirror is switched between side to side, front to back and both, and the group is placed.",
+                    "text": "Paste a formation's mirror image onto other marchers, across the 50 or any line you choose.",
+                    "title": "Paste mirrored"
                 },
                 "props": {
                     "label": "Props",
@@ -6752,9 +6792,10 @@
             "exportMissingField": "This show has no field configured yet, so it can't be exported.",
             "exportNoMarchers": "Add at least one marcher before exporting.",
             "exportTooFewPages": "Add at least {min} pages before exporting.",
-            "goToTargetConflict": "Provide either page or beat, not both.",
-            "goToTargetRequired": "Provide either page or beat to move the playhead.",
-            "loopIsolated": "An isolated move always loops. Exit isolation to turn loop off.",
+            "goToTargetConflict": "Provide only one of page, beat, range or isolate.",
+            "goToTargetRequired": "Provide one of page, beat, range or isolate.",
+            "goToTempoMode": "The person is editing music, which shows measures with one playhead, not moves or a time selection. Use page or beat, or ask them to finish editing music first.",
+            "loopIsolated": "An isolated move always loops over itself. Leave isolation with go_to and isolate set to null to change the loop.",
             "loopNeedsRange": "Select a page or beat range before turning loop on.",
             "loopTempoMode": "Looping in Tempo mode follows the selected measures and cannot be toggled here.",
             "mobileNotLinked": "This show is not linked to an OpenMarch Mobile production. Ask the person to link it in Mobile Export first.",
@@ -6819,7 +6860,7 @@
                 "title": "Read what the person is working on"
             },
             "controlPlayback": {
-                "description": "Controls playback through the app's transport: trigger Play in the current mode (`play`), play on from the start flag (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Starting playback is refused while already playing. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode (not Tempo mode) and a selected page or beat range. Show edits are refused while playing, so stop or pause playback first before making edits.",
+                "description": "Controls playback through the app's transport: trigger Play in the current mode (`play`), play on from the start flag (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off or set its ends (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Starting playback is refused while already playing. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode (not Tempo mode) and a selected page or beat range, unless you give its ends. Show edits are refused while playing, so stop or pause playback first before making edits.",
                 "summaryPlaying": "Playback is running at {speed}× speed.",
                 "summaryStopped": "Playback is stopped ({speed}× speed).",
                 "title": "Control playback"
@@ -6849,8 +6890,10 @@
                 "waiting": "Asked the person to open video export. Call wait_for_request with this request_id."
             },
             "goTo": {
-                "description": "Moves the person's playhead and selected page to a page (by `page` id like pg_31) or a whole count (`beat`), the way page navigation does, and returns where it was before and where it is now. Makes no undo step; the move is logged in the Revert drawer. Refused while playing.",
+                "description": "Moves the person's playhead and selected page to a page (by `page` id like pg_31) or a whole count (`beat`), the way page navigation does; sets the time selection to a range of counts (`range`); or isolates a move (`isolate`), or leaves isolation (`isolate: null`). Give one of them. Returns where it was before and where it is now, and a fresh `context` token. Makes no undo step; the change is logged in the Revert drawer. Refused while playing.",
                 "summary": "Moved playhead to beat {beat}.",
+                "summaryIsolated": "Isolated the move; the playhead is on beat {beat}. Position edits are refused until you leave isolation with go_to and isolate set to null.",
+                "summaryLeftIsolation": "Left isolation; the playhead is on beat {beat}.",
                 "title": "Go to a page or beat"
             },
             "installUpdate": {
@@ -7173,6 +7216,8 @@
                 "editMusic": "Finish editing music to revert the playback loop.",
                 "expertOnly": "Switch to Expert mode to revert the playback loop.",
                 "isolated": "Exit isolation to revert the playback loop.",
+                "isolateMode": "Switch to Expert mode, and leave Preview and Edit music, to go back to the isolated move.",
+                "moveGone": "That move isn't in the show anymore, so it can't be isolated again.",
                 "otherShow": "This change was made in another show.",
                 "playing": "Stop playback first.",
                 "preview": "Exit Preview to revert the playback loop.",
