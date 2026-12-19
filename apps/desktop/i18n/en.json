@@ -760,7 +760,7 @@
             "warningDuplicateMark": "Measure {measure} already uses that rehearsal mark."
         },
         "setHeldCounts": {
-            "description": "Makes counts held (fermatas) or ordinary again in Edit music, and can set a held count's length in seconds, as one undo step. Counts are `{ measure, count }`, as get_music's fermatas. Held counts keep their length when tempos or time signatures change.",
+            "description": "Makes counts held (fermatas) or ordinary again in Edit music, and can set a held count's length in seconds, as one undo step. Each count names its measure and count, as get_music's fermatas do. Held counts keep their length when tempos or time signatures change.",
             "step": "Set held counts",
             "summary": "{dryRun, select, yes {{held, select, seconds {Would make {count, plural, one {# count} other {# counts}} held for {seconds} s.} false {Would make {count, plural, one {# count} other {# counts}} ordinary again.} other {Would make {count, plural, one {# count} other {# counts}} held.}}} other {{held, select, seconds {Made {count, plural, one {# count} other {# counts}} held for {seconds} s.} false {Made {count, plural, one {# count} other {# counts}} ordinary again.} other {Made {count, plural, one {# count} other {# counts}} held.}}}}",
             "title": "Set held counts"
