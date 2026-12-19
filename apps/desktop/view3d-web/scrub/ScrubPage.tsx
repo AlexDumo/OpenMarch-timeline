@@ -114,11 +114,19 @@ declare global {
 /** The one height class and body the page draws: the average. */
 const HEIGHT_CLASSES = [1] as const;
 const CLIPS = Object.values(FEET_ROW);
-const MODEL = { flag: "flag6", rifle: "rifle", sabre: "sabre" } as const;
+const MODEL = {
+    flag: "flag6",
+    rifle: "rifle",
+    sabre: "sabre",
+    swingFlag: "swingFlag",
+    doubleSwingFlag: "doubleSwingFlag",
+} as const;
 const PIECE_LABEL: Record<GuardFamilyId, string> = {
     flag: "Flag",
     rifle: "Rifle",
     sabre: "Sabre",
+    swingFlag: "Swing flag",
+    doubleSwingFlag: "Double swing flags",
 };
 const FEET_OPTIONS: { value: Feet; label: string }[] = [
     { value: "stand", label: "Stand" },

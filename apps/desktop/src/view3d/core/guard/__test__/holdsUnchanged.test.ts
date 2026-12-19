@@ -10,7 +10,10 @@ import before from "./holds-before.json";
  * change on purpose: right flat in every state (owner, 2026-12-12), captured
  * again then and the other rows left as they were. The flag's rows changed
  * on purpose the same way: carry in every state (2026-12-12), where it was
- * presented when up.
+ * presented when up. The swing flags' rows changed on purpose (2026-12-19):
+ * down 45's elbows sat on the straight line from shoulder to wrist with the
+ * forearm short, and now bend a little back at the arm's own lengths; a
+ * single flag's free left hand points a touch out from straight down.
  */
 const FAMILIES: HoldFamily[] = [
     "trumpet",

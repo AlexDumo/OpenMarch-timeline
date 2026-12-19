@@ -782,7 +782,7 @@ function defaultSpans(
 
 /**
  * Whether a cue fits a performer holding `holds`: Equipment fits every
- * performer, Silk only those holding a flag, the rest as their value says
+ * performer, Silk only those holding a flag or swing flags, the rest as their value says
  * (a Position value fits only the equipment it names).
  */
 function fitsHolding(placed: PlacedCue, holds: PerformerCarry): boolean {
@@ -790,7 +790,7 @@ function fitsHolding(placed: PlacedCue, holds: PerformerCarry): boolean {
         case "equipment":
             return true;
         case "silk":
-            return holds === "flag";
+            return holds === "flag" || holds === "swing";
         default:
             return placed.value.fits.includes(holds);
     }

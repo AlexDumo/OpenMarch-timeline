@@ -847,8 +847,10 @@ How it is built:
     seldom drapes over them unless the pole brings it there.
   - In double time out of the back angle, cloth that has folded over lies across the
     bare pole below the sleeve.
-  - On double swing flags the second pole passes through the performer in a drop spin and in
-    double time, and up to 1 in of its sleeve with it. That is the poles' path.
+  - Double swing flags no longer play the 6 ft flag's moves, whose second pole passed through
+    the performer in a drop spin and in double time (2026-12-19). They play their own, each
+    hand its own path, and both silks are checked out of the body and the ground
+    ([guard/swing.md](guard/swing.md)). A pair's two silks cost twice one flag's.
   - At `low`, with fewer strips, a move into a slam or a pop passes its bar by up to 7
     degrees.
   - Cloth over the edge of a platform lies at the deck's height past the edge.

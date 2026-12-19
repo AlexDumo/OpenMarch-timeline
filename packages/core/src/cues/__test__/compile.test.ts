@@ -545,6 +545,29 @@ describe("where a value applies (ADR 0015 D-3)", () => {
         ]);
     });
 
+    it("plays a swing flag's own values, and skips a 6 ft flag's on it with a note", () => {
+        // a show stored before swing flags had moves of their own: a flag
+        // drop spin for a performer Equipment gives a swing flag
+        const compiled = compile([
+            cue(10, "equipment", 8, "builtin:equipment.swingFlag", [5]),
+            cue(11, "position", 12, "builtin:flag.dropSpin", [5], {
+                length: 2,
+            }),
+            cue(12, "position", 16, "builtin:swing.frontCircle", [5], {
+                length: 4,
+            }),
+        ]);
+        expect(shape(compiled.segments(5, "position"))).toEqual([
+            [0, 8, "default", "builtin:flag.carry"],
+            [8, 16, "default", "builtin:swing.down45"],
+            [16, 20, "momentary", "builtin:swing.frontCircle"],
+            [20, 32, "default", "builtin:swing.down45"],
+        ]);
+        expect(compiled.notes).toEqual([
+            { kind: "equipment_mismatch", cueIds: [11], marcherIds: [5] },
+        ]);
+    });
+
     it("returns Position to the new equipment's default when Equipment changes", () => {
         // the cues store present's old id: it compiles as vertical, its new name
         const compiled = compile([

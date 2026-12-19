@@ -8,7 +8,12 @@ import type { Hold } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 
 /** A guard family. Defined here and re-exported from `index.ts` to avoid an import cycle. */
-export type GuardFamilyId = "flag" | "rifle" | "sabre";
+export type GuardFamilyId =
+    | "flag"
+    | "rifle"
+    | "sabre"
+    | "swingFlag"
+    | "doubleSwingFlag";
 /**
  * The plane a piece turns in: `toaster` across the body (about the
  * forward-and-back axis), `parallel` level with the ground (about the

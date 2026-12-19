@@ -44,6 +44,7 @@ import {
 } from "@/view3d/core/instruments/holds";
 import {
     guardMoveById,
+    guardMoveIn,
     holdOf,
     isHoldState,
     type HoldRef,
@@ -279,8 +280,8 @@ function workRowSpec(
     skeleton: THREE.Skeleton,
     [, family, id, from, to, length, nudge, turns, prep]: RegExpExecArray,
 ): HornRowSpec | null {
-    const move = guardMoveById(id);
-    if (!move || move.family !== family || !(Number(length) > 0)) return null;
+    const move = guardMoveIn(id, family);
+    if (!move || !(Number(length) > 0)) return null;
     // what is fixed for the row is looked up once, not per sample
     const ctx: MoveContext = {
         length: Number(length),

@@ -11,7 +11,7 @@ import {
 } from "@openmarch/core";
 import {
     GUARD_FAMILIES,
-    guardMoveById,
+    guardMoveIn,
     holdOf,
     type GuardFamilyId,
     type HoldRef,
@@ -229,8 +229,8 @@ const REAL_TOSS: readonly [number, number] = [0.6, 1.6];
 export function naturalLength(
     s: Pick<ScrubState, "piece" | "move" | "from" | "turns" | "bpm">,
 ): number | null {
-    const move = guardMoveById(s.move);
-    if (!move?.air || move.family !== s.piece) return null;
+    const move = guardMoveIn(s.move, s.piece);
+    if (!move?.air) return null;
     return naturalCounts(
         move,
         {
@@ -267,8 +267,14 @@ export interface ScrubPlan {
 
 /** How high each end of the piece is, meters, for a hold's instrument frame. */
 function endsOf(piece: GuardFamilyId, inst: Hold["instrument"]) {
-    // generous: the longest piece is the flag, 1.23 m above its origin and 0.6 m below
-    const reach = piece === "flag" ? [-0.6, 1.23] : [-0.35, 0.65];
+    // generous: the longest piece is the flag, 1.23 m above its origin and
+    // 0.6 m below; a swing flag's pole runs 1.26 m on from the fist
+    const reach =
+        piece === "flag"
+            ? [-0.6, 1.23]
+            : piece === "swingFlag" || piece === "doubleSwingFlag"
+              ? [-0.06, 1.26]
+              : [-0.35, 0.65];
     const f = frameOf(inst);
     return reach.map((z) => balancePoint(f, z)[1]);
 }
@@ -485,8 +491,8 @@ export const eventAt = (plan: ScrubPlan, t: number): HornEvent =>
 /** The events and scrub range of `s`. */
 export function planOf(s: PlanInput): ScrubPlan {
     const from = familyRef(s.piece, s.from);
-    const move = guardMoveById(s.move);
-    if (move && move.family === s.piece)
+    const move = guardMoveIn(s.move, s.piece);
+    if (move)
         return movePlan(
             s,
             move,
