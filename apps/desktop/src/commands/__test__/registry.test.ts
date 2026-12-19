@@ -267,6 +267,12 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { performers: [], op: "round_to_grid" },
             { performers: [1, 1], op: "line_side_to_side" },
             { performers: [1, 2], op: "line_side_to_side", pivot: { x: 1 } },
+            { performers: [1, 2], op: "rotate" },
+            { performers: [1, 2], op: "rotate", degrees: 720 },
+            { performers: [1, 2], op: "line_side_to_side", degrees: 90 },
+            { performers: [1, 2], op: "rotate", degrees: 9, pivot: "middle" },
+            { performers: [1, 2], op: "round_to_grid", spacing_steps: 2 },
+            { performers: [1, 2], op: "space_side_to_side", spacing_steps: 0 },
         ],
     },
     move_performers: {
@@ -306,6 +312,8 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
         invalid: [
             { performers: [1], page: 2 },
             { performers: [1], page: 2, from: "previous_page" },
+            { performers: [1], page: 2, from: { page: "2" } },
+            { performers: [1], page: 2, from: { page: 3, count: 1 } },
         ],
     },
     // Holds need a show with a running timeline: their valid calls are in holds.test.ts
@@ -328,6 +336,22 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { performers: [1], when: { page: 2 } },
             { performers: [1], when: { pages: [2] }, style: "stand" },
             { performers: [1], when: { page: 2, count: 0 }, style: "stand" },
+        ],
+    },
+    set_hold_end: {
+        valid: [],
+        invalid: [
+            { performers: [1], from: { beat: 9 } },
+            { performers: [1, 1], from: { beat: 9 }, to: { beat: 5 } },
+            { performers: [1], from: { beat: -1 }, to: { beat: 5 } },
+        ],
+    },
+    split_hold: {
+        valid: [],
+        invalid: [
+            { performers: [1] },
+            { performers: [1, 1], at: { beat: 5 } },
+            { performers: [1], at: { beat: -1 } },
         ],
     },
     define_as_shown: {
@@ -790,6 +814,8 @@ describe("the command registry", () => {
             "delete_cues",
             "set_hold",
             "set_hold_style",
+            "set_hold_end",
+            "split_hold",
             "define_as_shown",
             "unset_keyframes",
             "edit_props",
