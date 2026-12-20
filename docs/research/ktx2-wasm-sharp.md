@@ -124,6 +124,7 @@ URL is local and non-blob, the worker gets "the result of creating a policy
 container from a fetch response". For a `blob:` URL, that returns "a clone of
 response's URL's blob URL entry's environment's policy container". That is the
 creating document's CSP. So:
+
 - `worker-src ... blob:` (already present) lets the worker start.
 - `'wasm-unsafe-eval'` has to be in the **document's** `script-src`. Nothing
   can be set separately for the worker.
@@ -137,6 +138,7 @@ creating document's CSP. So:
 
 The same token goes in the `onHeadersReceived` string. To keep it **out of the
 editor**:
+
 1. Give the 3D window its own HTML entry (for example `view3d.html`) with its
    own meta tag. Today it reuses `index.html?view=3d`, so editing that meta
    changes both windows.
@@ -173,10 +175,11 @@ policy that drops `'unsafe-inline'`.
 `KTX2Loader.js` r186, `_createTexture` (around line 471):
 
 ```js
-const needsTranscoder = container.vkFormat === VK_FORMAT_UNDEFINED
-    || isBasisHDR && ! this.workerConfig.astcHDRSupported;
-if ( ! needsTranscoder ) {
-    return createRawTexture( container );
+const needsTranscoder =
+  container.vkFormat === VK_FORMAT_UNDEFINED ||
+  (isBasisHDR && !this.workerConfig.astcHDRSupported);
+if (!needsTranscoder) {
+  return createRawTexture(container);
 }
 // ...only now: this.init() -> fetch basis_transcoder.{js,wasm} -> blob workers
 ```
@@ -228,29 +231,29 @@ which would break `prune` and `textureCompress`.
 
 ### sharp costs, checked against OpenMarch's build
 
-| Concern | Finding | Source |
-|---|---|---|
-| Electron ABI | Node-API (`node-addon-api`, prerequisite "Node-API v9 compatible runtime e.g. Node.js >= 20.9.0"). Node-API is ABI-stable, so no `@electron/rebuild`. That fits `npmRebuild: false` in `electron-builder.json5`. | sharp `install.md`, `package.json` |
-| Platforms | Prebuilds: macOS x64 (≥10.15) and arm64, Linux x64/arm64 (glibc ≥ 2.28), Windows x64/arm64. OpenMarch builds macOS arm64 and Intel, Linux x64 and arm64, and Windows x64 on separate runners (`.github/workflows/desktop-release.yaml`), and all are covered. | sharp `install.md` |
-| Size | `@img/sharp-libvips-darwin-arm64` 18.2 MB, `-darwin-x64` 20.4 MB, `-linux-x64` 18.7 MB, `@img/sharp-win32-x64` 19.8 MB, `sharp` 1.0 MB (npm unpacked sizes). About 20 MB added per installer before compression. | npm registry |
-| ASAR | Must be unpacked: `asarUnpack: ["**/node_modules/sharp/**/*", "**/node_modules/@img/**/*"]`. The current `asarUnpack: ["**/*.node"]` doesn't cover the libvips shared libraries. | sharp `install.md` (electron-builder) |
-| Bundling | Mark `sharp` as a Rollup external in the main-process Vite build (`vite.config.mts` already has `external` lists). | sharp `install.md` (vite) |
+| Concern          | Finding                                                                                                                                                                                                                                                                                                      | Source                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| Electron ABI     | Node-API (`node-addon-api`, prerequisite "Node-API v9 compatible runtime e.g. Node.js >= 20.9.0"). Node-API is ABI-stable, so no `@electron/rebuild`. That fits `npmRebuild: false` in `electron-builder.json5`.                                                                                             | sharp `install.md`, `package.json`      |
+| Platforms        | Prebuilds: macOS x64 (≥10.15) and arm64, Linux x64/arm64 (glibc ≥ 2.28), Windows x64/arm64. OpenMarch builds macOS arm64 and Intel, Linux x64 and arm64, and Windows x64 on separate runners (`.github/workflows/desktop-release.yaml`), and all are covered.                                                | sharp `install.md`                      |
+| Size             | `@img/sharp-libvips-darwin-arm64` 18.2 MB, `-darwin-x64` 20.4 MB, `-linux-x64` 18.7 MB, `@img/sharp-win32-x64` 19.8 MB, `sharp` 1.0 MB (npm unpacked sizes). About 20 MB added per installer before compression.                                                                                             | npm registry                            |
+| ASAR             | Must be unpacked: `asarUnpack: ["**/node_modules/sharp/**/*", "**/node_modules/@img/**/*"]`. The current `asarUnpack: ["**/*.node"]` doesn't cover the libvips shared libraries.                                                                                                                             | sharp `install.md` (electron-builder)   |
+| Bundling         | Mark `sharp` as a Rollup external in the main-process Vite build (`vite.config.mts` already has `external` lists).                                                                                                                                                                                           | sharp `install.md` (vite)               |
 | Cross-arch bloat | `.npmrc` sets `supportedArchitectures.os=[darwin,win32,linux]`, `cpu=[x64,arm64]`, and electron-builder packs `node_modules`. Every build could install and ship all six `@img/*` prebuilds (more than 100 MB) unless `files` excludes the ones for other platforms. Check what is actually installed on CI. | repo `.npmrc`, `electron-builder.json5` |
-| pnpm | `sharp` is already in `onlyBuiltDependencies` in `pnpm-workspace.yaml`, because the website and CMS use it. | repo |
-| macOS | `hardenedRuntime: true` plus notarization: the unpacked libvips `.dylib` and `.node` files have to be signed. electron-builder normally signs unpacked binaries. Verify with a notarized build. | repo config, not tested |
-| Linux | The live sharp docs page warns that Electron's Linux binaries link a system `glib`, which can clash with libvips (GLib assertion errors). Test the AppImage and snap. | sharp install page (electron section) |
-| Precedent | No native runtime modules in desktop today. The DB is `sql.js` (wasm, `electron/database/services/sqljs-driver.ts`), and `canvas` is a devDependency excluded from `files`. | repo |
+| pnpm             | `sharp` is already in `onlyBuiltDependencies` in `pnpm-workspace.yaml`, because the website and CMS use it.                                                                                                                                                                                                  | repo                                    |
+| macOS            | `hardenedRuntime: true` plus notarization: the unpacked libvips `.dylib` and `.node` files have to be signed. electron-builder normally signs unpacked binaries. Verify with a notarized build.                                                                                                              | repo config, not tested                 |
+| Linux            | The live sharp docs page warns that Electron's Linux binaries link a system `glib`, which can clash with libvips (GLib assertion errors). Test the AppImage and snap.                                                                                                                                        | sharp install page (electron section)   |
+| Precedent        | No native runtime modules in desktop today. The DB is `sql.js` (wasm, `electron/database/services/sqljs-driver.ts`), and `canvas` is a devDependency excluded from `files`.                                                                                                                                  | repo                                    |
 
 ### Alternatives
 
-| Option | Size | Formats | Notes |
-|---|---|---|---|
-| **Electron `nativeImage`** (built in) | 0 | Decode PNG and JPEG (`createFromBuffer` "tries to decode as PNG or JPEG first"). Encode `toPNG`, `toJPEG(quality)`, `toBitmap` | `resize({width,height,quality:'good'|'better'|'best'})`. Main process (and renderer). Buffer-returning methods throw without a Node environment. The docs don't say whether it works in `utilityProcess`. No WebP, AVIF or 16-bit. Only an option without `@gltf-transform/functions`. |
-| `@img/sharp-wasm32` | 9.3 MB | Same as sharp | Same API, with no native per-OS binaries. Needs Workers (multithreaded) and is unsupported single-threaded or in browsers. Fine in main or a utilityProcess (no CSP). Slower than native. |
-| `wasm-vips` | 13.0 MB | libvips | Node ≥ 17. A different API from sharp, so it doesn't satisfy `ndarray-pixels`. |
-| `@jsquash/{png,jpeg,webp,resize}` | about 2 MB total | PNG, JPEG, WebP plus resize | Squoosh codecs built for browsers. Node use means loading the wasm by hand. |
-| pure JS (`pngjs` + `jpeg-js` + `ndarray-lanczos`) | about 1 MB | PNG and JPEG | No native code or wasm. Slow on 4K textures, no WebP. |
-| `jimp` | 3.3 MB | PNG, JPEG, BMP, GIF, TIFF | Pure JS, slow, no WebP encode. |
+| Option                                            | Size             | Formats                                                                                                                        | Notes                                                                                                                                                                                     |
+| ------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Electron `nativeImage`** (built in)             | 0                | Decode PNG and JPEG (`createFromBuffer` "tries to decode as PNG or JPEG first"). Encode `toPNG`, `toJPEG(quality)`, `toBitmap` | `resize({width,height,quality:'good'                                                                                                                                                      | 'better' | 'best'})`. Main process (and renderer). Buffer-returning methods throw without a Node environment. The docs don't say whether it works in `utilityProcess`. No WebP, AVIF or 16-bit. Only an option without `@gltf-transform/functions`. |
+| `@img/sharp-wasm32`                               | 9.3 MB           | Same as sharp                                                                                                                  | Same API, with no native per-OS binaries. Needs Workers (multithreaded) and is unsupported single-threaded or in browsers. Fine in main or a utilityProcess (no CSP). Slower than native. |
+| `wasm-vips`                                       | 13.0 MB          | libvips                                                                                                                        | Node ≥ 17. A different API from sharp, so it doesn't satisfy `ndarray-pixels`.                                                                                                            |
+| `@jsquash/{png,jpeg,webp,resize}`                 | about 2 MB total | PNG, JPEG, WebP plus resize                                                                                                    | Squoosh codecs built for browsers. Node use means loading the wasm by hand.                                                                                                               |
+| pure JS (`pngjs` + `jpeg-js` + `ndarray-lanczos`) | about 1 MB       | PNG and JPEG                                                                                                                   | No native code or wasm. Slow on 4K textures, no WebP.                                                                                                                                     |
+| `jimp`                                            | 3.3 MB           | PNG, JPEG, BMP, GIF, TIFF                                                                                                      | Pure JS, slow, no WebP encode.                                                                                                                                                            |
 
 Only sharp keeps `@gltf-transform/functions` usable as published. The wasm
 build of sharp could stand in for native through pnpm `overrides` or

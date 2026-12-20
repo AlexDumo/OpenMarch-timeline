@@ -28,7 +28,7 @@ Companion files in this folder:
   catalog id and lists the vendor names as aliases.
 - **The catalog's "header × fly" reading is wrong for three entries.** For
   cuts that hang below the end of the pole, vendors' second number is the
-  overall *height* (depth), not the fly. DeMoulin's "56 × 84 with 42 in
+  overall _height_ (depth), not the fly. DeMoulin's "56 × 84 with 42 in
   sleeve" is a 42 in header, 56 in fly and 84 in depth. Super swing and
   regular arc work the same way. The catalog needs a third dimension.
 
@@ -54,33 +54,33 @@ Companion files in this folder:
 
 ## The six families
 
-| Family | Looks like | Catalog entries | Primitives |
-|---|---|---|---|
-| curve | rectangle whose top and bottom edges droop toward the fly; fly edge vertical | 5, 5.5, 6, 7 ft pole silks; standard 36 × 56; oversized 42 × 67 | 2 cubics (the same parabola, top and bottom) + 2 lines |
-| swing | rectangle with the top fly corner rounded all the way down; flat bottom | swing 44 × 66 | 1 cubic + 2 lines |
-| teardrop | top edge bulges out, then sweeps down to a point well below the pole end; bottom edge sags to meet it | teardrop 44 × 74 | 2 cubics + pole line |
-| super swing (D) | D shape: big rounded fly, a flat foot below the pole end, a concave scoop from the pole bottom | curved / super swing 44 × 84 | 2 cubics + foot line + pole line |
-| hanging swing | narrow teardrop that hangs far below a short sleeve, S-curved inner edge | oversized swing 56 × 84 (42 sleeve) | 3 cubics + pole line |
-| arc | long crescent: both edges curve down toward a narrow fly tip | regular arc 45 × 96, narrow arc 44 × 94, super arc 54 × 100 | 2 or 3 cubics + pole line |
+| Family          | Looks like                                                                                            | Catalog entries                                                 | Primitives                                             |
+| --------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------ |
+| curve           | rectangle whose top and bottom edges droop toward the fly; fly edge vertical                          | 5, 5.5, 6, 7 ft pole silks; standard 36 × 56; oversized 42 × 67 | 2 cubics (the same parabola, top and bottom) + 2 lines |
+| swing           | rectangle with the top fly corner rounded all the way down; flat bottom                               | swing 44 × 66                                                   | 1 cubic + 2 lines                                      |
+| teardrop        | top edge bulges out, then sweeps down to a point well below the pole end; bottom edge sags to meet it | teardrop 44 × 74                                                | 2 cubics + pole line                                   |
+| super swing (D) | D shape: big rounded fly, a flat foot below the pole end, a concave scoop from the pole bottom        | curved / super swing 44 × 84                                    | 2 cubics + foot line + pole line                       |
+| hanging swing   | narrow teardrop that hangs far below a short sleeve, S-curved inner edge                              | oversized swing 56 × 84 (42 sleeve)                             | 3 cubics + pole line                                   |
+| arc             | long crescent: both edges curve down toward a narrow fly tip                                          | regular arc 45 × 96, narrow arc 44 × 94, super arc 54 × 100     | 2 or 3 cubics + pole line                              |
 
 ## Name collisions
 
-| Name | Vendor | What it actually is |
-|---|---|---|
-| Arc | Band Shoppe catalog | rectangle with "a slightly curved top outside corner" |
-| Arc | Pro-Graphx | curve family: 36 in sleeve, 46 in H × 54 in W, so a 10 in drop |
-| Arc / Arched, Curved Rectangle | DeMoulin | curve family (option name only, no image checked) |
-| Regular / Narrow / Super Arc | Fred J. Miller | arc family: big crescents 94 to 100 in long |
-| Arc Swing | Drill Company, DPG | arc family (Drill Company 46 × 90 traces the same profile as FJM Regular Arc) |
-| Arch (6' Standard Arch) | Field & Floor FX | curve with a rounded, deep fly: 60 L, 36 sleeve, 14 drop |
-| Arch Swing | Field & Floor FX | super swing (D) family |
-| Teardrop | FJM, Drill Company | teardrop family, tip about 36 in below the pole end |
-| Tear Drop Swing | Field & Floor FX | a much milder shape: 70 L, 42 sleeve, only 16 drop |
-| Extended Tear Drop Swing | Field & Floor FX | the FJM/Drill Company teardrop (45 sleeve, 41 drop) |
-| Swing | Band Shoppe | 44 × 66 "arc shape" (that is, rounded top outside corner) |
-| Swing | DeMoulin "In-Stock Swing Flag" | hanging swing family, 56 × 84 with 42 sleeve |
-| Super Swing / Curved Swing | DeMoulin, StylePlus, FJM | super swing (D) family |
-| Swing (generic) | Concert Attire, Color Guard Gifts | "around 28 × 38 in", a smaller practice-size swing |
+| Name                           | Vendor                            | What it actually is                                                           |
+| ------------------------------ | --------------------------------- | ----------------------------------------------------------------------------- |
+| Arc                            | Band Shoppe catalog               | rectangle with "a slightly curved top outside corner"                         |
+| Arc                            | Pro-Graphx                        | curve family: 36 in sleeve, 46 in H × 54 in W, so a 10 in drop                |
+| Arc / Arched, Curved Rectangle | DeMoulin                          | curve family (option name only, no image checked)                             |
+| Regular / Narrow / Super Arc   | Fred J. Miller                    | arc family: big crescents 94 to 100 in long                                   |
+| Arc Swing                      | Drill Company, DPG                | arc family (Drill Company 46 × 90 traces the same profile as FJM Regular Arc) |
+| Arch (6' Standard Arch)        | Field & Floor FX                  | curve with a rounded, deep fly: 60 L, 36 sleeve, 14 drop                      |
+| Arch Swing                     | Field & Floor FX                  | super swing (D) family                                                        |
+| Teardrop                       | FJM, Drill Company                | teardrop family, tip about 36 in below the pole end                           |
+| Tear Drop Swing                | Field & Floor FX                  | a much milder shape: 70 L, 42 sleeve, only 16 drop                            |
+| Extended Tear Drop Swing       | Field & Floor FX                  | the FJM/Drill Company teardrop (45 sleeve, 41 drop)                           |
+| Swing                          | Band Shoppe                       | 44 × 66 "arc shape" (that is, rounded top outside corner)                     |
+| Swing                          | DeMoulin "In-Stock Swing Flag"    | hanging swing family, 56 × 84 with 42 sleeve                                  |
+| Super Swing / Curved Swing     | DeMoulin, StylePlus, FJM          | super swing (D) family                                                        |
+| Swing (generic)                | Concert Attire, Color Guard Gifts | "around 28 × 38 in", a smaller practice-size swing                            |
 
 A "double swing" is two swing flags, not a cut. That was already noted in
 `research/size-standards.md`, and nothing here contradicts it.
@@ -90,26 +90,26 @@ A "double swing" is two swing flags, not a cut. That was already noted in
 Vendors write two numbers. The first is always the sleeve or header. The
 second is the longest extent of the silk, which is not always the fly:
 
-| Vendor, cut | Stated | Traced at stated sleeve | Second number is |
-|---|---|---|---|
-| F&F 6' Standard Curve | 54 L, 36 sleeve, 6 drop | 55.9 W, 5.7 drop | fly (image has ~2 in of sleeve wrap) |
-| F&F Standard Swing | 70 L, 42 sleeve | 72.6 W | fly |
-| F&F Tear Drop Swing | 70 L, 42 sleeve, 16 drop | 73.2 W, 15.6 drop | fly |
-| F&F Extended Tear Drop | 61 L, 45 sleeve, 41 drop | 63.5 W, 40.4 drop | fly |
-| F&F Wedge Swing | 60 L, 40 sleeve, 51 drop | 58.9 W, 51.2 drop | fly |
-| F&F Oversized Wing | 94 L, 48 sleeve, 40 drop | 94.8 W, 38.6 drop | fly |
-| F&F Arch Swing | 78 L, 38 sleeve, 40 drop | 63.1 W, 76.9 depth, 38.9 drop | **depth** |
-| FJM Standard | 36 × 56 | 56.5 W | fly |
-| FJM Oversized | 42 × 67 | 65.3 W | fly |
-| FJM Teardrop | 44 × 74 | 72.9 W, 79.6 depth | fly |
-| Drill Company Teardrop | 44 × 68 | 68.9 W, 79.4 depth | fly |
-| McCormick's swing shapes SA to SF | 44 × 70 | 71 to 74 W | fly |
-| DeMoulin In-Stock Swing | 56 × 84, 42 sleeve | 56.3 W, 84.8 depth | first = fly, second = **depth** |
-| DeMoulin Super Swing (sleeve 44 assumed) | (44 × 84 elsewhere) | 67.7 W, 82.3 depth | **depth** |
-| Drill Company Arc Swing | 46 × 90 | 76.6 W, 90.0 depth | **depth** |
-| FJM Regular Arc | 45 × 96 | 78.7 W, 88.2 depth | probably **depth** (image 8 % short) |
-| FJM Narrow Arc | 44 × 94 | 100.2 W, 56.1 depth | fly (image 6 % long) |
-| FJM Super Arc | 54 × 100 | 97.9 W, 87.1 depth | fly |
+| Vendor, cut                              | Stated                   | Traced at stated sleeve       | Second number is                     |
+| ---------------------------------------- | ------------------------ | ----------------------------- | ------------------------------------ |
+| F&F 6' Standard Curve                    | 54 L, 36 sleeve, 6 drop  | 55.9 W, 5.7 drop              | fly (image has ~2 in of sleeve wrap) |
+| F&F Standard Swing                       | 70 L, 42 sleeve          | 72.6 W                        | fly                                  |
+| F&F Tear Drop Swing                      | 70 L, 42 sleeve, 16 drop | 73.2 W, 15.6 drop             | fly                                  |
+| F&F Extended Tear Drop                   | 61 L, 45 sleeve, 41 drop | 63.5 W, 40.4 drop             | fly                                  |
+| F&F Wedge Swing                          | 60 L, 40 sleeve, 51 drop | 58.9 W, 51.2 drop             | fly                                  |
+| F&F Oversized Wing                       | 94 L, 48 sleeve, 40 drop | 94.8 W, 38.6 drop             | fly                                  |
+| F&F Arch Swing                           | 78 L, 38 sleeve, 40 drop | 63.1 W, 76.9 depth, 38.9 drop | **depth**                            |
+| FJM Standard                             | 36 × 56                  | 56.5 W                        | fly                                  |
+| FJM Oversized                            | 42 × 67                  | 65.3 W                        | fly                                  |
+| FJM Teardrop                             | 44 × 74                  | 72.9 W, 79.6 depth            | fly                                  |
+| Drill Company Teardrop                   | 44 × 68                  | 68.9 W, 79.4 depth            | fly                                  |
+| McCormick's swing shapes SA to SF        | 44 × 70                  | 71 to 74 W                    | fly                                  |
+| DeMoulin In-Stock Swing                  | 56 × 84, 42 sleeve       | 56.3 W, 84.8 depth            | first = fly, second = **depth**      |
+| DeMoulin Super Swing (sleeve 44 assumed) | (44 × 84 elsewhere)      | 67.7 W, 82.3 depth            | **depth**                            |
+| Drill Company Arc Swing                  | 46 × 90                  | 76.6 W, 90.0 depth            | **depth**                            |
+| FJM Regular Arc                          | 45 × 96                  | 78.7 W, 88.2 depth            | probably **depth** (image 8 % short) |
+| FJM Narrow Arc                           | 44 × 94                  | 100.2 W, 56.1 depth           | fly (image 6 % long)                 |
+| FJM Super Arc                            | 54 × 100                 | 97.9 W, 87.1 depth            | fly                                  |
 
 The rule that fits all of these: the second number is the silk's longest
 straight extent. For cuts that hang lower than they reach out, that extent is
@@ -240,11 +240,11 @@ silk: { header, fly, depth?, sleeve?, outline: <family id or path> }
 
 with these entries re-read:
 
-| Catalog id | Now | Should be |
-|---|---|---|
-| `silk-super-swing-44x84` | header 44, fly 84 | header 44, fly ~68, depth 84 |
-| `silk-oversized-swing-56x84` | header 56, fly 84, sleeve 42 | header 42, fly 56, depth 84 |
-| `silk-arc-45x96` | header 45, fly 96 | header 45, fly ~79, depth 96 |
+| Catalog id                   | Now                          | Should be                    |
+| ---------------------------- | ---------------------------- | ---------------------------- |
+| `silk-super-swing-44x84`     | header 44, fly 84            | header 44, fly ~68, depth 84 |
+| `silk-oversized-swing-56x84` | header 56, fly 84, sleeve 42 | header 42, fly 56, depth 84  |
+| `silk-arc-45x96`             | header 45, fly 96            | header 45, fly ~79, depth 96 |
 
 The other ten entries keep header × fly. Their depth comes from the outline.
 

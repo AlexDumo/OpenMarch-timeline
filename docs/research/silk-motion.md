@@ -96,7 +96,7 @@ stated, and one detail tier. "Draw calls" are extra over today.
 
 - **How.** In the instanced material's vertex stage, before skinning,
   displace each silk vertex along the silk's normal by a sum of two or three
-  travelling sines in (u along the fly, v along the pole) with amplitude
+  traveling sines in (u along the fly, v along the pole) with amplitude
   zero at the pole edge and growing toward the fly, exactly the shape
   `guard.ts` bakes today but with time in the phase. Per-instance inputs:
   the show clock (already `uCount`), a per-instance phase seed, and ground
@@ -212,14 +212,14 @@ not the first build.
 
 ## 5. Cost estimate for the recommendation
 
-| Item | Estimate |
-| --- | --- |
-| Draw calls | +2 (silk near and far tiers), regardless of how many silks or Artworks |
-| Vertex work | about 30 ALU × silk vertices; negligible |
-| Triangles | cut the high silk grid from 56 × 36 to about 24 × 16 (768 tris); a smooth analytic wave does not need 4,000 triangles. 40 silks drop from about 160 k to about 31 k triangles, a net *saving* against the measured 1.12 M frame |
-| Low tier | raise from 6 × 4 to about 12 × 8 (192 tris) so the wave still reads; fade amplitude to zero past `HORN_FAR_M` |
-| Texture memory | per layer RGBA8 with mips: 512 × 768 ≈ 2.1 MB, 1024 × 1536 ≈ 8.4 MB. A show with 12 distinct Artworks: 25 MB at 512 × 768, 100 MB at 1024 × 1536. KTX2/Basis (UASTC → BC7/ASTC) cuts this by about 4× |
-| CPU per frame | one float per instance for speed/turn, written where `writeFrame` already writes matrices |
+| Item           | Estimate                                                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Draw calls     | +2 (silk near and far tiers), regardless of how many silks or Artworks                                                                                                                                                          |
+| Vertex work    | about 30 ALU × silk vertices; negligible                                                                                                                                                                                        |
+| Triangles      | cut the high silk grid from 56 × 36 to about 24 × 16 (768 tris); a smooth analytic wave does not need 4,000 triangles. 40 silks drop from about 160 k to about 31 k triangles, a net _saving_ against the measured 1.12 M frame |
+| Low tier       | raise from 6 × 4 to about 12 × 8 (192 tris) so the wave still reads; fade amplitude to zero past `HORN_FAR_M`                                                                                                                   |
+| Texture memory | per layer RGBA8 with mips: 512 × 768 ≈ 2.1 MB, 1024 × 1536 ≈ 8.4 MB. A show with 12 distinct Artworks: 25 MB at 512 × 768, 100 MB at 1024 × 1536. KTX2/Basis (UASTC → BC7/ASTC) cuts this by about 4×                           |
+| CPU per frame  | one float per instance for speed/turn, written where `writeFrame` already writes matrices                                                                                                                                       |
 
 ## 6. Risks
 

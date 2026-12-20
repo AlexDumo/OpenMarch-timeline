@@ -13,8 +13,8 @@ the formulas below, computed by hand-run script (not shipped code).
 
 - **No primary source gives crew sizes for band or guard props.** Neither the
   Bands of America (BOA) 2026 handbook nor any public WGI material sets a weight-per-person or
-  crew-size rule. BOA regulates *who* may move props (students only during the
-  show, adults only during set-up and tear-down) and *time* (4 min in, 2 min out), not how many
+  crew-size rule. BOA regulates _who_ may move props (students only during the
+  show, adults only during set-up and tear-down) and _time_ (4 min in, 2 min out), not how many
   people. Real crew sizes are word-of-mouth (for example, "approximately 20 parents" for nine sets
   of 8-ft platforms at one high school).
 - **Pushing and pulling is where the evidence is.** The Snook & Ciriello (1991)
@@ -59,7 +59,7 @@ the formulas below, computed by hand-run script (not shipped code).
 
 Three consequences for OpenMarch:
 
-1. Props moved *during the show* must be moved by performers. That is exactly
+1. Props moved _during the show_ must be moved by performers. That is exactly
    the **Crew** concept from ticket 07.
 2. Props moved during the set-up and tear-down windows can be moved by parent crews, who are "people not in
    the show".
@@ -74,8 +74,8 @@ A widely repeated claim that props "must fit through a standard double door"
 could not be traced to a primary WGI source. WGUK, the UK body, has public rules on timing and clearing the arena but
 none on prop crews
 ([WGUK Rules 2026](https://wguk.org.uk/wp-content/uploads/2025/12/WGUK-Rules-Regs-26.pdf)).
-*Uncertain: whether WGI has any crew or weight rule. Ask a WGI-competing
-director, or read the current manual.*
+_Uncertain: whether WGI has any crew or weight rule. Ask a WGI-competing
+director, or read the current manual._
 
 **What practice looks like (anecdotal, low trust):**
 
@@ -84,7 +84,7 @@ director, or read the current manual.*
   ([Newtown Bee, 2018](https://www.newtownbee.com/11022018/nhs-marching-band-guard-and-its-pit-crew-are-preparing-for-a-november-3-c/)).
 - Prop-building guides say two people work best for a half-round stage, one to push and one to aim
   ([Instructables](https://www.instructables.com/Marching-Band-Field-Prop/)).
-  That points to a *control* minimum separate from force: someone steers.
+  That points to a _control_ minimum separate from force: someone steers.
 - Front-ensemble instruments are typically pushed by their own player. Example
   masses from Yamaha spec sheets:
   [YM-2400](https://usa.yamaha.com/products/musical_instruments/percussion/marimbas/ym-2400/specs.html)
@@ -124,16 +124,16 @@ Ergon 44(2):281–291 (NIOSH author manuscript,
     Liberty Mutual table at 35 in hands (89 cm), one push per 5 min. Sustained:
     equation 10.3 kgf vs table 75% ≈ 23 lb (10.4 kgf) at 50 ft. Initial:
     equation 23.2 kgf vs table 75% ≈ 52 lb (23.6 kgf). They agree.
-    *Verify against the journal PDF before shipping.*
+    _Verify against the journal PDF before shipping._
 
 Female 75% per-person push capacity (kgf) at 89 cm hands, computed from the equations:
 
-| Frequency | 2.1 m | 7.6 m | 15.2 m | 30.5 m | 45.7 m | 61 m |
-|---|---|---|---|---|---|---|
-| 1 / 5 min, initial | 23.2 | 20.6 | 19.2 | 17.8 | 16.9 | 16.4 |
-| 1 / 5 min, sustained | 14.7 | 11.8 | 10.3 | 8.8 | 8.0 | 7.4 |
-| 1 / 30 min, initial | 24.9 | 22.2 | 20.8 | 19.4 | 18.6 | 18.0 |
-| 1 / 30 min, sustained | 16.8 | 13.4 | 11.7 | 10.0 | 9.1 | 8.4 |
+| Frequency             | 2.1 m | 7.6 m | 15.2 m | 30.5 m | 45.7 m | 61 m |
+| --------------------- | ----- | ----- | ------ | ------ | ------ | ---- |
+| 1 / 5 min, initial    | 23.2  | 20.6  | 19.2   | 17.8   | 16.9   | 16.4 |
+| 1 / 5 min, sustained  | 14.7  | 11.8  | 10.3   | 8.8    | 8.0    | 7.4  |
+| 1 / 30 min, initial   | 24.9  | 22.2  | 20.8   | 19.4   | 18.6   | 18.0 |
+| 1 / 30 min, sustained | 16.8  | 13.4  | 11.7   | 10.0   | 9.1    | 8.4  |
 
 A move across half the field (45 m) leaves an adult woman about **8 kgf
 sustained and about 17 kgf to start or stop**.
@@ -149,17 +149,17 @@ figures". The women's sustained figure, 7 kgf, sits close to the Snook value at
 
 ## 3. Rolling resistance by surface (the weak part)
 
-Rolling force ≈ μ × load. μ depends on the wheel *and* the surface.
+Rolling force ≈ μ × load. μ depends on the wheel _and_ the surface.
 
-| Surface / wheel | μ | Source & trust |
-|---|---|---|
-| Smooth floor / concrete, pneumatic wheelchair wheel | 0.008–0.009 | RESNA 2018, Dickey et al. ([html](https://resna.org/sites/default/files/conference/2018/wheelchair_seating/Dickey.html)), medium |
-| Smooth floor / concrete, non-pneumatic | 0.015–0.020 | same, medium |
-| Carpet, pneumatic / non-pneumatic | 0.014 / 0.020 | same, medium |
-| Small trolley, non-pneumatic, ceramic tile | ≈ 0.035 | MATEC 2019 trolley test ([pdf](https://www.matec-conferences.org/articles/matecconf/pdf/2019/03/matecconf_mms18_01005.pdf)), medium |
-| Carpet vs linoleum / tile | 2–5× / 3× | Ott & Pearlman 2021 review ([PMC7863146](https://pmc.ncbi.nlm.nih.gov/articles/PMC7863146/)), high |
-| Short / long grass, 22–25 in ATV pneumatic tyres | 0.05–0.12 | Petterson & Gooch, DESIGN 2020 ([doi:10.1017/dsd.2020.75](https://doi.org/10.1017/dsd.2020.75)), high for big tyres |
-| Small (3–6 in) hard casters on grass or synthetic turf | **no measurement found** | estimate 0.15–0.25 (assumption) |
+| Surface / wheel                                        | μ                        | Source & trust                                                                                                                      |
+| ------------------------------------------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Smooth floor / concrete, pneumatic wheelchair wheel    | 0.008–0.009              | RESNA 2018, Dickey et al. ([html](https://resna.org/sites/default/files/conference/2018/wheelchair_seating/Dickey.html)), medium    |
+| Smooth floor / concrete, non-pneumatic                 | 0.015–0.020              | same, medium                                                                                                                        |
+| Carpet, pneumatic / non-pneumatic                      | 0.014 / 0.020            | same, medium                                                                                                                        |
+| Small trolley, non-pneumatic, ceramic tile             | ≈ 0.035                  | MATEC 2019 trolley test ([pdf](https://www.matec-conferences.org/articles/matecconf/pdf/2019/03/matecconf_mms18_01005.pdf)), medium |
+| Carpet vs linoleum / tile                              | 2–5× / 3×                | Ott & Pearlman 2021 review ([PMC7863146](https://pmc.ncbi.nlm.nih.gov/articles/PMC7863146/)), high                                  |
+| Short / long grass, 22–25 in ATV pneumatic tyres       | 0.05–0.12                | Petterson & Gooch, DESIGN 2020 ([doi:10.1017/dsd.2020.75](https://doi.org/10.1017/dsd.2020.75)), high for big tyres                 |
+| Small (3–6 in) hard casters on grass or synthetic turf | **no measurement found** | estimate 0.15–0.25 (assumption)                                                                                                     |
 
 Other findings:
 
@@ -168,10 +168,10 @@ Other findings:
   solid tyres in one study (Ott & Pearlman review).
 - Grass raised forces and torques in the Koontz et al. (2005) wheelchair start-up study. On carpet,
   start-up forces were 1.8–3.5× the steady push on smooth concrete (review
-  table). *There is no turf-specific number.*
+  table). _There is no turf-specific number._
 - Synthetic turf with rubber or sand infill is untested in anything I found.
 
-*Uncertain:* the turf μ for typical prop casters is the single biggest error
+_Uncertain:_ the turf μ for typical prop casters is the single biggest error
 source in the rule. One spring-scale measurement by a band (HSE's own method) beats any
 default. The rule should let a prop or show override μ.
 
@@ -189,7 +189,7 @@ default. The rule should let a prop or show override μ.
   team is two-thirds the sum of their individual capabilities". A three-person team is about half the sum
   (quoted via [HSE reachback](https://reachback.builtintelligence.com/2544/has-hse-published-any-guidelines-on-team-handling);
   primary text is in L23). Army lab data found team lift strength at about 80% of the sum,
-  regardless of team size (secondary, via Network Rail). *Pushing as a team is unstudied.* 0.8 is a
+  regardless of team size (secondary, via Network Rail). _Pushing as a team is unstudied._ 0.8 is a
   borrowed number.
 
 ## 5. Teenagers: what applies, what doesn't
@@ -249,14 +249,14 @@ teamLift(1)=1, (2)=2/3, (≥3)=1/2      // HSE L23; extrapolated past 3
 
 Worked examples (wheeled, 1 push per 5 min, crew_strength 1.0):
 
-| Prop | F_start kgf | F_sustain kgf | Suggested crew |
-|---|---|---|---|
-| Pit marimba, 61 kg, 6 in casters, gym floor (μ 0.03), 15 m | 5 | 2 | 1 |
-| Same marimba on turf (μ 0.20, assumed) | 24 | 12 | 2 |
-| Riser 150 kg, large pneumatic, turf, 45 m at 1.4 m/s (about 32 s) | 31 | 15 | 3 |
-| Riser 150 kg + 2 riders, pneumatic, turf, 30 m | 54 | 27 | 4 |
-| Stage cart 260 kg, small hard casters, turf (μ 0.20), 30 m | 104 | 52 | 8 |
-| Panel 40 kg, small casters, gym floor | 3 | 1 | 1 (2 if over 2.4 m long) |
+| Prop                                                              | F_start kgf | F_sustain kgf | Suggested crew           |
+| ----------------------------------------------------------------- | ----------- | ------------- | ------------------------ |
+| Pit marimba, 61 kg, 6 in casters, gym floor (μ 0.03), 15 m        | 5           | 2             | 1                        |
+| Same marimba on turf (μ 0.20, assumed)                            | 24          | 12            | 2                        |
+| Riser 150 kg, large pneumatic, turf, 45 m at 1.4 m/s (about 32 s) | 31          | 15            | 3                        |
+| Riser 150 kg + 2 riders, pneumatic, turf, 30 m                    | 54          | 27            | 4                        |
+| Stage cart 260 kg, small hard casters, turf (μ 0.20), 30 m        | 104         | 52            | 8                        |
+| Panel 40 kg, small casters, gym floor                             | 3           | 1             | 1 (2 if over 2.4 m long) |
 
 These look plausible next to practice: one player per marimba indoors, a
 helper outdoors, three to five students per loaded riser. That match is a sanity check, not validation.

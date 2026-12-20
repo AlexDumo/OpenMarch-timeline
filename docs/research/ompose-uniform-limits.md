@@ -20,11 +20,11 @@ the vendored om-pose files at om-pose commit `87cc16e8`, the GLB assets
 
 ### 1.1 The vendored code
 
-| File (under `apps/desktop/src/view3d/vendor/om-pose/`) | Upstream path | Role |
-| --- | --- | --- |
-| `uniform-shader.js` | `uniforms/uniform-shader.js` | `createUniformMaterial`: a `MeshStandardMaterial` whose `onBeforeCompile` replaces the base color with `uniformColor()`, painted by part id and rest-pose position |
-| `instanced-marchers.js` | `render/instanced-marchers.js` | `bakeClips` (clip texture), `instancedSkinning` (vertex-shader patch), `instancedGeometry`, `writeMarcher`, `blockGeometry` |
-| `step-blend.js` | `render/step-blend.js` | step size / direction picking (not relevant here) |
+| File (under `apps/desktop/src/view3d/vendor/om-pose/`) | Upstream path                  | Role                                                                                                                                                               |
+| ------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `uniform-shader.js`                                    | `uniforms/uniform-shader.js`   | `createUniformMaterial`: a `MeshStandardMaterial` whose `onBeforeCompile` replaces the base color with `uniformColor()`, painted by part id and rest-pose position |
+| `instanced-marchers.js`                                | `render/instanced-marchers.js` | `bakeClips` (clip texture), `instancedSkinning` (vertex-shader patch), `instancedGeometry`, `writeMarcher`, `blockGeometry`                                        |
+| `step-blend.js`                                        | `render/step-blend.js`         | step size / direction picking (not relevant here)                                                                                                                  |
 
 All three are copied unchanged from `github.com/OpenMarch/om-pose` (private,
 OpenMarch-owned) at commit `87cc16e816f0d4a074098b9cb27fdb9431c95dac`. The
@@ -158,13 +158,13 @@ schema change").
 
 **Cost per extra uniform variant, as built.**
 
-| | `high` | `low` |
-| --- | --- | --- |
-| Body draw calls | +1 per body type its wearers use (up to +7) | +1 |
-| Instrument draw calls (if the wearers carry) | +2 (near and far) | +1 |
-| Bake rows | 0 | 0 |
-| Shader programs | 0 (shared cache key) | 0 |
-| Index buffers | +1 small filtered index per mesh when parts are hidden | same |
+|                                              | `high`                                                 | `low` |
+| -------------------------------------------- | ------------------------------------------------------ | ----- |
+| Body draw calls                              | +1 per body type its wearers use (up to +7)            | +1    |
+| Instrument draw calls (if the wearers carry) | +2 (near and far)                                      | +1    |
+| Bake rows                                    | 0                                                      | 0     |
+| Shader programs                              | 0 (shared cache key)                                   | 0     |
+| Index buffers                                | +1 small filtered index per mesh when parts are hidden | same  |
 
 So a show with G guard uniforms and S band uniforms costs about
 7·(G + S) body draws at `high`. Per-performer overrides and per-page uniform
@@ -195,7 +195,7 @@ filtering and still collapses all same-shape looks into one draw.
 
 **Where it lands.** The texture-palette path changes `uniform-shader.js` and
 `instanced-marchers.js` (`instancedGeometry` adds the attribute,
-`writeMarcher` writes it, the skin-line rewrite generalises): **upstream
+`writeMarcher` writes it, the skin-line rewrite generalizes): **upstream
 om-pose**, then re-vendor. The interim can be an app-side `onBeforeCompile`
 chain over the vendored material, as `instruments.md` §4 already allows for
 new part ids. The look/uniform data model, grouping and storage are **app**
@@ -317,11 +317,11 @@ uniforms reuses the §2 change upstream.
 
 ## 5. Summary table
 
-| | Today | What changes | Draw calls per extra variant | Bake rows | Where |
-| --- | --- | --- | --- | --- | --- |
-| (a) Per-part colors, many uniforms | Yes: 10 slots, 6 styles, 16 fixed parts; one material per look | Store looks; to scale, per-instance palette texture + `aLook` | Today +1…+7 (`high`), +1 (`low`), +2/+1 horns. After: 0 | 0 | om-pose for shader/renderer; app for model/grouping |
-| (b) Artwork on a part | No: no UVs on any body; `map` would tint every part | Rest-space projection in `uniformColor()` (no UVs), or upstream UV unwrap + part-masked sample | Same as (a) per textured look; 0 with a texture array + `aLook` | 0 | om-pose for shader/bodies; app for import and slots |
-| (c) User rigged uniform GLB | No import; renderer works only for meshes matching v4 joint order and inverse binds | Import validates, remaps, re-binds, merges, caps influences, adds `_PART`; seven fits per body type | +1 per fit (× primitives); layered garment +1 per group | 0 on v4; a full second bake if not | App for import; om-pose for rig, bodies, starter kit |
+|                                    | Today                                                                               | What changes                                                                                        | Draw calls per extra variant                                    | Bake rows                          | Where                                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------- |
+| (a) Per-part colors, many uniforms | Yes: 10 slots, 6 styles, 16 fixed parts; one material per look                      | Store looks; to scale, per-instance palette texture + `aLook`                                       | Today +1…+7 (`high`), +1 (`low`), +2/+1 horns. After: 0         | 0                                  | om-pose for shader/renderer; app for model/grouping  |
+| (b) Artwork on a part              | No: no UVs on any body; `map` would tint every part                                 | Rest-space projection in `uniformColor()` (no UVs), or upstream UV unwrap + part-masked sample      | Same as (a) per textured look; 0 with a texture array + `aLook` | 0                                  | om-pose for shader/bodies; app for import and slots  |
+| (c) User rigged uniform GLB        | No import; renderer works only for meshes matching v4 joint order and inverse binds | Import validates, remaps, re-binds, merges, caps influences, adds `_PART`; seven fits per body type | +1 per fit (× primitives); layered garment +1 per group         | 0 on v4; a full second bake if not | App for import; om-pose for rig, bodies, starter kit |
 
 ## Sources
 

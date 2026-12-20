@@ -10,13 +10,13 @@
 
 ## Sources read
 
-| Ref | What | Commit |
-|---|---|---|
-| `fork/timeline-try-2` | ADR 0001, `docs/timeline/spec.md` (v0.7), `docs/timeline/implementation-plan.md`, phase 07 log, `schema.ts`, `packages/core/src/timeline/`, `services/appearance/appearanceSteps.ts`, `migrations/triggers.ts` | `115d1b48` (2026-10-07) |
-| `timeline/timeline-try-2` (AlexDumo, newer) | ADR 0001 amendments of 2026-10-08 and 2026-10-09, migration 0018 | `f0c29a64` (2026-10-10) |
-| `pr-1013` | `schema.ts` (`props`, `prop_page_geometry`, `marchers.type`), `db-functions/prop.ts`, `utilities/Keyframes.ts`, `db-functions/page.ts` | `f8cd0632`; `gh pr view` says OPEN, head matches |
-| `3d/cue-planner` worktree | `docs/adr/0004-performer-cues.md`, `docs/3d/performer-behavior.md` §2, §3, §7.6, §8, §10 | `33e6a090` |
-| Other timeline branches | every `fork/timeline/*` and `timeline/timeline/*` branch, plus `timeline/main` | see below |
+| Ref                                         | What                                                                                                                                                                                                           | Commit                                           |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `fork/timeline-try-2`                       | ADR 0001, `docs/timeline/spec.md` (v0.7), `docs/timeline/implementation-plan.md`, phase 07 log, `schema.ts`, `packages/core/src/timeline/`, `services/appearance/appearanceSteps.ts`, `migrations/triggers.ts` | `115d1b48` (2026-10-07)                          |
+| `timeline/timeline-try-2` (AlexDumo, newer) | ADR 0001 amendments of 2026-10-08 and 2026-10-09, migration 0018                                                                                                                                               | `f0c29a64` (2026-10-10)                          |
+| `pr-1013`                                   | `schema.ts` (`props`, `prop_page_geometry`, `marchers.type`), `db-functions/prop.ts`, `utilities/Keyframes.ts`, `db-functions/page.ts`                                                                         | `f8cd0632`; `gh pr view` says OPEN, head matches |
+| `3d/cue-planner` worktree                   | `docs/adr/0004-performer-cues.md`, `docs/3d/performer-behavior.md` §2, §3, §7.6, §8, §10                                                                                                                       | `33e6a090`                                       |
+| Other timeline branches                     | every `fork/timeline/*` and `timeline/timeline/*` branch, plus `timeline/main`                                                                                                                                 | see below                                        |
 
 **No timeline branch mentions props.** A `git grep` of `docs/` and
 `apps/desktop/electron` on every `fork/timeline/*` and `timeline/timeline/*`
@@ -58,8 +58,7 @@ Facts that decide every option:
    moves; a marcher with no move over a page holds (spec R-6); adding or
    splitting a page writes only page rows.
 6. **Side tables keyed to timeline rows are an accepted pattern.**
-   `timeline_kept_assignments` (ADR 0001 amendment, 2026-10-09; migration
-   0018) marks an assignment as kept. It is "app data, not resolver data":
+   `timeline_kept_assignments` (ADR 0001 amendment, 2026-10-09; migration 0018) marks an assignment as kept. It is "app data, not resolver data":
    not in the change log, never read by the resolver, keyed by the assignment
    id (the rowid, so undo restores it, C-2), `ON DELETE CASCADE` from the
    assignment, and it was added "so that the resolver and the change log are
@@ -104,15 +103,15 @@ Facts that decide every option:
 
 In timeline mode every one of those writes hits a frozen table:
 
-| PR 1013 piece | In timeline mode |
-|---|---|
-| `marchers.type`, `props` rows | Fine. Not page-era; the change log ignores non-home columns. |
-| Creating a prop | Refused: it inserts `marcher_pages` rows (C-10). Needs the timeline's create path (home, no moves). |
-| Initial x/y | Refused: written to `marcher_pages`. Becomes the home (`updateMarcherHomesInTransaction`). |
-| `prop_page_geometry` | Keyed by frozen rows. New props can't get rows; resizing would update rows that no longer drive anything. The converter copies only x/y, so geometry is lost on conversion unless added. |
-| Geometry on page add | Timeline-mode page adds write only page rows (amendment 2026-10-08). |
-| Geometry lerp | The timeline path doesn't build page keyframes; it samples the resolver. `lerpGeometry` has no caller. |
-| Migration numbers | PR 1013's 0017 collides with the timeline's 0017 (hand-edited `ADD COLUMN` for homes) and 0018, and with the 3D branch's `view3d_venue` 0017 (performer-behavior §12). Both PR 1013 and the timeline ALTER `marchers`, so its history triggers must be recreated after both (implementation plan C-5, P3.5). |
+| PR 1013 piece                 | In timeline mode                                                                                                                                                                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `marchers.type`, `props` rows | Fine. Not page-era; the change log ignores non-home columns.                                                                                                                                                                                                                                                 |
+| Creating a prop               | Refused: it inserts `marcher_pages` rows (C-10). Needs the timeline's create path (home, no moves).                                                                                                                                                                                                          |
+| Initial x/y                   | Refused: written to `marcher_pages`. Becomes the home (`updateMarcherHomesInTransaction`).                                                                                                                                                                                                                   |
+| `prop_page_geometry`          | Keyed by frozen rows. New props can't get rows; resizing would update rows that no longer drive anything. The converter copies only x/y, so geometry is lost on conversion unless added.                                                                                                                     |
+| Geometry on page add          | Timeline-mode page adds write only page rows (amendment 2026-10-08).                                                                                                                                                                                                                                         |
+| Geometry lerp                 | The timeline path doesn't build page keyframes; it samples the resolver. `lerpGeometry` has no caller.                                                                                                                                                                                                       |
+| Migration numbers             | PR 1013's 0017 collides with the timeline's 0017 (hand-edited `ADD COLUMN` for homes) and 0018, and with the 3D branch's `view3d_venue` 0017 (performer-behavior §12). Both PR 1013 and the timeline ALTER `marchers`, so its history triggers must be recreated after both (implementation plan C-5, P3.5). |
 
 Ticket 05 already squashes PR 1013's migrations, renames `height` to `depth`,
 adds a vertical `height`, moves to meters and replaces the off-field flag with
@@ -281,13 +280,13 @@ resolver returns position plus transform.
 
 ### Summary
 
-| | Resolver/spec change | Works in page mode too | Count-keyed | Resize without a move | Follows move edits |
-|---|---|---|---|---|---|
-| A: side table on assignments | none (app evaluator) | no | at move ends | no (needs a zero move) | yes |
-| B: beat-keyed table | none | yes | yes | yes | no |
-| B′: cue channel | ADR 0004 amendment | yes | yes | yes | no |
-| C: page-keyed, by flag | none | yes | at flags only | yes | no |
-| D: in the resolver | spec, core API, `ref/` | no | at move ends | no | yes |
+|                              | Resolver/spec change   | Works in page mode too | Count-keyed   | Resize without a move  | Follows move edits |
+| ---------------------------- | ---------------------- | ---------------------- | ------------- | ---------------------- | ------------------ |
+| A: side table on assignments | none (app evaluator)   | no                     | at move ends  | no (needs a zero move) | yes                |
+| B: beat-keyed table          | none                   | yes                    | yes           | yes                    | no                 |
+| B′: cue channel              | ADR 0004 amendment     | yes                    | yes           | yes                    | no                 |
+| C: page-keyed, by flag       | none                   | yes                    | at flags only | yes                    | no                 |
+| D: in the resolver           | spec, core API, `ref/` | no                     | at move ends  | no                     | yes                |
 
 The put-down choices (3.3 a/b/c) are independent of these, except that (c)
 pairs naturally with D: both are resolver changes.

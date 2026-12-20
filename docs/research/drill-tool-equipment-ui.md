@@ -48,8 +48,8 @@ tool's "set" or "sheet" is an OpenMarch page; "fabric" in Pyware is a
   equipment or silk change** in any tool. Those changes are seen in the 3D
   view or the side panel.
 - **Lighting consoles give the vocabulary for a later in-page offset.**
-  ETC Eos separates a *follow* (counted from when the cue starts) from a
-  *hang* (counted "from the completion of the cue"). The same choice will
+  ETC Eos separates a _follow_ (counted from when the cue starts) from a
+  _hang_ (counted "from the completion of the cue"). The same choice will
   come up for OpenMarch: is a mid-page change at "count N after the page
   starts" or "N counts after the dots arrive"?
 
@@ -236,7 +236,7 @@ inconsistent, so treat the order as approximate.
 - QLab pre-wait, post-wait, auto-continue and auto-follow: the official
   manual pages couldn't be retrieved, so I've left them out except as
   **anecdotal** (QLab Google Group: auto-continue fires when the current cue
-  *starts*, auto-follow when it *ends*). That is the same start-versus-end
+  _starts_, auto-follow when it _ends_). That is the same start-versus-end
   distinction as Eos.
 
 ## 6. What this means for OpenMarch
