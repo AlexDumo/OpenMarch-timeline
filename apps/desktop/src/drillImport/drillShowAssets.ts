@@ -310,6 +310,24 @@ async function fittedPicture(
 }
 
 /**
+ * The drill's surface picture as the art for the indoor floor New Show picked for it, so the
+ * Field step's floor picker shows it and it can be kept, changed or removed there. It is kept
+ * whole, never cropped: indoor art is made for the floor, and the field draws it fitted to the
+ * floor's frame. Art of another shape than the floor's is left for the picker, which says so.
+ * Null when the field isn't an indoor floor or the drill has no picture: an outdoor field keeps
+ * its picture at import, after the show is made.
+ */
+export function drillFloorImage(
+    show: DrillShow,
+    field: NewShowFieldData | null,
+): Uint8Array | null {
+    const surface = show.surface;
+    if (!surface || surface.data.length === 0) return null;
+    if (!field || indoorFloorOf(field.template) === null) return null;
+    return surface.data;
+}
+
+/**
  * Puts the drill's surface picture on the field and turns it on. No-op without one. With
  * `cropToField` (a `.3dz` picture, which shows more than the field), the picture is first cropped
  * to the field it is drawn over; one that can't be is kept whole, and the returned notice says

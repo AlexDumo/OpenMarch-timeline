@@ -13,6 +13,7 @@ import {
     activityWithDrill,
     applyDrillAudio,
     applyDrillFieldImage,
+    drillFloorImage,
     fieldForDrill,
     fieldWithDrill,
 } from "../drillShowAssets";
@@ -372,6 +373,57 @@ const showWith = (extra: Partial<DrillShow>): DrillShow => ({
     grid: yardGrid(52.5, [17.5, 35]),
     totalCounts: 0,
     ...extra,
+});
+
+describe("drillFloorImage", () => {
+    const floor = {
+        template: FieldPropertiesTemplates.INDOOR_60x90_6to5,
+        isCustom: false,
+    };
+    const art = new Uint8Array([7, 8, 9]);
+
+    it("gives an indoor floor the drill's picture whole, for the floor picker to show", () => {
+        expect(
+            drillFloorImage(
+                showWith({ surface: { name: "floor.png", data: art } }),
+                floor,
+            ),
+        ).toBe(art);
+    });
+
+    it("never crops, even a picture of the football ground's shape", () => {
+        const ground = new Uint8Array(24);
+        ground.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        ground.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
+        new DataView(ground.buffer).setUint32(16, 4400);
+        new DataView(ground.buffer).setUint32(20, 2314);
+        expect(
+            drillFloorImage(
+                showWith({ surface: { name: "floor.png", data: ground } }),
+                floor,
+            ),
+        ).toBe(ground);
+    });
+
+    it("gives nothing for an outdoor field or a drill without a picture", () => {
+        expect(
+            drillFloorImage(
+                showWith({ surface: { name: "field.png", data: art } }),
+                {
+                    template:
+                        FieldPropertiesTemplates.COLLEGE_FOOTBALL_FIELD_NO_END_ZONES,
+                    isCustom: false,
+                },
+            ),
+        ).toBeNull();
+        expect(drillFloorImage(showWith({}), floor)).toBeNull();
+        expect(
+            drillFloorImage(
+                showWith({ surface: { name: "floor.png", data: art } }),
+                null,
+            ),
+        ).toBeNull();
+    });
 });
 
 describeDbTests("applyDrillFieldImage", (it) => {

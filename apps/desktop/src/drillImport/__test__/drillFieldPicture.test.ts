@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldPictureCrop } from "../drillFieldPicture";
+import { fieldPictureCrop, frameCrop } from "../drillFieldPicture";
 
 /** A high school football field without end zones: 100 by 53⅓ yards */
 const HIGH_SCHOOL = { widthYards: 100, depthYards: 160 / 3 };
@@ -101,5 +101,33 @@ describe("fieldPictureCrop", () => {
                 { widthYards: 0, depthYards: 0 },
             ),
         ).toBeNull();
+    });
+});
+
+describe("frameCrop", () => {
+    const floor = { width: 540, height: 360 }; // 90 × 60 ft
+
+    it("keeps the middle of a picture too wide for the frame, its whole height", () => {
+        expect(frameCrop({ width: 2400, height: 1000 }, floor)).toEqual({
+            x: 450,
+            y: 0,
+            width: 1500,
+            height: 1000,
+        });
+    });
+
+    it("keeps the middle of a picture too tall for the frame, its whole width", () => {
+        expect(frameCrop({ width: 1500, height: 1500 }, floor)).toEqual({
+            x: 0,
+            y: 250,
+            width: 1500,
+            height: 1000,
+        });
+    });
+
+    it("leaves a picture of the frame's shape, or one with no size, alone", () => {
+        expect(frameCrop({ width: 1800, height: 1200 }, floor)).toBeNull();
+        expect(frameCrop({ width: 1801, height: 1200 }, floor)).toBeNull();
+        expect(frameCrop({ width: 0, height: 1200 }, floor)).toBeNull();
     });
 });

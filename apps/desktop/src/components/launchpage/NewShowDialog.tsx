@@ -1,6 +1,7 @@
 import { readDrillFile } from "@/drillImport/importDrill";
 import {
     activityWithDrill,
+    drillFloorImage,
     fieldWithDrill,
 } from "@/drillImport/drillShowAssets";
 import { isIndoorFloorActivity } from "@/global/classes/Activities";
@@ -386,9 +387,17 @@ export default function NewShowDialog({
             if (!file) return false;
             fileName = file.path.split(/[\\/]/).pop() ?? file.path;
             const show = await readDrillFile(file.path, file.bytes);
+            // An indoor floor shows the drill's art in the floor picker, where it can be changed
+            const drillField = fieldWithDrill(null, show.grid);
+            const floorImage = drillFloorImage(show, drillField);
             setWizardState((prev) => {
                 // Preset from the drill's grid; the field step can still change it
-                const field = fieldWithDrill(prev.field, show.grid);
+                const presetField = fieldWithDrill(prev.field, show.grid);
+                // The drill's own field takes its art, or none: not a picture from an earlier pick
+                const field =
+                    drillField && presetField
+                        ? { ...presetField, image: floorImage }
+                        : presetField;
                 return {
                     ...prev,
                     start: { mode: "importDrill" },

@@ -56,6 +56,35 @@ export function fieldPictureCrop(
     };
 }
 
+/**
+ * The middle of a picture with the frame's shape: the whole height of a picture wider than the
+ * frame, or the whole width of a taller one, centered. Null when the picture already has the
+ * frame's shape (within half a percent) or either has no size.
+ */
+export function frameCrop(
+    picture: { width: number; height: number },
+    frame: { width: number; height: number },
+): PictureRect | null {
+    const sized = (n: number) => Number.isFinite(n) && n > 0;
+    if (
+        ![picture.width, picture.height, frame.width, frame.height].every(sized)
+    )
+        return null;
+    const frameShape = frame.width / frame.height;
+    const pictureShape = picture.width / picture.height;
+    if (Math.abs(pictureShape / frameShape - 1) <= 0.005) return null;
+    const width =
+        pictureShape > frameShape ? picture.height * frameShape : picture.width;
+    const height =
+        pictureShape > frameShape ? picture.height : picture.width / frameShape;
+    return {
+        x: (picture.width - width) / 2,
+        y: (picture.height - height) / 2,
+        width,
+        height,
+    };
+}
+
 /** Cuts `rect` out of a picture and encodes it in the picture's own type. */
 export type CropImage = (
     bytes: Uint8Array,
