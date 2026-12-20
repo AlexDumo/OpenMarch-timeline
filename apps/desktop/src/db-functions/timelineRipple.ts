@@ -4,6 +4,7 @@ import { DbTransaction } from "./types";
 import { mapDbErrors, refuse, TimelineWriteError } from "./timelineErrors";
 import { deleteTimelineTransitionsInTransaction } from "./timelineTransitions";
 import { moveInSentence } from "@/timeline/timelineRangeWords";
+import { SHOW_START_BEAT } from "@/timeline/timeMap";
 import { readPageGrid, type GridPage, type PageGrid } from "./timelinePageGrid";
 import { rippleOrderMarksInTransaction } from "./shapeRecipes";
 import { retimeExactPathsInTransaction } from "./timelineLanes";
@@ -248,8 +249,12 @@ const union = (a: Range, b: Range): Range => [
 
 const sameRange = (a: Range, b: Range) => a[0] === b[0] && a[1] === b[1];
 
+/**
+ * A range must keep counts: it ends after its start, and after the show's start (fork #1764: a
+ * move over `[0, 1)` has no counts, yet would play instead of the starting spots Home shows).
+ */
 const checkBeats = (r: Range, what: TimelineTextArg) => {
-    if (r[0] >= r[1])
+    if (r[0] >= r[1] || r[1] <= SHOW_START_BEAT)
         refuse(text.t("timeline.refusals.ripple.noCounts", { what }));
     if (r[0] < 0 || r[1] > MAX_BEAT)
         refuse(text.t("timeline.refusals.ripple.outsideShow", { what }));
@@ -320,6 +325,25 @@ export async function readRippleRows(tx: DbTransaction): Promise<RippleRows> {
     return { timelines, transitions, assignments, marcherLabels, marks };
 }
 
+/** The page moves (`isPageMove`) that go when `pages` are deleted, as `planTimelineRipple` plans */
+export function pageMovesOf(
+    pages: readonly GridPage[],
+    {
+        transitions,
+        assignments,
+    }: Pick<RippleRows, "transitions" | "assignments">,
+): RippleRows["transitions"] {
+    const rowsOf = new Map<number, typeof assignments>();
+    for (const a of assignments) {
+        const rows = rowsOf.get(a.transition_id);
+        if (rows) rows.push(a);
+        else rowsOf.set(a.transition_id, [a]);
+    }
+    return transitions.filter((t) =>
+        pages.some((p) => isPageMove(t, rowsOf.get(t.id) ?? [], p)),
+    );
+}
+
 /**
  * Plans the ripple from the `before` grid to the `after` grid without writing anything: which
  * page moves go with removed pages, and every remaining row's new range. Throws the ripple's
@@ -345,20 +369,10 @@ export function planTimelineRipple(
     const removedPages = before.pages.filter(
         (p) => p.id !== 0 && !afterIds.has(p.id),
     );
-    const rowsOf = new Map<number, typeof assignments>();
-    for (const a of assignments) {
-        const rows = rowsOf.get(a.transition_id);
-        if (rows) rows.push(a);
-        else rowsOf.set(a.transition_id, [a]);
-    }
     const removed = new Set(
-        transitions
-            .filter((t) =>
-                removedPages.some((p) =>
-                    isPageMove(t, rowsOf.get(t.id) ?? [], p),
-                ),
-            )
-            .map((t) => t.id),
+        pageMovesOf(removedPages, { transitions, assignments }).map(
+            (t) => t.id,
+        ),
     );
     // Refusals name moves and marchers as the timeline shows them, in pages and counts before
     // the change (`moveInSentence`, UI-14), never beats
@@ -532,7 +546,7 @@ function planHeldMarks(
             ? newAssignment.get(arrival.id)![1]
             : map.markEdge(mark.start, "end");
         const end = map.markEdge(mark.end, "start");
-        if (start >= end) droppedMarks.add(mark.id);
+        if (start >= end || end <= SHOW_START_BEAT) droppedMarks.add(mark.id);
         else if (start !== mark.start || end !== mark.end)
             newMark.set(mark.id, [start, end]);
     }
