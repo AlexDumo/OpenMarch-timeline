@@ -273,6 +273,16 @@ and is still on the catch grips on time.
   on its own: the other end, and the spin over any other two positions,
   blends over its quarter count as it always did. `wholeLoopCounts` adds
   those counts for each such end.
+- `slidesIn`: optional, only without `enters`, for a spin that slides in
+  from the position before it in place of the quarter-count blend (the
+  flag's drop spin: two counts, on the right hand). From the first click
+  the piece turns the loop's way about where the `pivot` hand holds it, and
+  that hand slides along it to the loop's grip. It takes `counts`, or half
+  the turning a shorter cue has; under a count it is the blend. The loop
+  stays on its counts, so `wholeLoopCounts` is unchanged. The pivot hand
+  must hold the piece in every position the spin slides in from. An end
+  with a change (`entersFor`) or a way (`ways`) keeps that, and the way out
+  is still the blend.
 - `wholeLoops`: optional, only without `enters`, for a spin that takes more
   than one loop to show what it is out of some positions or into them (the
   flag's flutter: two out of a flat). It maps a position's id to whole
@@ -709,11 +719,9 @@ it so in a comment on the move and with a dated line in
 
 ## Known gaps
 
-- **A flag spin comes in over a quarter count.** `flag.dropSpin` leaves the
-  position underneath over its first quarter count, so the pole comes to
-  the choke in that time, the right hand carrying it and the left letting
-  go. The written technique drops on count 1 and slides to the choke on
-  count 2; that needs keys before a spin's loop ([flag.md](flag.md)).
+- **The drop spin's slide in is early.** The written technique drops on
+  count 1 and slides to the choke on count 2. `flag.dropSpin` slides while
+  it drops and is nearly at the choke by count 1 ([flag.md](flag.md)).
 - **`ON.tab` (0.345 m, `flag.ts`) assumes the default silk header.** Another
   silk shape moves the tape the drop spin turns about.
 - **The silk reads the pole from the baked rows alone**

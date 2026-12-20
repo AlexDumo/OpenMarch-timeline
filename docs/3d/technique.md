@@ -645,6 +645,11 @@ per height class, loaded only for a show with percussion.
   `core/guard/pose.ts`). It goes there as the hand lets go and comes back
   only to take the piece again. `rifle.leftSpin` does the same with the
   other arm; that is the builder's reading, not the owner's words.
+- **A flag drop spin slides in to the choke** (first take, 2026-12-19; not
+  owner-ruled, pending the owner). The pole turns from the first click and
+  the right hand slides along it to the choke over the first two counts,
+  nearly there by count 1, or over the first count of a 2-count spin
+  ([guard/flag.md](guard/flag.md)).
 - **The same is applied beyond the two spins the owner named** (first
   take, 2026-12-14; not owner-ruled, pending the owner): the pushing hand
   of `sabre.dropSpin` and `sabre.leftSpin`, the free arm of the rifle's

@@ -953,8 +953,8 @@ const DROP_UP_KEYS: readonly MoveKey[] = [
  * work at the tab and pass the pole between them: the right turns it down
  * while the left lets go, the left takes it next to the right as it comes
  * to silk-down and brings it up while the right lets go. Nothing slides
- * through a hand; the hands travel along the pole only in the blend from
- * and to the position underneath.
+ * through a hand in the loop; the hands travel along the pole only in the
+ * slide in from the position underneath and the blend into the next one.
  *
  * A key every quarter count: between keys the pole's origin goes in a
  * straight line, and with keys a quarter turn apart the tab would dip
@@ -971,6 +971,12 @@ const DROP_SPIN: GuardMove = {
     // blend (an arm bone turned 57 degrees in a sample), so it has ways
     // (`ways`). Too short for them, half a count to the choke.
     entersFor: { "flag.overheadFlat": 0.5 },
+    // Out of any other position the pole turns about where the right hand
+    // has it as that hand slides to the choke: two counts, or half the
+    // turning a shorter cue has (2026-12-19, a first take). Most of the
+    // slide is in the first half, for the left hand to reach the pole when
+    // it takes it before silk down. Over a quarter count it rushed there.
+    slidesIn: { counts: 2, pivot: "right" },
     keys: DROP_SPIN_KEYS,
     ways: waysOf(
         DROP_SPIN_KEYS,
