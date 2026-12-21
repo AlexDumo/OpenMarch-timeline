@@ -148,6 +148,11 @@ async function runUngroupShape(
             );
         } catch (error) {
             if (ctx.committed()) throw error;
+            // A session entry runs under the session lock, where nothing lands between its read and
+            // its write: if something did, this client may differ from the others, which is a
+            // failure (it reloads, ADR 0026 §5), not a refusal every client would share
+            if (ctx.surface === "session" && error instanceof ChangedSinceRead)
+                throw error;
             if (error instanceof ChangedSinceRead)
                 return refuse(
                     "stale_revision",
