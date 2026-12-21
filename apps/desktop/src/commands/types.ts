@@ -8,8 +8,11 @@ import type { CommandResult, CommandSuccess, CommandWarning } from "./result";
  * `agent`: an outside agent's tool call (ADR 0022). They run the same code; the differences are
  * the ones the ADR names: an agent gets no parameter from the selection (§3), and is refused while
  * playing or in Preview, where the person's own controls are switched off instead (§4).
+ * `session`: an entry of a collaborative session (ADR 0026 §5.1), on the sender and on everyone
+ * else alike. It never fills parameters from the selection and skips every check that reads this
+ * client's UI; what the sender's UI decided comes in the context (`basic`).
  */
-export type CommandSurface = "person" | "agent";
+export type CommandSurface = "person" | "agent" | "session";
 
 /** What a command runs with, handed in rather than read from React (ADR 0022 §3) */
 export interface CommandContext {
@@ -37,6 +40,11 @@ export interface CommandContext {
      * changed while the command was reading or computing goes unseen
      */
     readonly revisionAtStart?: number;
+    /**
+     * Basic mode as the sender had it (ADR 0026 §5.1, `command.context`), on the `session`
+     * surface. Commands read the mode through `isBasicFor(ctx)`, never `isBasicMode()` directly.
+     */
+    readonly basic?: boolean;
 }
 
 /** What a command's agent tool looks like (ADR 0022 §3, Implementation notes > Tools and results) */
