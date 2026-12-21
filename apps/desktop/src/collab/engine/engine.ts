@@ -709,7 +709,10 @@ export class CollabEngine implements CollabEngineApi {
         this.setBase(entry.seq, bytes);
         await this.refreshTops();
         if (!asReload) return;
-        this.notice({ kind: "reloaded", because: "replace" });
+        // Said only when an edit of mine will run again on their show. My replaces can't: each
+        // is rejected (stale_base), and that rejection says so
+        if (this.pending.some((p) => p.applied && p.entry.kind !== "replace"))
+            this.notice({ kind: "reloaded", because: "replace" });
         this.markPendingUnapplied();
         const mine = entry.clientId === this.options.clientId;
         if (mine)
@@ -866,9 +869,12 @@ export class CollabEngine implements CollabEngineApi {
         const [p] = this.pending.splice(at, 1);
         this.settleRejectedFloor(clientSeq);
         this.notice({ kind: "rejected", code, label: p.label });
+        // The rejection's own notice says the change wasn't kept; the reload says nothing more
+        // (it isn't "someone replaced the whole show")
         if (p.applied)
             await this.reload(
                 p.entry.kind === "replace" ? "replace" : "reordered",
+                { quiet: true },
             );
         else this.changed();
     }
@@ -940,12 +946,13 @@ export class CollabEngine implements CollabEngineApi {
      */
     private async reload(
         because: "reordered" | "diverged" | "replace",
+        { quiet = false }: { quiet?: boolean } = {},
     ): Promise<void> {
         if (!this.base) throw new EndSession("error");
         this.reloadingNow = true;
         this.changed();
         try {
-            this.notice({ kind: "reloaded", because });
+            if (!quiet) this.notice({ kind: "reloaded", because });
             this.markPendingUnapplied();
             const entries = this.confirmedLog;
             const base = this.base;
