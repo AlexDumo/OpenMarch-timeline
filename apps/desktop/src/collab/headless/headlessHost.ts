@@ -9,6 +9,12 @@ import {
 } from "@/../electron/database/sqlProxy";
 import { createSqlReadBatch } from "@/global/database/sqlReadBatch";
 import type { DbConnection } from "@/db-functions/types";
+import {
+    applyShowChanges,
+    startShowCapture,
+    writeSequences,
+    type ShowCapture,
+} from "@/../electron/database/showChanges";
 import type { CollabHost } from "../engine/contract";
 import type * as ClientModules from "./clientModules";
 
@@ -94,12 +100,41 @@ export async function createHeadlessHost({
     file,
     db,
     modules,
+    rowChanges = false,
 }: {
     file: SqliteFile;
     db: DbConnection;
     modules: typeof ClientModules;
+    /**
+     * Send each edit as its row changes (council 2's verdict) instead of whole shows: the host
+     * gets the contract's capture methods and its checksum leaves history out
+     */
+    rowChanges?: boolean;
 }): Promise<HeadlessHost> {
-    const ops = modules.sessionShowOps(db, modules.registryLookup());
+    const ops = modules.sessionShowOps(db, modules.registryLookup(), {
+        historyInChecksum: !rowChanges,
+    });
+    let capture: ShowCapture | null = null;
+    const changes: Partial<CollabHost> = rowChanges
+        ? {
+              async captureStart() {
+                  capture?.cancel();
+                  capture = startShowCapture(file.raw);
+              },
+              async captureEnd() {
+                  const ended = capture?.end() ?? null;
+                  capture = null;
+                  return ended;
+              },
+              applyChanges: (payload) =>
+                  modules.runSessionRowChanges(db, async () => {
+                      applyShowChanges(file.raw, payload);
+                  }),
+              async restoreSequences(sequences) {
+                  writeSequences(file.raw, sequences);
+              },
+          }
+        : {};
     /** The app's open, minus its open-time writes: a fresh history record and resolver */
     const opened = async () => {
         modules.resetHistorySteps();
@@ -114,7 +149,10 @@ export async function createHeadlessHost({
         file,
         modules,
         ...ops,
+        ...changes,
         async loadShow(bytes) {
+            capture?.cancel();
+            capture = null;
             // No read or write of the old file is running while it is swapped
             await modules.withTimelineWriteLock(async () =>
                 file.replace(bytes),

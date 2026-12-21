@@ -17,6 +17,7 @@ import { SessionLock } from "./lock";
 import type {
     CollabEngineApi,
     CollabHost,
+    HostCapturedChanges,
     CollabMember,
     CollabNotice,
     CollabStatus,
@@ -74,7 +75,8 @@ export type BlockedReason =
     | "settling"
     | "pending"
     | "not_shareable"
-    | "too_large";
+    | "too_large"
+    | "rerunning";
 
 /** Why the session ended, beyond the referee's refusal codes */
 export type EndReason =
@@ -99,7 +101,36 @@ interface Pending {
     /** A replace's file, kept as the snapshot at its seq once it is ordered */
     readonly bytes?: Uint8Array;
     readonly label: string;
+    /** A `changes` entry's edit, run again when someone else's entry got in first */
+    readonly rerun?: Rerun;
+    /** How to take its optimistic run back without loading the show again */
+    readonly rewind?: Rewind;
+    /** Taken back by a rewind; editing waits until the referee has answered for it */
+    rewound?: boolean;
 }
+
+interface Rerun {
+    readonly write: () => Promise<void>;
+    readonly label: string;
+}
+
+/** The history action that takes an optimistic run back, and the id counters before it */
+interface Rewind {
+    readonly action: "undo" | "redo";
+    readonly group: number;
+    readonly sequences: readonly (readonly [string, number | null])[];
+}
+
+/**
+ * Tables that say when things happen. An edit made before someone else changed these can't be
+ * run again safely: it may name counts that have moved (council 2's verdict, "one honest gap").
+ */
+export const COUNT_TABLES: ReadonlySet<string> = new Set([
+    "beats",
+    "measures",
+    "pages",
+    "tempo_settings",
+]);
 
 /** One of this client's own steps on the undo (or redo) stack (§6) */
 interface OwnStep {
@@ -158,7 +189,11 @@ export function survivesJson(value: unknown, wire: unknown): boolean {
 }
 
 const labelOf = (entry: SubmittedEntry): string =>
-    entry.kind === "command" ? entry.command.id : entry.kind;
+    entry.kind === "command"
+        ? entry.command.id
+        : entry.kind === "changes"
+          ? entry.label
+          : entry.kind;
 
 class EndSession extends Error {
     constructor(readonly reason: EndReason) {
@@ -229,6 +264,22 @@ export class CollabEngine implements CollabEngineApi {
     private snapshotWanted: number | null = null;
     /** The referee asked for this whole show as a replace (§8, second mismatch) */
     private replaceWanted = false;
+    /** Own edits the referee refused because someone else's got in first, oldest first */
+    private rerunQueue: Pending[] = [];
+    private rerunning = false;
+    /** The newest entry of someone else's that changed the counts or the tempo */
+    private countsChangedAt = 0;
+    /** For measuring: races lost, edits run again, edits turned back, rewinds and their time */
+    readonly stats = {
+        lost: 0,
+        rerun: 0,
+        turnedBack: 0,
+        rewinds: 0,
+        rewindMs: 0,
+        reloads: 0,
+        changesSent: 0,
+        changesBytes: 0,
+    };
 
     private memberList: Member[] = [];
     private readonly presenceBy = new Map<string, unknown>();
@@ -285,9 +336,30 @@ export class CollabEngine implements CollabEngineApi {
         return this.lock.run(async () => {
             const reason = this.blockedReason();
             if (reason) return { kind: "blocked", reason };
-            const outcome = await this.host.runCommand(wire);
+            // Captured only for its id counters, so the run can be taken back by a rewind
+            const capturing = this.capturing();
+            if (capturing) await this.host.captureStart!();
+            let outcome: RunOutcome;
+            let captured: HostCapturedChanges | null = null;
+            try {
+                outcome = await this.host.runCommand(wire);
+            } finally {
+                if (capturing) captured = await this.host.captureEnd!();
+            }
             if (outcome.kind === "applied") {
-                this.submit(entry, { applied: true, group: outcome.group });
+                this.submit(entry, {
+                    applied: true,
+                    group: outcome.group,
+                    ...(capturing && outcome.group !== null
+                        ? {
+                              rewind: {
+                                  action: "undo" as const,
+                                  group: outcome.group,
+                                  sequences: captured?.sequencesBefore ?? [],
+                              },
+                          }
+                        : {}),
+                });
                 await this.refreshTops();
             } else if (outcome.kind === "failed") {
                 // Its write may have landed (a second transaction after the first): back to the
@@ -326,6 +398,97 @@ export class CollabEngine implements CollabEngineApi {
         if ("blocked" in made)
             return { kind: "blocked", reason: made.blocked ?? "pending" };
         return this.uploadReplace(made.pending);
+    }
+
+    /** Whether the host sends row changes (it has all four of the contract's capture methods) */
+    private capturing(): boolean {
+        const host = this.host;
+        return Boolean(
+            host.captureStart &&
+            host.captureEnd &&
+            host.applyChanges &&
+            host.restoreSequences,
+        );
+    }
+
+    async submitEdit(
+        write: () => Promise<void>,
+        label = "edit",
+    ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }> {
+        if (!this.capturing()) return this.submitReplace(write);
+        const early = this.blockedReason();
+        if (early) return { kind: "blocked", reason: early };
+        const made = await this.lock.run(async () => {
+            const reason = this.blockedReason();
+            if (reason) return { blocked: reason } as const;
+            const upload = await this.runEdit({ write, label });
+            this.changed();
+            return { upload } as const;
+        });
+        if ("blocked" in made)
+            return { kind: "blocked", reason: made.blocked ?? "pending" };
+        if (made.upload) return this.uploadReplace(made.upload);
+        return { kind: "sent" };
+    }
+
+    /**
+     * Runs an edit on the show while the host captures its row changes, and submits them. A
+     * change too large for one message goes as a whole-show replace instead: returns its pending
+     * submit, for the caller to upload outside the lock. Throws what `write` throws.
+     */
+    private async runEdit(rerun: Rerun): Promise<Pending | null> {
+        const host = this.host;
+        await this.refreshTops();
+        const before = this.tops.undo;
+        await host.captureStart!();
+        let captured: HostCapturedChanges | null = null;
+        let thrown: { error: unknown } | null = null;
+        try {
+            await rerun.write();
+        } catch (error) {
+            thrown = { error };
+        } finally {
+            captured = await host.captureEnd!();
+        }
+        if (thrown) {
+            // A refused edit rolled back and changed nothing. One that changed rows and then
+            // threw has left this client apart: back to the confirmed show
+            if (captured && captured.changes.length > 0)
+                await this.guard(() => this.reload("diverged"));
+            throw thrown.error;
+        }
+        if (!captured) return null;
+        await this.refreshTops();
+        const group = this.tops.undo;
+        const entry: SubmittedEntry = {
+            kind: "changes",
+            label: rerun.label,
+            changes: captured.changes,
+            sequences: captured.sequences,
+        };
+        if (this.tooLarge(entry)) {
+            const checksum = await host.checksum();
+            const bytes = await host.copyShow();
+            return this.submit(
+                { kind: "replace", byteHash: this.hash(bytes), checksum },
+                { applied: true, group, bytes, send: false },
+            );
+        }
+        this.submit(entry, {
+            applied: true,
+            group,
+            rerun,
+            ...(group !== null && group !== before
+                ? {
+                      rewind: {
+                          action: "undo" as const,
+                          group,
+                          sequences: captured.sequencesBefore,
+                      },
+                  }
+                : {}),
+        });
+        return null;
     }
 
     /** Uploads a replace's file, then sends its submit; a failed upload takes the edit back */
@@ -442,7 +605,9 @@ export class CollabEngine implements CollabEngineApi {
                 kind: p.entry.kind,
                 applied: p.applied,
                 sentBeforeReload: p.sentBeforeReload,
+                rewound: p.rewound === true,
             })),
+            rerunQueue: this.rerunQueue.length,
             held: [...this.held.keys()].sort((a, b) => a - b),
             undoSteps: [...this.undoSteps],
             redoSteps: [...this.redoSteps],
@@ -578,6 +743,7 @@ export class CollabEngine implements CollabEngineApi {
                 this.log(`The referee said ${message.code}`, message.message);
                 break;
         }
+        await this.maybeRerun();
         this.changed();
     }
 
@@ -668,7 +834,8 @@ export class CollabEngine implements CollabEngineApi {
                 await this.runReplace(entry, true);
                 return;
             }
-            await this.reload("reordered");
+            // Take my own edits back (cheap) where that is possible, else load the show again
+            if (!(await this.rewindPending())) await this.reload("reordered");
         }
         // 2. Nothing of mine is applied: run it
         const outcome = await this.run(entry);
@@ -696,7 +863,20 @@ export class CollabEngine implements CollabEngineApi {
         try {
             switch (entry.entry.kind) {
                 case "command":
-                    return await this.host.runCommand(entry.entry.command);
+                    return await this.runCommandEntry(entry);
+                case "changes": {
+                    if (!this.host.applyChanges)
+                        throw new Error("This host can't apply row changes");
+                    await this.host.applyChanges({
+                        changes: entry.entry.changes,
+                        sequences: entry.entry.sequences,
+                    });
+                    this.noteTables(
+                        entry,
+                        entry.entry.changes.map(([table]) => table),
+                    );
+                    return { kind: "applied", group: null };
+                }
                 case "undo":
                 case "redo":
                     return await this.host.runHistory(
@@ -709,6 +889,131 @@ export class CollabEngine implements CollabEngineApi {
             }
         } catch (error) {
             return { kind: "failed", error };
+        }
+    }
+
+    /** Someone else's command: run it, and note whether it changed the counts */
+    private async runCommandEntry(entry: OrderedEntry): Promise<RunOutcome> {
+        if (entry.entry.kind !== "command")
+            throw new Error("Not a command entry");
+        const watch =
+            this.capturing() && entry.clientId !== this.options.clientId;
+        if (!watch) return this.host.runCommand(entry.entry.command);
+        await this.host.captureStart!();
+        let captured: HostCapturedChanges | null = null;
+        try {
+            return await this.host.runCommand(entry.entry.command);
+        } finally {
+            captured = await this.host.captureEnd!();
+            this.noteTables(
+                entry,
+                (captured?.changes ?? []).map(([table]) => table),
+            );
+        }
+    }
+
+    private noteTables(entry: OrderedEntry, tables: readonly string[]): void {
+        if (entry.clientId === this.options.clientId) return;
+        if (tables.some((table) => COUNT_TABLES.has(table)))
+            this.countsChangedAt = Math.max(this.countsChangedAt, entry.seq);
+    }
+
+    /**
+     * Takes every own edit that is in the show back out of it, newest first, with the app's own
+     * undo (and its id counters with it): the rewind of council 2's verdict, in place of loading
+     * the show again. False, having done nothing or only part, when one can't be taken back that
+     * way; the caller then reloads, which is always right.
+     */
+    private async rewindPending(): Promise<boolean> {
+        const applied = this.pending.filter((p) => p.applied);
+        if (applied.length === 0) return true;
+        if (
+            !this.host.restoreSequences ||
+            applied.some((p) => !p.rewind || p.entry.kind === "replace")
+        )
+            return false;
+        const started = this.clock.now();
+        for (const p of [...applied].reverse()) {
+            const rewind = p.rewind!;
+            let outcome: RunOutcome;
+            try {
+                outcome = await this.host.runHistory(
+                    rewind.action,
+                    rewind.group,
+                );
+            } catch (error) {
+                outcome = { kind: "failed", error };
+            }
+            if (outcome.kind !== "applied") {
+                this.log(`${p.label} couldn't be rewound`, outcome);
+                return false;
+            }
+            await this.host.restoreSequences(rewind.sequences);
+            p.applied = false;
+            p.rewound = true;
+        }
+        this.stats.rewinds++;
+        this.stats.rewindMs += this.clock.now() - started;
+        await this.refreshTops();
+        return true;
+    }
+
+    /**
+     * Runs again the edits that lost a race (council 2's verdict, step 2), once the referee has
+     * answered for every submit sent before them and this client has everything up to the head:
+     * each runs through the app's normal code on the show as it is now, and is sent as a new
+     * entry. An edit made before someone else changed the counts isn't run again: it is left
+     * taken back, and the person is told to do it again.
+     */
+    private async maybeRerun(): Promise<void> {
+        if (this.rerunQueue.length === 0 || this.rerunning) return;
+        if (this.ended) {
+            this.rerunQueue = [];
+            return;
+        }
+        if (
+            !this.socketOpen ||
+            !this.loaded ||
+            this.catchingUp ||
+            this.reloadingNow ||
+            this.catchUpOutstanding ||
+            this.held.size > 0 ||
+            this.rejectedFloor !== null ||
+            this.pending.some((p) => p.rewound || p.sentBeforeReload) ||
+            this.head > this.confirmed
+        )
+            return;
+        this.rerunning = true;
+        const queue = this.rerunQueue;
+        this.rerunQueue = [];
+        try {
+            for (const lost of queue) {
+                const rerun = lost.rerun!;
+                if (this.countsChangedAt > lost.baseSeq) {
+                    this.stats.turnedBack++;
+                    this.notice({
+                        kind: "redo_needed",
+                        because: "counts_changed",
+                        label: rerun.label,
+                    });
+                    continue;
+                }
+                try {
+                    this.stats.rerun++;
+                    const upload = await this.runEdit(rerun);
+                    if (upload) void this.uploadReplace(upload);
+                } catch (error) {
+                    // The app's own refusal on the new show (its page is gone, say)
+                    this.log(`${rerun.label} couldn't be run again`, error);
+                    this.notice({
+                        kind: "refused",
+                        reason: "rerun_refused",
+                        label: rerun.label,
+                    });
+                }
+            }
+        } finally {
+            this.rerunning = false;
         }
     }
 
@@ -796,7 +1101,14 @@ export class CollabEngine implements CollabEngineApi {
         const group = outcome.group;
         let undo = this.undoSteps;
         let redo = this.redoSteps;
-        switch (entry.entry.kind) {
+        const kind =
+            entry.entry.kind === "changes"
+                ? // Someone else's undo is one more edit here; mine moves my own step
+                  mine
+                    ? (entry.entry.history ?? "command")
+                    : "command"
+                : entry.entry.kind;
+        switch (kind) {
             case "command":
             case "replace":
                 // A new edit clears the redo stack, whoever made it
@@ -902,9 +1214,20 @@ export class CollabEngine implements CollabEngineApi {
     private async rejected(clientSeq: number, code: string): Promise<void> {
         const at = this.pending.findIndex((p) => p.clientSeq === clientSeq);
         if (at < 0) return;
-        const [p] = this.pending.splice(at, 1);
+        const p = this.pending[at];
+        // Still in the show: taken back in place where that is possible (with every own edit
+        // after it, which the referee will refuse as out of order)
+        if (p.applied) await this.rewindPending();
+        this.pending.splice(at, 1);
         this.settleRejectedFloor(clientSeq);
-        this.notice({ kind: "rejected", code, label: p.label });
+        // Someone else's entry got in first: this edit runs again on their show (`maybeRerun`)
+        const again =
+            p.rerun !== undefined &&
+            (code === "stale_base" || code === "out_of_order");
+        if (again) {
+            this.stats.lost++;
+            this.rerunQueue.push(p);
+        } else this.notice({ kind: "rejected", code, label: p.label });
         // The rejection's own notice says the change wasn't kept; the reload says nothing more
         // (it isn't "someone replaced the whole show")
         if (p.applied)
@@ -1006,6 +1329,7 @@ export class CollabEngine implements CollabEngineApi {
     ): Promise<void> {
         if (!this.base) throw new EndSession("error");
         this.reloadingNow = true;
+        this.stats.reloads++;
         this.changed();
         try {
             if (!quiet) this.notice({ kind: "reloaded", because });
@@ -1129,11 +1453,15 @@ export class CollabEngine implements CollabEngineApi {
             group,
             bytes,
             send = true,
+            rerun,
+            rewind,
         }: {
             applied: boolean;
             group: number | null;
             bytes?: Uint8Array;
             send?: boolean;
+            rerun?: Rerun;
+            rewind?: Rewind;
         },
     ): Pending {
         const pending: Pending = {
@@ -1146,7 +1474,16 @@ export class CollabEngine implements CollabEngineApi {
             group,
             ...(bytes ? { bytes } : {}),
             label: labelOf(entry),
+            ...(rerun ? { rerun } : {}),
+            ...(rewind ? { rewind } : {}),
         };
+        if (entry.kind === "changes") {
+            this.stats.changesSent++;
+            this.stats.changesBytes += entry.changes.reduce(
+                (n, [, data]) => n + Math.floor((data.length * 3) / 4),
+                0,
+            );
+        }
         this.pending.push(pending);
         // A replace's is sent by its caller once its upload is in
         if (send) {
@@ -1188,6 +1525,11 @@ export class CollabEngine implements CollabEngineApi {
                 this.changed();
                 return;
             }
+            if (this.capturing()) {
+                await this.historyAsChanges(action, target);
+                this.changed();
+                return;
+            }
             this.submit(
                 {
                     kind: action,
@@ -1198,6 +1540,55 @@ export class CollabEngine implements CollabEngineApi {
             );
             this.changed();
         });
+    }
+
+    /**
+     * Undo or redo on a host that sends row changes: it runs here, on this client's own history,
+     * and what it changed travels as an ordinary change. Not run again if it loses a race.
+     */
+    private async historyAsChanges(
+        action: "undo" | "redo",
+        target: OwnStep,
+    ): Promise<void> {
+        const host = this.host;
+        await host.captureStart!();
+        let outcome: RunOutcome;
+        let captured: HostCapturedChanges | null = null;
+        try {
+            outcome = await host.runHistory(action, target.group);
+        } finally {
+            captured = await host.captureEnd!();
+        }
+        if (outcome.kind === "failed") {
+            this.log(`A local ${action} failed`, outcome.error);
+            await this.guard(() => this.reload("diverged"));
+            return;
+        }
+        if (outcome.kind !== "applied" || !captured) return;
+        const entry: SubmittedEntry = {
+            kind: "changes",
+            label: action,
+            history: action,
+            changes: captured.changes,
+            sequences: captured.sequences,
+        };
+        const group = outcome.group;
+        this.submit(entry, {
+            applied: true,
+            group,
+            ...(group !== null
+                ? {
+                      rewind: {
+                          action: (action === "undo" ? "redo" : "undo") as
+                              | "undo"
+                              | "redo",
+                          group,
+                          sequences: captured.sequencesBefore,
+                      },
+                  }
+                : {}),
+        });
+        await this.refreshTops();
     }
 
     private blockedReason(): BlockedReason | null {
@@ -1216,6 +1607,9 @@ export class CollabEngine implements CollabEngineApi {
         )
             return "history_in_flight";
         if (this.rejectedFloor !== null) return "settling";
+        // An own edit was taken back and waits for the referee, or to be run again
+        if (this.pending.some((p) => p.rewound)) return "settling";
+        if (this.rerunQueue.length > 0 || this.rerunning) return "rerunning";
         return null;
     }
 

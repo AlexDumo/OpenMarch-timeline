@@ -19,7 +19,22 @@ export type EntryPayload =
       }
     | { kind: "undo"; targetSeq: number; expectGroup: number }
     | { kind: "redo"; targetSeq: number; expectGroup: number }
-    | { kind: "replace"; byteHash: string; checksum: string };
+    | { kind: "replace"; byteHash: string; checksum: string }
+    | {
+          kind: "changes";
+          label: string;
+          changes: [string, string][];
+          sequences: [string, number][];
+          history?: "undo" | "redo";
+      };
+
+/** What one edit changed, as a host captured it (`electron/database/showChanges.ts`) */
+export interface HostCapturedChanges {
+    readonly changes: [string, string][];
+    readonly sequences: [string, number][];
+    /** The id counters as they were before the edit, to take it back */
+    readonly sequencesBefore: [string, number | null][];
+}
 
 /** What running one entry on this client's show did (ADR 0026 §5) */
 export type RunOutcome =
@@ -75,6 +90,28 @@ export interface CollabHost {
     checksum(): Promise<string>;
     /** Top group of the undo and redo stacks (for offering Undo/Redo) */
     historyTops(): Promise<{ undo: number | null; redo: number | null }>;
+    /**
+     * Row changes (council 2's verdict). A host that has all four sends each finished edit as
+     * its row changes instead of a whole show; its `checksum()` then leaves each client's own
+     * undo and redo stacks out, since they no longer match between clients.
+     *
+     * `captureStart` begins recording the row changes of the show's own tables; `captureEnd`
+     * stops and returns them (null: nothing changed).
+     */
+    captureStart?(): Promise<void>;
+    captureEnd?(): Promise<HostCapturedChanges | null>;
+    /**
+     * Applies another client's changes in one transaction and refreshes what reads the show,
+     * without loading it again. Throws when they don't fit this show.
+     */
+    applyChanges?(changes: {
+        readonly changes: [string, string][];
+        readonly sequences: [string, number][];
+    }): Promise<void>;
+    /** Puts id counters back (a rewound edit's `sequencesBefore`) */
+    restoreSequences?(
+        sequences: readonly (readonly [string, number | null])[],
+    ): Promise<void>;
 }
 
 /** The engine's view of the network (one session, one socket) */
@@ -125,6 +162,8 @@ export type CollabNotice =
     | { kind: "rejected"; code: string; label: string }
     | { kind: "refused"; reason: string; label: string } // own command refused when it ran
     | { kind: "reloaded"; because: "reordered" | "diverged" | "replace" }
+    // An own edit lost a race and couldn't be run again: it was taken back, do it again
+    | { kind: "redo_needed"; because: "counts_changed"; label: string }
     | { kind: "ended"; code: string };
 
 /** The engine, as the app and the harness use it */
@@ -147,6 +186,16 @@ export interface CollabEngineApi {
      */
     submitReplace(
         write: () => Promise<void>,
+    ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }>;
+    /**
+     * A local edit that isn't a command, as its row changes: `write` runs on the show under the
+     * session lock while the host captures what it changes; the engine submits that. If someone
+     * else's entry got in first, the engine takes the edit back, applies theirs, runs `write`
+     * again and resends. Falls back to `submitReplace` on a host that can't capture.
+     */
+    submitEdit(
+        write: () => Promise<void>,
+        label?: string,
     ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }>;
     undo(): Promise<void>;
     redo(): Promise<void>;

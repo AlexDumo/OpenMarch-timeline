@@ -153,6 +153,15 @@ async function tableExists(reader: SqlReader, name: string) {
     );
 }
 
+export interface ChecksumOptions {
+    /**
+     * Whether the undo and redo stacks are hashed (default: yes). A session that sends row
+     * changes leaves them out: each client's history is its own there (`contract.ts`,
+     * `captureStart`), so only the show's own tables, id counters and version are compared.
+     */
+    readonly history?: boolean;
+}
+
 /**
  * Every hashed line of the show, in order: for each authored table a header and its rows, then
  * `sqlite_sequence`, `user_version` and the history stacks. `checksum` hashes exactly these; a
@@ -160,6 +169,7 @@ async function tableExists(reader: SqlReader, name: string) {
  */
 export async function* checksumLines(
     reader: SqlReader,
+    { history = true }: ChecksumOptions = {},
 ): AsyncGenerator<string> {
     for (const name of await checksumTables(reader)) {
         const shape = await tableShape(reader, name);
@@ -190,6 +200,7 @@ export async function* checksumLines(
     }
     const version = await reader.all("PRAGMA user_version");
     yield `user_version ${String(version[0]?.[0] ?? 0)}\n`;
+    if (!history) return;
     for (const stack of ["history_undo", "history_redo"]) {
         if (!(await tableExists(reader, stack))) {
             yield `${stack} none\n`;
@@ -203,10 +214,13 @@ export async function* checksumLines(
 }
 
 /** ADR 0026 §8: the show's state checksum, hex SHA-256 */
-export async function checksum(reader: SqlReader): Promise<string> {
+export async function checksum(
+    reader: SqlReader,
+    options: ChecksumOptions = {},
+): Promise<string> {
     const hash = sha256.create();
     const encoder = new TextEncoder();
-    for await (const line of checksumLines(reader))
+    for await (const line of checksumLines(reader, options))
         hash.update(encoder.encode(line));
     return bytesToHex(hash.digest());
 }

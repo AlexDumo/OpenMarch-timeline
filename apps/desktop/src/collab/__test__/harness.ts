@@ -87,12 +87,13 @@ export class HostPool {
         name: string,
         show: Uint8Array,
         pragmas: readonly string[] = [],
+        { rowChanges = false }: { rowChanges?: boolean } = {},
     ): Promise<HeadlessHost> {
         let host = this.hosts.get(name);
         if (!host) {
             const file = path.join(this.dir, `${name}.dots`);
             fs.writeFileSync(file, show);
-            host = createIsolatedClient(file, { pragmas });
+            host = createIsolatedClient(file, { pragmas, rowChanges });
             this.hosts.set(name, host);
         }
         return host;
@@ -120,7 +121,10 @@ export function uploadOf(fixture: string): Uint8Array {
     return bytes;
 }
 
-export async function bytesChecksum(bytes: Uint8Array): Promise<string> {
+export async function bytesChecksum(
+    bytes: Uint8Array,
+    options: { history?: boolean } = {},
+): Promise<string> {
     const file = path.join(
         os.tmpdir(),
         `openmarch-sum-${process.pid}-${Math.random().toString(36).slice(2)}.dots`,
@@ -128,7 +132,7 @@ export async function bytesChecksum(bytes: Uint8Array): Promise<string> {
     fs.writeFileSync(file, bytes);
     const db = new DatabaseSync(file);
     try {
-        return await checksum(readerFromSqlite(db));
+        return await checksum(readerFromSqlite(db), options);
     } finally {
         db.close();
         fs.rmSync(file);
@@ -181,7 +185,11 @@ export class Harness {
         });
     }
 
-    static async create(upload: Uint8Array): Promise<Harness> {
+    static async create(
+        upload: Uint8Array,
+        /** `history: false` for a session of clients that send row changes */
+        checksumOptions: { history?: boolean } = {},
+    ): Promise<Harness> {
         const harness = new Harness();
         const { sessionId, token } = await harness.referee.createSession(
             upload,
@@ -189,7 +197,7 @@ export class Harness {
                 appVersion: "test",
                 fileVersion: "test",
                 showName: "Show",
-                checksum: await bytesChecksum(upload),
+                checksum: await bytesChecksum(upload, checksumOptions),
             },
         );
         harness.sessionId = sessionId;
@@ -273,6 +281,15 @@ export class Harness {
             policy: (funcName) =>
                 funcName === "harnessReplace" ? "replace" : "block",
             submitReplace: (write) => engine.submitReplace(write),
+            // A host that sends row changes: every write travels as its changes
+            ...(host.captureStart
+                ? {
+                      submitEdit: (
+                          write: () => Promise<void>,
+                          funcName: string,
+                      ) => engine.submitEdit(write, funcName),
+                  }
+                : {}),
         });
         const client: Client = {
             name,
@@ -327,7 +344,8 @@ export class Harness {
                 return (
                     s.confirmed === head &&
                     s.pending === 0 &&
-                    s.phase === "live"
+                    s.phase === "live" &&
+                    engine.debugState().rerunQueue === 0
                 );
             });
             if (ok) {
@@ -408,7 +426,10 @@ export class Harness {
 /** The show's hashed lines (ADR 0026 §8), read raw */
 export async function linesOf(host: HeadlessHost): Promise<string[]> {
     const lines: string[] = [];
-    for await (const line of checksumLines(readerFromSqlite(host.file.raw)))
+    // A host that sends row changes hashes no history (its own, not the session's)
+    for await (const line of checksumLines(readerFromSqlite(host.file.raw), {
+        history: !host.captureStart,
+    }))
         lines.push(line);
     return lines;
 }
@@ -574,6 +595,8 @@ export async function assertConverged(
     harness: Harness,
     clients: Client[] = harness.clients,
     label = "",
+    /** False for clients that send row changes: each one's undo history is its own */
+    { history = true }: { history?: boolean } = {},
 ): Promise<ClientState> {
     await harness.settled(clients);
     const states: ClientState[] = [];
@@ -582,6 +605,7 @@ export async function assertConverged(
     const problems: string[] = [];
     for (const other of rest) {
         for (const key of ["lines", "dump", "history", "positions"] as const) {
+            if (key === "history" && !history) continue;
             const diff = firstDifference(first![key], other[key]);
             if (diff)
                 problems.push(

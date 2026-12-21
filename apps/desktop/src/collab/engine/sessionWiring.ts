@@ -17,12 +17,16 @@ import type { CollabEngineApi } from "./contract";
  * With nothing hooked, the app runs as it always has.
  */
 export function startSessionHooks(
-    engine: Pick<CollabEngineApi, "submitCommand" | "submitReplace">,
+    engine: Pick<CollabEngineApi, "submitCommand" | "submitReplace"> &
+        Partial<Pick<CollabEngineApi, "submitEdit">>,
     {
         policy = blockEverySessionWrite,
         refusal,
+        rowChanges = false,
     }: {
         policy?: SessionWritePolicy;
+        /** The engine's host sends row changes: edits go through `engine.submitEdit` */
+        rowChanges?: boolean;
         /**
          * The result a caller gets when the session couldn't take or run its command: `reason`
          * is the engine's blocked reason ("reloading", "not_shareable", …) or "failed". The UI
@@ -34,6 +38,14 @@ export function startSessionHooks(
     setSessionWriteGate({
         policy,
         submitReplace: (write) => engine.submitReplace(write),
+        // Row changes: every edit travels, whatever the policy says (the engine falls back to
+        // a replace on a host that can't capture, so the policy still decides there)
+        ...(rowChanges && engine.submitEdit
+            ? {
+                  submitEdit: (write: () => Promise<void>, funcName: string) =>
+                      engine.submitEdit!(write, funcName),
+              }
+            : {}),
     });
     setCommandSessionRouter(async (command): Promise<CommandOutcome> => {
         const ran = await engine.submitCommand(command);
