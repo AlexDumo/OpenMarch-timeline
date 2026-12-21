@@ -139,7 +139,8 @@ Fixed in this pass (details in [command-determinism.md](command-determinism.md) 
   or stores.
 - Isolation ignored on receivers, refused on the sender.
 - Round to grid settings and pit family names sent as parameters.
-- New path point ids derived from the route (`freshPointId`), not `Math.random`.
+- New path point ids in a session built from a random salt the sender puts in
+  `command.context` (`withPointIdSalt`); outside a session they stay random.
 - Pit preset: sort tie-breakers and `ORDER BY` on the reads that feed seating.
 - `localeCompare(…, "en")` for drill-number sorts; English count fallback in cue labels.
 - Follow-up offers and toasts off on receivers (they would be unshared writes).
@@ -226,6 +227,34 @@ that depends on row-read order (the one case found was fixed).
   a session did nothing silently when undo was refused (now says why).
 - `app.getVersion()` is `0.0` when Electron is started on `dist-electron/main/index.js`; both
   sides match so it works, but the pin is meaningless there.
+
+**Independent review** (an agent that wrote none of the code, given the code and the ADR, not
+the builders' reports). It ran every test, three more fuzz seeds (18 runs, all converged) and
+4,215 existing tests around the changed files. Its findings and what happened to them:
+
+| Finding                                                                                                                                                                                                                | Outcome                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A reconnecting client whose own edit was numbered before a snapshot it then loaded stayed in "Catching up…" forever (proved with a test)                                                                               | Fixed: once caught up, such an edit is confirmed as already in the show. ADR §5, §7 updated            |
+| A client far behind is handed a replace whose file the referee already dropped; the session ended for it (proved)                                                                                                      | Fixed: it catches up from the newest snapshot. ADR §7 updated                                          |
+| Solo regression: new path point ids had been made deterministic everywhere, so a redrawn point could get its old id back and its lanes weren't rehomed (an existing test failed)                                       | Fixed: random outside a session, built from a per-entry random salt inside one. ADR §5.1, §13 updated  |
+| The idle snapshot asks for the next checkpoint above the head, which an idle session never reaches                                                                                                                     | Open. Needs clients to report a checksum at the asked seq, not only at checkpoints                     |
+| `workspace_settings` is left out of the checksum, but `setTempo` and the page grid read offsets from it                                                                                                                | Open. Those writes are blocked in a session, so it can't drift there yet; hash those columns next pass |
+| After a mismatch, a repeat is caught only at exactly the next checkpoint; a lone client's snapshot is trusted; a forced replace isn't retried after `stale_base`                                                       | Open (repair path is thin)                                                                             |
+| A replace uploaded with no connection is marked sent and later lost; upload responses aren't checked                                                                                                                   | Open                                                                                                   |
+| The join preflight is a guessed WebSocket join, not the `GET` the ADR describes; a cancelled join leaves a member record                                                                                               | Open                                                                                                   |
+| A reconnecting client keeps a color someone else may have been given meanwhile                                                                                                                                         | Open                                                                                                   |
+| Catch-up pages are bounded by count, not bytes; presence size is measured in characters; no submit rate limit                                                                                                          | Open                                                                                                   |
+| The 10 s heartbeat alarm keeps the Durable Object awake                                                                                                                                                                | Open                                                                                                   |
+| A replace that changed nothing is still sent; the referee doesn't check an undo's target is the sender's                                                                                                               | Open (low risk: token holders are trusted)                                                             |
+| Make collaborative: the checksum is taken before main reads the bytes, so a write in between makes them disagree                                                                                                       | Open                                                                                                   |
+| Join/make IPC handlers exist with the setting off (guarded by window only); plain http/ws by default; `POST /sessions` unauthenticated; the Worker's CORS reflects any origin; a snapshot's file version isn't checked | Open, expected for a local prototype; must be closed before anything is deployed                       |
+| The session lock isn't reentrant: a command using the app's database instead of its transaction inside a replace would deadlock                                                                                        | Open, no trigger found                                                                                 |
+
+**Solo behavior that did change** (setting off), each on purpose: placing a shape by section
+seats performers in id order (it already did in practice: a table scan reads in id order); pit
+preset seating breaks ties by x, then y, then id; drill-number sorts in cue labels use English
+collation; a shape placement that used to make two undo steps (move, then recipe) makes one;
+`writeStep`'s revision check runs for agents only (a person's edit never used it).
 
 **Fragile parts**
 

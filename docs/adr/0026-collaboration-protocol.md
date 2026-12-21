@@ -240,7 +240,8 @@ interface Member {
 
 1. **Idempotency.** It keeps `lastClientSeq` for every clientId (stored, §12). `clientSeq ≤
 lastClientSeq`: already numbered; it sends that entry back to this client only (or, if
-   truncated, nothing: the client will see it in its catch-up). `clientSeq > lastClientSeq + 1`:
+   truncated, nothing: the client will see it in its catch-up, or, if it is older than the
+   snapshot the client loads, inside that snapshot; see §7 Reconnecting). `clientSeq > lastClientSeq + 1`:
    `rejected out_of_order`. Only `lastClientSeq + 1` goes on.
 2. Kind checks: `replace` needs `baseSeq === head` and its upload present with a matching byte
    hash (§9); `undo`/`redo` need no other client's entry after `targetSeq` (§6). A `command` is
@@ -298,8 +299,8 @@ keeps a local copy.
      Preview).
   4. What the sender's own state decided and the command can't take as a parameter yet travels in
      `command.context`, opaque to the referee: v1 sends the sender's Basic/Expert mode, which
-     several commands read to choose what they write. Every client runs the entry as if in that
-     mode.
+     several commands read to choose what they write, and `idSalt`, a random string new ids are
+     built from. Every client runs the entry as if in that mode, with that salt.
 - An entry runs as **one** `transactionWithHistory` (ADR 0022 §4.5), so the resolver and the 3D
   View see it whole (ADR 0010, "reads as one snapshot"). Catch-up runs entries one at a time, each
   whole. A command that opens a second transaction in a session throws (`TwoStepsError`) and
@@ -364,11 +365,15 @@ checksum, byteHash }`. With an applied pending submit at that moment, it doesn't
   `catchUp { fromSeq: snapshot.seq + 1 }`, runs the pages it gets until `more` is false, then
   follows the live stream (entries that arrive meanwhile are queued). If the log no longer holds
   `fromSeq`, the referee answers `catchUpFromSnapshot` and the client starts over from that one.
+  The same happens when a client that fell behind is handed a `replace` whose file the referee
+  has already dropped: it asks `catchUp` from that entry and gets the newest snapshot.
 - **Reconnecting.** A reconnect is a `join` with the same `clientId`. The client keeps its show if
   `welcome.head ≥ confirmed` and the log still holds `confirmed + 1` (it asks `catchUp` from
   there); otherwise it reloads. It then resends its pending submits whose `clientSeq` is above
   `welcome.lastClientSeq`, in order, with their original `clientSeq`; the ones at or below it come
-  back through the catch-up.
+  back through the catch-up. One at or below it that hasn't come back once the client has caught
+  up to the head was numbered before the snapshot it loaded, so it is already in the show: the
+  client confirms it (without an undo group).
 
 ### 8. Staying in step: checksums
 
@@ -475,8 +480,8 @@ A command is safe in a session only if its write depends on nothing but its para
 show as it is inside its transaction:
 
 - no clocks, random numbers or UUIDs in what it writes (an id or random value it needs is a
-  parameter, comes from a generator seeded by the entry's `sessionId:seq`, or is derived from
-  the show itself, like `freshPointId` picking the first id not taken);
+  parameter, or comes from a random salt the sender draws and sends in `command.context`, as
+  new path point ids do, so an id that has left a route never comes back to it);
 - no refusals that depend on this client's view: isolation (ADR 0022) ends when a session starts,
   and an edit that isolation would refuse is refused on the sender before it is sent;
 - no reads of the selection, the playhead, settings, the window, the locale or any store, inside
