@@ -780,7 +780,8 @@ async function claimSteps(a, b) {
             await sleep(400);
             const before = await positions(b, BEATS);
             await drag(a, grab.x, grab.y, grab.x, grab.y + 45);
-            const moved = await sawMove(b, before, 30000).catch(() => []);
+            // The drag must reach Sam: an Edit anyway that sends nothing is a failure
+            const moved = await sawMove(b, before, 30000);
             await sleep(800);
             await shot("claim-after-edit-anyway");
             const seq = await converged(a, b);

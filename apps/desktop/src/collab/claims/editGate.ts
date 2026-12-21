@@ -192,7 +192,9 @@ export function createEditGate(options: EditGateOptions): EditGate {
         ...(engine.submitEdit
             ? {
                   async submitEdit(write: () => Promise<void>, label?: string) {
-                      const submit = engine.submitEdit!;
+                      // Called on the engine: submitEdit is a method that reads `this`
+                      const submit = (w: () => Promise<void>, l?: string) =>
+                          engine.submitEdit!(w, l);
                       const timing = isTimingWrite(label ?? null);
                       const ids = options.editedIds();
                       if (!timing && !(await checkClaims(ids)))
