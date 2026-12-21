@@ -7,33 +7,39 @@ Researched 2026-12-21 from primary sources: help centres, engineering blogs, man
 ## 1. Design and whiteboard tools
 
 ### Figma
+
 - **Presence:** "Users see the cursors and selections of all active participants." Avatars sit in the top-right toolbar, and clicking one makes you follow that person. https://www.figma.com/blog/multiplayer-editing-in-figma/
 - **Follow and spotlight:** Following draws "a colored border … around your canvas, matching their avatar color", with a message at the top and a **Stop following** button. Spotlight ("Spotlight me") gives viewers "a few seconds to decline" before they switch to your view. The presenter's avatar gets a dashed border and a follower count. Someone can also send you an **Ask to spotlight** request. The presenter is not told when someone follows them. https://help.figma.com/hc/en-us/articles/360040322673
 - **Cursor limits:** Figma shows at most 200 cursors and gives priority to people who can edit. Cursors of people being followed are always shown. There are at most 500 participants; anyone past that gets a static view-only file. https://help.figma.com/hc/en-us/articles/1500006775761
 - **Cursor chat:** `/` to type; shown live, not stored, gone 5 s after you stop typing. https://help.figma.com/hc/en-us/articles/4403130802199
 - **Conflicts:** Last writer wins per property ("we pick the latest change"), and the server has the final say. Deleted objects live on only in the deleter's undo buffer. https://www.figma.com/blog/how-figmas-multiplayer-technology-works/
-- **Sharing:** **Share** (top right) offers an email invite and a copyable link, with *can view* (which includes **follow** and comment) or *can edit*. https://help.figma.com/hc/en-us/articles/360040531773
+- **Sharing:** **Share** (top right) offers an email invite and a copyable link, with _can view_ (which includes **follow** and comment) or _can edit_. https://help.figma.com/hc/en-us/articles/360040531773
 
 ### Sketch
+
 - Up to **three** avatars show in the toolbar, and "The colored circles around avatars match the colors of their cursors."
 - **Follow:** Following stops when you zoom or click the canvas, **or when the person you follow becomes inactive**. People can turn off "Allow Users to Follow you", and the Mac app tells someone when you follow them.
 - **Editing and undo:** You see another person's edit only "after they complete an action". You "only … undo your own actions." If someone deleted an object you changed while offline, "we won't be able to apply changes to that object."
 - Source for all of the above: https://www.sketch.com/docs/sharing-and-collaborating/real-time-collaboration/
 
 ### tldraw (SDK)
+
 - **Presence** holds "cursor position, selected shapes, and viewport bounds", plus a name and a random colour. The server settles conflicts. https://tldraw.dev/sdk-features/collaboration
 - **Follow:** Any canvas action, pan, zoom or manual page change ends following. Following goes along when the followed person changes page. If A follows B and B follows C, A follows C. The canvas border takes their colour. `zoomToUser` is a one-off jump without following. https://tldraw.dev/sdk-features/user-following
 - **Timers:** A collaborator counts as idle after 3 s and inactive after 60 s, checked every 1.2 s. https://tldraw.dev/reference/editor/TldrawOptions
 - **Off-screen cursors:** "a small directional arrow at the viewport edge pointing toward the collaborator", filled with their colour and kept the same size at any zoom. https://cdn.jsdelivr.net/npm/tldraw@5.1.1/src/lib/overlays/CollaboratorHintOverlayUtil.ts
 
 ### Excalidraw (source code)
+
 - **Update rate:** Pointer and drag changes go out together every **33 ms** "so a cursor and what it moves arrive together", as timestamped `[t,x,y]` samples. Moving-pointer batches may be dropped when the connection is busy; a stop (40 ms without movement) or a button change never is. https://github.com/excalidraw/excalidraw/blob/master/packages/excalidraw/pointerBatcher.ts
 - **Idle states:** A user becomes **idle** after 60 s without input and reports **active** every 3 s. A hidden tab marks the user **away**. https://github.com/excalidraw/excalidraw/blob/master/packages/common/src/constants.ts and `excalidraw-app/collab/Collab.tsx`
 
 ### Miro **[unverified]**
+
 - "Bring everyone to me" turns on auto-follow for everyone on the board. Only paid plans have it, and owners and editors start it. Hiding cursors is a per-person setting. help.miro.com returned 403. https://help.miro.com/hc/articles/360013358479
 
 ### Google Slides (a sequence of pages, the closest match to OpenMarch pages)
+
 - **Follow:** Click someone's avatar to "jump to whatever slide they are on". Following ends when they refresh or leave, or when **you** edit, comment, select another slide or start a slideshow. The post builds "upon the existing feature to see what slide your colleague is on." https://support.google.com/docs/answer/12815819 and https://workspaceupdates.googleblog.com/2022/12/follow-collaborator-google-slides.html
 - **Live pointers** (2023) are **off by default**. View > Live pointers has separate switches for showing your pointer and for showing others'. https://workspaceupdates.googleblog.com/2023/09/collaborate-more-seamlessly-with-live-pointers-google-slides.html
 - **Google Docs history:** Version history gives each editor a colour and shows their edits in it. "Show editors" lists who last changed a passage. https://workspaceupdates.googleblog.com/2021/05/view-more-context-on-google-docs-edits-with-show-editors.html
@@ -43,60 +49,75 @@ Researched 2026-12-21 from primary sources: help centres, engineering blogs, man
 ## 2. Time-based tools (DAWs, video, review)
 
 ### Descript: the most direct precedent
+
 - Cursor Presence shows teammates' cursors in the editor. "The composition selector shows who's currently working where."
 - **The time problem, in Descript's own words:** "make sure you're at the same playhead position … if you're at different timestamps, their edits may not be visible to you."
 - Labs feature, Business/Enterprise only; turning it off affects only your view.
 - https://help.descript.com/collaboration/cursor-presence
 
 ### Soundation (browser DAW)
+
 - "see your co-creators' cursors and every action as if they're sitting at the same computer", and "Every move you make is 100% synced in real-time." To start: create a project, click Share, invite. The page says nothing about shared playheads or playback. https://soundation.com/studio-tools/collaborate
 
 ### Soundtrap
+
 - Live Collab lets several people "make and see changes to a tune in real time". It launched in 2022 as an opt-in beta. https://www.engadget.com/spotify-soundtrap-live-collaboration-144749614.html
 - Comments sit "right on the timeline". https://blog.soundtrap.com/collaboration/
 - **[unverified]** An education page says "presence indicators" show who is working on a project.
 
 ### BandLab **[unverified]**
+
 - Live Sessions are described only by third-party guides, which disagree with each other. The official help centre returned 403. I could not confirm live cursors or a shared playhead.
 
 ### openDAW
+
 - Collaborators appear by name, and "a small coloured dot at the panel headers" shows where each person is working. The post says this is "without the distraction of live cursors cluttering your view." https://buttondown.com/opendaw/archive/live-collaboration-is-here-u1f30f/
 
 ### Ableton Link (tempo and phase only)
+
 - Link shares **tempo, beat phase and (optionally) start/stop**. It does not share song position or edits. It has no leader: any peer can change the tempo and the others adopt it. A peer that joins takes on the session's tempo and phase, while peers already in the session aren't disturbed. https://ableton.github.io/link
 - In Live, the Link toggle "will display the number of peers". If you press play while others are already playing, Live shows a progress bar and **waits for the next quantum before starting** so you land in phase. https://www.ableton.com/en/live-manual/12/synchronizing-with-link-tempo-follower-and-midi/
 
 ### Avid Pro Tools Cloud Collaboration (not live)
+
 - You upload and download by hand. Per-track arrows turn **green** when there are changes to send or fetch, and **blue** once the track is in the cloud. Artist Chat is built in. https://www.soundonsound.com/techniques/part-2-cloud-collaboration-pro-tools-125
 - **[unverified]** An "ownership indicator" stops two people from changing the same track. avid.com returned 403.
 
 ### DaVinci Resolve (multi-user)
+
 - "Automatic bin and timeline locking let multiple people work without overwriting each others work." Collaborators "see and accept" changes in the viewer, and the changes apply only when they accept them. Resolve can compare and merge timeline versions and has built-in chat. https://www.blackmagicdesign.com/products/davinciresolve/collaboration
 - **[unverified, older manuals]** Whoever opens a bin first locks it, and a badge shows who holds the lock. Clips with changes waiting are highlighted, and refresh badges appear on the Edit and Fusion pages.
 
 ### Adobe Premiere Pro (Productions / project locking)
+
 - A project opened for writing shows as "in use by another user". Other people can open it read-only, where they can copy elements and play sequences but not edit. https://community.adobe.com/t5/premiere-pro/faq-what-is-project-locking-and-how-do-i-use-it/m-p/9431268
 - **[unverified]** The Project Locked dialog names who has write access. helpx.adobe.com returned 403.
 
 ### Frame.io (review)
+
 - Comments are pinned to a timecode and appear as bubbles under the play bar. **Range comments** are a bubble "with a long tail" from point A to point B. You set the range with I/O or by dragging brackets, and previewing a range comment plays only that range. https://help.frame.io/en/articles/9105251-commenting-on-your-media
 - Frame.io's Presence feature (2018) gives "a real-time indication when a teammate is viewing the same asset as you." https://blog.frame.io/?p=5734
 
 ### Nuke Studio / Hiero Sync Review
+
 - One person hosts. Viewer state, timeline edits and "playback controls" are synced. "Each participant has a named and color-coded cursor", with a name and colour each person chooses. A manual push (Ctrl/Cmd+P) fixes drift. https://learn.foundry.com/nuke/Content/timeline_environment/syncreview/sync_review.html
 
 ### SyncSketch and cineSync (synced review) **[unverified, 403]**
+
 - In SyncSketch, anyone can **Start Presenting**. The presenter controls playback, timeline and zoom/pan, and attendees can **Leave Sync** and **Join Sync**. In cineSync you can take control of a session. https://support.syncsketch.com/hc/en-us/articles/32393989404564
 
 ### Apple SharePlay (AVPlaybackCoordinator): the best-documented "play together" model
+
 - "if the user pauses, everyone else should pause, too." A **suspension** separates one person from the group, for example an alarm, a stall or **scrubbing** ("to keep random video frames from flashing in front of everybody during scrubbing"). When the suspension ends, that person rejoins the group's current time, and can optionally propose a new time. Coordinators wait until everyone is ready, then all start together. https://developer.apple.com/videos/play/wwdc2021/10225/
 
 ### Not researched or nothing found
+
 Logic Pro, GarageBand: no live co-editing found. Loom: not researched.
 
 ---
 
 ## 3. Presence plumbing
+
 - **Update rate:** Liveblocks throttles to 100 ms by default; its tutorial lowers that to 16 ms for 60 fps. https://liveblocks.io/docs/tutorial/react/getting-started/live-cursors
   - Excalidraw sends every 33 ms with timestamped samples (see above).
 - **Interpolation:** Liveblocks compares three approaches. https://liveblocks.io/blog/how-to-animate-multiplayer-cursors
@@ -112,6 +133,7 @@ Logic Pro, GarageBand: no live co-editing found. Loom: not researched.
 ---
 
 ## 4. Patterns most tools agree on
+
 1. **The facepile is the control centre:** avatars ringed in the person's colour, and a click follows them (Figma, Sketch, Slides, tldraw).
 2. **One colour per person** for cursor, selection, avatar ring and follow border.
 3. **Following is easy to leave:** your own pan, zoom, edit or page change ends it. A coloured frame and a Stop bar show it is on.

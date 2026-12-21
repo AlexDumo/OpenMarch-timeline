@@ -430,6 +430,8 @@ words:
   - resends
   - resend
 ignorePaths:
+  # Collaboration research notes: product and paper names from outside sources, kept verbatim
+  - docs/collaboration/research/**
   # Color-vision simulation script and its output: hex codes and paper names
   - docs/accessibility/assessment-2026-11/scripts/**
   # Third-party MusicXML test files, their credits and their file names
