@@ -75,6 +75,11 @@ export interface ReconnectingSocketOptions {
     idleTimeoutMs?: number;
     /** Resend the last `join` first after a reconnect. Default true */
     rejoin?: boolean;
+    /**
+     * Reconnect after a drop. Default true. False for the engine's sockets: the engine opens a
+     * new one itself after every drop (its `connect`), so each socket closes for good
+     */
+    reconnect?: boolean;
 }
 
 const isJoin = (message: unknown) =>
@@ -87,6 +92,7 @@ export class ReconnectingSocket {
     private readonly random: () => number;
     private readonly idleTimeoutMs: number;
     private readonly rejoin: boolean;
+    private readonly reconnect: boolean;
 
     private current: SocketLike | null = null;
     /** Bumped for each socket, so events from one given up on are ignored */
@@ -114,6 +120,7 @@ export class ReconnectingSocket {
         this.random = options.random ?? Math.random;
         this.idleTimeoutMs = options.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
         this.rejoin = options.rejoin ?? true;
+        this.reconnect = options.reconnect ?? true;
     }
 
     get state(): SocketState {
@@ -234,7 +241,7 @@ export class ReconnectingSocket {
         this.current = null;
         this.generation++;
         this.clearTimers();
-        if (isFinalCloseCode(code)) {
+        if (isFinalCloseCode(code) || !this.reconnect) {
             this.finish(code, reason);
             return;
         }

@@ -111,6 +111,8 @@ export function noticeText(
             };
         case "ended":
             if (notice.code === "left") return null;
+            if (notice.code === "entry_failed")
+                return { text: t("collab.notice.entryFailed"), warning: true };
             return {
                 text: SAID_BY_REFUSAL.has(notice.code)
                     ? refusalText(notice.code, t)

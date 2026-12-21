@@ -13,9 +13,9 @@ apps/desktop/scripts/collab-two-instances.sh
 
 The script starts three things and stops them all on Ctrl+C:
 
-1. The referee: `pnpm --filter @openmarch/collab serve` (in memory, `127.0.0.1:8787`). Needs the
-   referee's `serve` script; until it is merged the script stops and says so. With a referee
-   already running elsewhere, set `REFEREE_RUNNING=1`.
+1. The referee, `@openmarch/collab`'s in-memory server (`node packages/collab/dist/cli.js`, the
+   same as `pnpm --filter @openmarch/collab serve`) on `127.0.0.1:8787`. With a referee already
+   running, set `REFEREE_RUNNING=1`.
 2. Instance A: `pnpm run dev` in `apps/desktop` on port 5199, with
    `OPENMARCH_USER_DATA_DIR=$TMPDIR/openmarch-collab-demo/a`.
 3. Instance B: a second Electron on A's dev server, with
@@ -56,10 +56,3 @@ otherwise Undo is greyed out with that reason. Show settings, music, flags, impo
   connections, so the WebSocket and the snapshot uploads and downloads run in main
   (`electron/main/collab/`) and are relayed over IPC (`src/collab/session/ipc.ts`). Main only
   talks to the server in the session's own link.
-
-## Without the engine
-
-Until the session engine (`src/collab/engine/`) is merged, Make collaborative and Join session
-work up to opening the shared copy, but no edits travel: the chip stays on **Catching up…** and
-the console says no engine is registered. `registerCollabEngine` in
-`src/collab/session/sessionRuntime.ts` is where it plugs in.

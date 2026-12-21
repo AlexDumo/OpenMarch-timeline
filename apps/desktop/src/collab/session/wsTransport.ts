@@ -87,6 +87,24 @@ export function ipcSocketFactory(ipc: CollabSocketIpc) {
     };
 }
 
+/**
+ * One socket for the engine (`CollabEngineOptions.connect`): messages wait until it opens, and a
+ * drop closes it for good. The engine reconnects by calling `connect` again (ADR 0026 §7), so
+ * this transport never retries on its own. Opened at once.
+ */
+export function createEngineTransport(
+    ipc: CollabSocketIpc,
+    options: Omit<ReconnectingSocketOptions, "reconnect" | "rejoin"> = {},
+): WsTransport {
+    const transport = createWsTransport(ipc, {
+        ...options,
+        reconnect: false,
+        rejoin: false,
+    });
+    transport.start();
+    return transport;
+}
+
 export function createWsTransport(
     ipc: CollabSocketIpc,
     options: ReconnectingSocketOptions = {},

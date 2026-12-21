@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { useTranslate } from "@tolgee/react";
 import { toast } from "sonner";
+import tolgee from "@/global/singletons/Tolgee";
 import { COLLAB_MENU_ACTIONS } from "@/global/menuActions";
 import { usePaletteSource } from "@/shortcuts/palette/sources";
 import { useCollabStore } from "../session/collabStore";
@@ -52,6 +52,7 @@ function useSessionRuntime(databaseIsReady: boolean): boolean {
                 ipc: window.electron.collab,
                 notify: (notice) => showNotice(notice),
                 refuse: () => refusalToast(),
+                t: (key) => appT(key),
             });
             // Made here: the invite link shows once, right after the window reloads into it
             const shownKey = `openmarch.collab.inviteShown.${info.sessionId}`;
@@ -68,19 +69,18 @@ function useSessionRuntime(databaseIsReady: boolean): boolean {
     return session !== null;
 }
 
-/** Set by `CollabActive` so notices from the runtime use the app language */
-let translate: Translate | null = null;
+/** The app language, outside React (the runtime starts before any toast is shown) */
+const appT: Translate = (key, params) => tolgee.t(key, params);
 
 function showNotice(notice: Parameters<typeof noticeText>[0]) {
-    if (!translate) return;
-    const said = noticeText(notice, translate);
+    const said = noticeText(notice, appT);
     if (!said) return;
     if (said.warning) toast.warning(said.text);
     else toast(said.text);
 }
 
 function refusalToast() {
-    if (translate) toast.warning(translate("collab.notAvailable"));
+    toast.warning(appT("collab.notAvailable"));
 }
 
 function CollabActive({
@@ -90,14 +90,6 @@ function CollabActive({
     databaseIsReady: boolean;
     inSession: boolean;
 }) {
-    const { t } = useTranslate();
-    useEffect(() => {
-        translate = t;
-        return () => {
-            translate = null;
-        };
-    }, [t]);
-
     // A message Make collaborative left before the window reloaded
     useEffect(() => {
         const pending = sessionStorage.getItem(PENDING_MESSAGE_KEY);

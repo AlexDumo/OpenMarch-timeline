@@ -65,4 +65,11 @@ describe("noticeText", () => {
         ).toBeNull();
         expect(noticeText({ kind: "ended", code: "left" }, t)).toBeNull();
     });
+
+    it("says the session was left when an entry failed here", () => {
+        expect(noticeText({ kind: "ended", code: "entry_failed" }, t)).toEqual({
+            text: "collab.notice.entryFailed",
+            warning: true,
+        });
+    });
 });

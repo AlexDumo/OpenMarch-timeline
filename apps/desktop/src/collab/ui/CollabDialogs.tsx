@@ -11,7 +11,7 @@ import {
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { useCollabStore } from "../session/collabStore";
 import { flowErrorText } from "../session/notices";
-import { collabChecksum } from "../session/sessionRuntime";
+import { openShowChecksum } from "../session/appHost";
 import { MAX_USER_NAME_LENGTH, cleanUserName } from "../session/settings";
 import { parseJoinLink } from "../session/joinLink";
 import { rememberUserName } from "./useCollabSettings";
@@ -115,13 +115,11 @@ export function MakeCollaborativeDialog() {
                 setError(flowErrorText(prepared, t));
                 return;
             }
-            // TODO(engine-merge): the checksum comes from `src/collab/checksum.ts` through
-            // `registerCollabEngine`; until then the referee gets a placeholder
-            const checksum = collabChecksum();
+            // ADR 0026 §8 checksum of the copy main just opened (its history emptied)
             const result = await api.makeCreate({
                 serverUrl,
                 userName,
-                checksum: checksum ? await checksum() : "unverified",
+                checksum: await openShowChecksum(),
             });
             if (result.ok) {
                 // The window reloads into the session; the invite shows after it

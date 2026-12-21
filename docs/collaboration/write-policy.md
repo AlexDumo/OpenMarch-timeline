@@ -199,9 +199,11 @@ sent, and none is blocked, so joining isn't broken by them:
   `audio_files.selected` locally.
 - **Performer figures** (`figures:write`): a derived cache, LOCAL.
 
-TODO(engine-merge): the engine's checksum (`src/collab/checksum.ts`) must leave out the LOCAL
-tables above (`timeline_change_log`, the figure cache) or two clients with the same show would
-disagree.
+The checksum (`src/collab/checksum.ts`) leaves out every LOCAL table above
+(`timeline_change_log`, `performer_figures`, `workspace_settings`, `view3d_cameras`, the history
+tables) and `audio_files.selected`, so these open-time writes don't make two clients disagree.
+`utility` is hashed: its default row is written only when it's missing, which a show that was
+already open never is.
 
 ## What travels as a command today
 

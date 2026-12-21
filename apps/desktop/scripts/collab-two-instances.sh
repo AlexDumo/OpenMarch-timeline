@@ -52,8 +52,13 @@ if ! grep -q '"serve"' "$root/packages/collab/package.json"; then
     [ -n "${REFEREE_RUNNING:-}" ] || exit 1
 fi
 if [ -z "${REFEREE_RUNNING:-}" ]; then
-    (cd "$root" && HOST="$REFEREE_HOST" PORT="$REFEREE_PORT" \
-        pnpm --filter @openmarch/collab serve) &
+    # `pnpm --filter @openmarch/collab serve` is `node dist/cli.js`; run directly to pass flags
+    if [ ! -f "$root/packages/collab/dist/cli.js" ]; then
+        echo "error: build the packages first: pnpm turbo run build --filter='./packages/*'" >&2
+        exit 1
+    fi
+    node "$root/packages/collab/dist/cli.js" \
+        --host "$REFEREE_HOST" --port "$REFEREE_PORT" &
     children+=($!)
 fi
 

@@ -7381,7 +7381,8 @@
             "refusedNamed": "“{label}” couldn't be made, because the show had changed.",
             "reloadedReplace": "Someone replaced the whole show. It was loaded again.",
             "reloadedDiverged": "Your copy of the show was out of step, so it was loaded again.",
-            "ended": "The session ended. Use Save a copy… to keep the show."
+            "ended": "The session ended. Use Save a copy… to keep the show.",
+            "entryFailed": "An edit couldn't be repeated on this computer, so you've left the session. Use Save a copy… to keep your copy."
         },
         "refused": {
             "badToken": "This invite link doesn't work. Ask for a new one.",
@@ -7396,6 +7397,12 @@
         },
         "alreadyInSession": "You're already in a session. Leave it first.",
         "network": "The collaboration server couldn't be reached ({message}).",
-        "failed": "Something went wrong: {message}"
+        "failed": "Something went wrong: {message}",
+        "refusal": {
+            "busy": "The session is catching up. Try again in a moment.",
+            "ended": "The session has ended. Use Save a copy… to keep the show.",
+            "tooLarge": "This change is too large to share in the session.",
+            "failed": "This change couldn't be made in the session."
+        }
     }
 }

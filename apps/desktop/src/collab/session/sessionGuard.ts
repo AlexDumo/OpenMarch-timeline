@@ -7,8 +7,9 @@
  * No React or UI imports: db-functions call it, and so does the headless harness. The session UI
  * installs the notifier that says "Not available in a collaborative session yet".
  *
- * TODO(engine-merge): `db-functions/history.ts` gets its own `isSessionActive()` from the engine
- * builder; make one of the two read the other so there is a single flag.
+ * Its flag is set and cleared together with the engine's write gate (`isSessionActive()` in
+ * `db-functions/history.ts`) by `sessionRuntime.ts`. It stays separate so the db-functions that
+ * call it don't import `history.ts`.
  */
 
 let active = false;

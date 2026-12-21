@@ -8,7 +8,11 @@ import {
     type SocketHandlers,
     type SocketTimers,
 } from "../reconnectingSocket";
-import { createWsTransport, type CollabSocketIpc } from "../wsTransport";
+import {
+    createEngineTransport,
+    createWsTransport,
+    type CollabSocketIpc,
+} from "../wsTransport";
 import type { CollabSocketEvent } from "../ipc";
 
 /** Timers the test moves by hand */
@@ -181,6 +185,26 @@ describe("ReconnectingSocket", () => {
         }
     });
 
+    it("with reconnect off, an ordinary drop is final (the engine reconnects)", () => {
+        const { timers, advance } = fakeTimers();
+        const { factory, sockets } = fakeFactory();
+        const socket = new ReconnectingSocket(factory, {
+            timers,
+            reconnect: false,
+        });
+        const closes: [number, boolean][] = [];
+        socket.onClose((code, _reason, final) => closes.push([code, final]));
+        socket.start();
+        socket.send({ type: "join", v: 1 });
+        sockets[0].handlers.onOpen();
+        expect(sockets[0].sent).toEqual(['{"type":"join","v":1}']);
+        sockets[0].handlers.onClose(1006, "gone");
+        advance(60_000);
+        expect(sockets).toHaveLength(1);
+        expect(socket.state).toBe("closed");
+        expect(closes).toEqual([[1006, true]]);
+    });
+
     it("never reconnects after close()", () => {
         const { socket, sockets, advance, closes } = setup();
         socket.start();
@@ -244,6 +268,20 @@ describe("createWsTransport", () => {
             [...listeners].forEach((l) => l(id, event));
         return { ipc, emit, sent, closed };
     }
+
+    it("gives the engine one socket per connect, opened at once", async () => {
+        const { ipc, emit, sent } = fakeIpc();
+        const transport = createEngineTransport(ipc);
+        const closes: number[] = [];
+        transport.onClose((code) => closes.push(code));
+        transport.send({ type: "join", v: 1 });
+        await Promise.resolve();
+        emit(1, { kind: "open" });
+        expect(sent).toEqual([[1, '{"type":"join","v":1}']]);
+        emit(1, { kind: "close", code: 1006, reason: "gone" });
+        expect(closes).toEqual([1006]);
+        expect(transport.state).toBe("closed");
+    });
 
     it("relays the socket over IPC and reports a final close to the engine", async () => {
         const { ipc, emit, sent } = fakeIpc();

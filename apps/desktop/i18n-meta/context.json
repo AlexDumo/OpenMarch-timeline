@@ -5817,5 +5817,10 @@
     "settings.experimental.collab": "Heading of the collaboration group in Settings > Experimental: editing one show with other people at the same time.",
     "menu.file.collabMake": "File menu and command palette item that uploads the open show so other people can edit it at the same time. Title case like the other File menu items.",
     "menu.file.collabJoin": "File menu, launch page and command palette item for joining someone else's collaborative session with an invite link. Title case like the other File menu items.",
-    "menu.file.collabLeave": "File menu item that leaves the collaborative session and closes the shared show."
+    "menu.file.collabLeave": "File menu item that leaves the collaborative session and closes the shared show.",
+    "collab.notice.entryFailed": "Message when another person's edit failed to run on this computer: the app leaves the collaborative session so the copies don't drift apart, and the person keeps the show as it is. Save a copy… is the session menu item (collab.menu.saveCopy); use its words.",
+    "collab.refusal.busy": "Shown when an edit is refused because the collaborative session is still loading other people's changes or sending the person's last one.",
+    "collab.refusal.ended": "Shown when an edit is refused because the collaborative session is over. Save a copy… is the session menu item (collab.menu.saveCopy).",
+    "collab.refusal.tooLarge": "Shown when an edit is too big to send to the others in the collaborative session.",
+    "collab.refusal.failed": "Shown when an edit couldn't be made in the collaborative session for another reason."
 }
