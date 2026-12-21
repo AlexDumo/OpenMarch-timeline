@@ -128,6 +128,7 @@ export type ClientMessage =
           byteHash: string;
       }
     | { type: "presence"; v: 1; state: unknown }
+    | { type: "comment"; v: 1; op: CommentOp }
     | { type: "leave"; v: 1 };
 
 export type RefusalCode = keyof typeof CLOSE_CODES;
@@ -159,6 +160,8 @@ export type ServerMessage =
           lastClientSeq: number;
           members: Member[];
           presence: { clientId: string; state: unknown }[];
+          /** The session's comments (absent from a referee without comments) */
+          comments?: SessionComment[];
       }
     | {
           type: "refused";
@@ -186,11 +189,95 @@ export type ServerMessage =
     | { type: "replaceRequest"; seq: number; reason: "diverged" }
     | { type: "members"; members: Member[] }
     | { type: "presence"; clientId: string; state: unknown }
+    /** A comment was added or changed: the whole comment, newest state */
+    | { type: "comment"; comment: SessionComment }
+    | { type: "commentDeleted"; commentId: string }
+    /** Only to the sender: its comment op was refused and changed nothing */
+    | {
+          type: "commentRefused";
+          commentId: string;
+          code: CommentRefusalCode;
+          message: string;
+      }
     | {
           type: "error";
           code: "malformed" | "too_large" | "rate_limited";
           message: string;
       };
+
+/*
+ * Comments (council-3 comments track). Session data kept by the referee beside the ordered log:
+ * never ordered, never part of a snapshot or a checksum, never in the show file. Every member may
+ * comment, whatever a role lets them edit. The anchor (page, count, point, performers) is opaque
+ * to the referee, like presence: it only checks its size.
+ */
+
+/** Most comments one session keeps */
+export const MAX_COMMENTS = 500;
+/** Most characters in a comment's or a reply's text */
+export const MAX_COMMENT_TEXT = 4000;
+/** Most replies under one comment */
+export const MAX_COMMENT_REPLIES = 200;
+/** Largest anchor (JSON bytes) */
+export const MAX_COMMENT_ANCHOR_BYTES = 2 * 1024;
+/** Most strokes in one comment's drawing, and most numbers (x, y pairs) in all of them */
+export const MAX_COMMENT_STROKES = 50;
+export const MAX_COMMENT_POINTS = 8000;
+
+/** One freehand pen stroke, in field units: x0, y0, x1, y1, … */
+export interface CommentStroke {
+    points: number[];
+}
+
+/** Who wrote or resolved something, as they were when they did */
+export interface CommentAuthor {
+    clientId: string;
+    name: string;
+    color: number;
+}
+
+export interface CommentReply {
+    id: string;
+    author: CommentAuthor;
+    /** Referee's clock, ms since epoch */
+    at: number;
+    text: string;
+}
+
+export interface SessionComment {
+    /** Made by the author's client (random), so a resent add is recognized */
+    id: string;
+    author: CommentAuthor;
+    /** Referee's clock, ms since epoch */
+    at: number;
+    /** Where it is pinned, as the client wrote it; the referee never reads it */
+    anchor: unknown;
+    text: string;
+    strokes: CommentStroke[];
+    replies: CommentReply[];
+    resolved: { by: CommentAuthor; at: number } | null;
+}
+
+export type CommentOp =
+    | {
+          kind: "add";
+          id: string;
+          anchor: unknown;
+          text: string;
+          strokes: CommentStroke[];
+      }
+    | { kind: "reply"; commentId: string; id: string; text: string }
+    | { kind: "resolve"; commentId: string }
+    | { kind: "reopen"; commentId: string }
+    /** Only the comment's author may delete it */
+    | { kind: "delete"; commentId: string };
+
+export type CommentRefusalCode =
+    | "malformed"
+    | "too_large"
+    | "too_many"
+    | "not_found"
+    | "not_author";
 
 /** `POST /sessions` headers (ADR 0026 §3) */
 export const CREATE_HEADERS = {

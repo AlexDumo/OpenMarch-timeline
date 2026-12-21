@@ -1,4 +1,4 @@
-import type { OrderedEntry } from "../../src/protocol";
+import type { OrderedEntry, SessionComment } from "../../src/protocol";
 import type {
     PendingSnapshotRequest,
     SessionMeta,
@@ -150,6 +150,13 @@ export class DurableObjectSessionStore implements SessionStore {
                 chunk_idx INTEGER NOT NULL,
                 data BLOB NOT NULL,
                 PRIMARY KEY (client_id, client_seq, chunk_idx)
+            )
+        `);
+        this.sql.exec(`
+            CREATE TABLE IF NOT EXISTS comments (
+                id TEXT PRIMARY KEY,
+                at INTEGER NOT NULL,
+                comment_json TEXT NOT NULL
             )
         `);
         this.sql.exec(`
@@ -598,6 +605,34 @@ export class DurableObjectSessionStore implements SessionStore {
 
     deleteChecksumsUpTo(maxSeq: number): void {
         this.sql.exec("DELETE FROM checksums WHERE seq <= ?", maxSeq);
+    }
+
+    listComments(): SessionComment[] {
+        return this.sql
+            .exec("SELECT comment_json FROM comments ORDER BY at, id")
+            .toArray()
+            .map((row) => JSON.parse(String(row.comment_json)));
+    }
+
+    getComment(id: string): SessionComment | null {
+        const row = this.sql
+            .exec("SELECT comment_json FROM comments WHERE id = ?", id)
+            .toArray()[0];
+        return row ? JSON.parse(String(row.comment_json)) : null;
+    }
+
+    putComment(comment: SessionComment): void {
+        this.sql.exec(
+            `INSERT INTO comments (id, at, comment_json) VALUES (?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET at = excluded.at, comment_json = excluded.comment_json`,
+            comment.id,
+            comment.at,
+            JSON.stringify(comment),
+        );
+    }
+
+    deleteComment(id: string): void {
+        this.sql.exec("DELETE FROM comments WHERE id = ?", id);
     }
 
     private mapClient(row: Record<string, unknown>): StoredClient {

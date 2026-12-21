@@ -31,6 +31,7 @@ import {
     type StoredClient,
     type StoredSnapshot,
 } from "./store";
+import { applyCommentOp } from "./comments";
 
 const CROCKFORD_BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const TEXT_ENCODER = new TextEncoder();
@@ -538,6 +539,9 @@ export class Session {
             case "presence":
                 this.handlePresence(activeRecord.conn, clientId, rawMsg);
                 break;
+            case "comment":
+                this.handleComment(activeRecord.conn, clientId, rawMsg);
+                break;
             case "leave":
                 this.handleLeave(activeRecord);
                 break;
@@ -845,6 +849,7 @@ export class Session {
             lastClientSeq: client.lastClientSeq,
             members,
             presence,
+            comments: this.store.listComments(),
         });
 
         this.log("client_joined", {
@@ -1446,6 +1451,51 @@ export class Session {
             rate.pending = state;
             rate.hasPending = true;
         }
+    }
+
+    /**
+     * A comment op (council-3 comments track): stored beside the log, broadcast to everyone
+     * (sender included, as its confirmation); never ordered, never in a checksum. Any member may
+     * comment: a role that gates `submit` does not gate this.
+     */
+    private handleComment(
+        conn: SessionConnection,
+        clientId: string,
+        msg: Record<string, unknown>,
+    ): void {
+        const outcome = this.store.transactionSync(() => {
+            const stored = this.store.getClient(clientId);
+            const author = {
+                clientId,
+                name: stored?.name ?? "",
+                color: stored?.color ?? 0,
+            };
+            return applyCommentOp(this.store, author, msg.op, this.clock());
+        });
+        switch (outcome.kind) {
+            case "changed":
+                this.broadcast({ type: "comment", comment: outcome.comment });
+                break;
+            case "deleted":
+                this.broadcast({
+                    type: "commentDeleted",
+                    commentId: outcome.commentId,
+                });
+                break;
+            case "refused":
+                conn.send({
+                    type: "commentRefused",
+                    commentId: outcome.commentId,
+                    code: outcome.code,
+                    message: outcome.message,
+                });
+                break;
+        }
+        this.log("comment", {
+            clientId,
+            outcome: outcome.kind,
+            ...(outcome.kind === "refused" ? { code: outcome.code } : {}),
+        });
     }
 
     private handleLeave(record: ConnectionRecord): void {

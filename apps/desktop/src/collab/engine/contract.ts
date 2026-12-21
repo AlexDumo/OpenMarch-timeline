@@ -11,6 +11,8 @@
  * - The transport (`CollabTransport`): a WebSocket in the app, an in-process pipe in the harness.
  */
 
+import type { CommentOp, SessionComment } from "@openmarch/collab";
+
 /** An entry as the protocol carries it (mirrors `SubmittedEntry` in @openmarch/collab) */
 export type EntryPayload =
     | {
@@ -210,4 +212,22 @@ export interface CollabEngineApi {
     onNotice(listener: (notice: CollabNotice) => void): () => void;
     /** Runs `fn` under the session lock (for the harness and for snapshots of state) */
     withLock<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Comments on the session (council-3 comments track): session data the referee keeps beside the
+ * log, never ordered or in a checksum. Every member may comment; an edit role doesn't gate it.
+ */
+export interface CollabCommentsApi {
+    /** Every comment the referee has sent, oldest first (resolved ones too) */
+    comments(): readonly SessionComment[];
+    /**
+     * Sends a comment op; the change shows when the referee broadcasts it back. "offline" while
+     * the socket is down (nothing is queued), "ended" after the session ended.
+     */
+    sendComment(op: CommentOp): "sent" | "offline" | "ended";
+    /** The referee refused one of this client's comment ops */
+    onCommentRefused(
+        listener: (refusal: { commentId: string; code: string }) => void,
+    ): () => void;
 }
