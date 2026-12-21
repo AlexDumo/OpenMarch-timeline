@@ -91,6 +91,7 @@ import {
     TimelineBasicExpertMarks,
     TimelineBasicPoints,
 } from "./TimelineBasicLayers";
+import { TimelinePresence } from "@/collab/presence/TimelinePresence";
 
 type TimelineDensity = "expanded" | "collapsed" | "basic";
 
@@ -1520,6 +1521,11 @@ const TimelineSurface = memo(function TimelineSurface({
                                 onRemove={props.onRemoveBasicPoint}
                             />
                         )}
+                        <TimelinePresence
+                            pages={model.pages}
+                            pixelsPerBeat={pixelsPerBeat}
+                            height={pinnedHeight}
+                        />
                         {props.isPlaying &&
                             !bandFocus &&
                             props.returnBeat !== undefined &&

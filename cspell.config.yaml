@@ -4,6 +4,15 @@ words:
   - resends
   - macrotask
   - ungated
+  # real-time collaboration (apps/desktop/src/collab): its folder name, and the avatar row
+  - facepile
+  - playheads
+  # whiteboard apps the presence code cites as precedents
+  - tldraw
+  - Excalidraw
+  - Crockford
+  - CROCKFORD
+  - HJKMNP
   # the uniform pack file's extension (.omasset), used across code, docs and test names
   - omasset
   - autocheckpoint

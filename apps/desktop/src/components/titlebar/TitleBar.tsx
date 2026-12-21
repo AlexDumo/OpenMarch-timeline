@@ -34,6 +34,7 @@ import WebSaveStatus from "../web/WebSaveStatus";
 import WorkingCopySaveStatus from "../workingCopy/WorkingCopySaveStatus";
 import { useWorkingCopyStatus } from "@/hooks/useWorkingCopyStatus";
 import { useWebWelcomeStore } from "@/stores/WebWelcomeStore";
+import { CollabFacepile } from "@/collab/presence/CollabFacepile";
 
 /** Page zoom changes the viewport's CSS size, so it always fires a resize. */
 function usePageZoomFactor() {
@@ -267,6 +268,7 @@ function EditorTitleBar({
                 <div
                     className={`titlebar-button touch:gap-4 flex items-center gap-12 ${isMacOS ? "pr-24" : ""} ${isWebBuild ? "touch:pr-8 pr-16" : ""}`}
                 >
+                    {variant === "main" && <CollabFacepile />}
                     {isWebBuild && variant === "main" && showControls && (
                         <WebSaveStatus />
                     )}
