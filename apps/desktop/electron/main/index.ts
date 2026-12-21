@@ -18,6 +18,15 @@ import {
     dialog,
 } from "electron";
 import Store from "electron-store";
+import { userDataDirOverridden } from "./collab/userDataDir";
+import {
+    collabSessionActive,
+    endCollabSessionForOpen,
+    endCollabSessionIfShowChanged,
+    initCollabMain,
+    saveSessionCopy,
+} from "./collab/collabMain";
+import { collabEnabled } from "../../src/collab/session/settings";
 import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
 import { closeActionFor } from "./close-window";
 import { createLaunchFile } from "./launchFile";
@@ -341,6 +350,8 @@ const settingsGate = createSettingsGate<Electron.WebContents>({
     onDiscordSettingsChanged: () => discordPresence.refresh(),
     // The Agents switches (ADR 0022): off closes every agent connection at once
     onAgentsSettingsChanged: () => agents?.applySettings(),
+    // File ▸ Make collaborative… and Join session… come and go with the setting (ADR 0026)
+    onCollabSettingsChanged: () => showApplicationMenu(),
     onRefused: (message) => console.warn(message),
 });
 
@@ -440,7 +451,8 @@ initAuthBeforeReady();
 // The packaged renderer's own scheme (appProtocol.ts)
 registerAppScheme();
 
-if (!app.requestSingleInstanceLock()) {
+// A second instance with its own user data (collaboration demos) runs beside the first
+if (!userDataDirOverridden() && !app.requestSingleInstanceLock()) {
     app.quit();
     process.exit(0);
 }
@@ -908,6 +920,8 @@ function initDatabaseIpcHandlers() {
         };
     });
     ipcMain.handle("database:repair", async (_, dbPath: string) => {
+        // A session's show is the session's: repair would write it outside the session (ADR 0026 §9)
+        refuseInCollabSession();
         try {
             // Repair reads the show file, so it must hold the latest changes (ADR 0018).
             if (!(await endWorkingCopy("repair"))) return null;
@@ -934,6 +948,7 @@ function initDatabaseIpcHandlers() {
         }
     });
     ipcMain.handle("audio:insert", async () => {
+        refuseInCollabSession();
         try {
             return await insertAudioFile();
         } finally {
@@ -941,6 +956,7 @@ function initDatabaseIpcHandlers() {
         }
     });
     ipcMain.handle("audio:insertBytes", async (_, audio: unknown) => {
+        refuseInCollabSession();
         try {
             return await insertAudioBytes(audio);
         } finally {
@@ -972,8 +988,39 @@ function initRecentFilesIpcHandlers() {
     );
 }
 
+/**
+ * Backstop for writes a collaborative session can't send yet (ADR 0026 §9): the renderer refuses
+ * them first with a message; this stops one that gets through. Nothing outside a session.
+ */
+function refuseInCollabSession() {
+    if (collabSessionActive())
+        throw new Error("Not available in a collaborative session yet");
+}
+
+function initCollabIpcHandlers() {
+    initCollabMain({
+        getWindow: () => win,
+        appVersion: app.getVersion(),
+        userData: () => app.getPath("userData"),
+        endWorkingCopy,
+        withOpenLock,
+        closeView3dWindow,
+        reopenShow: (file) => setActiveDb(file),
+        writeShowCopyTo: (target) => writeSnapshotTo(target),
+        // i18n-ignore: the product name and the show's name
+        sharedTitle: (showName) =>
+            `OpenMarch - ${t("collab.title.shared", { name: showName })}`,
+        saveDialogText: () => ({
+            button: t("fileDialog.saveCopy.button"),
+            filterName: t("fileDialog.filters.openMarchFile"),
+        }),
+        onSessionChanged: () => showApplicationMenu(),
+    });
+}
+
 function initIpcHandlers() {
     initDatabaseIpcHandlers();
+    initCollabIpcHandlers();
     initWorkingCopyIpcHandlers();
     initLeftoverJournalIpcHandlers();
     initRecentFilesIpcHandlers();
@@ -1453,6 +1500,10 @@ function showApplicationMenu() {
         recentFiles: (menuRecentFiles ??= getRecentFiles()),
         closeEnabled: () =>
             closeActionIn(BrowserWindow.getFocusedWindow()) !== "nothing",
+        collab: {
+            enabled: collabEnabled(store.get("collabEnabled")),
+            inSession: collabSessionActive(),
+        },
     });
     Menu.setApplicationMenu(applicationMenu);
 }
@@ -1945,6 +1996,13 @@ export async function saveFile() {
 
     if (!win) return -1;
 
+    // A session's show sits in the app's own folder: its copy goes where the person picks, and
+    // isn't a recent show (ADR 0026)
+    if (collabSessionActive()) {
+        const saved = await saveSessionCopy();
+        return saved === "saved" ? 200 : saved === "cancelled" ? 0 : -1;
+    }
+
     try {
         const result = await dialog.showSaveDialog(win, {
             buttonLabel: t("fileDialog.saveCopy.button"),
@@ -2140,6 +2198,8 @@ async function closeCurrentFileNow(isAppQuitting: boolean) {
 
     // Close the current file
     DatabaseServices.closeDatabase();
+    // A collaborative session ends here, on this computer (ADR 0026)
+    endCollabSessionForOpen();
     // A conversion the quit stopped keeps its file as the one to reopen on the next launch.
     if (!(isAppQuitting && conversionWorkersStopped()))
         store.set("databasePath", "");
@@ -2914,6 +2974,8 @@ async function setActiveDbNow(
             recover ?? undefined,
         );
         result.db?.close();
+        // Another show replaced a collaborative session's: the session ends on this computer
+        endCollabSessionIfShowChanged();
         const token = result.sqlSuspension;
         // The renderer offers to open it without the journal (`load-file:recoverFromJournal`).
         if (result.status === LEFTOVER_JOURNAL_STATUS) {

@@ -39,6 +39,9 @@ export const PROTECTED_MAIN_SETTINGS: ReadonlySet<string> = new Set([
     "tolgeeApiKey",
     "workingCopySaves",
     "automaticUpdates",
+    // Collaboration (experimental): only the Settings window turns it on or picks the server
+    "collabEnabled",
+    "collabServerUrl",
 ]);
 
 /** Valid language codes accepted for the `language` setting. */

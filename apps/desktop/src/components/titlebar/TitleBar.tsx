@@ -21,6 +21,8 @@ import {
 import UpdatePill from "@/updates/UpdatePill";
 import AgentIndicator from "@/agents/AgentIndicator";
 import FileControls from "./FileControls";
+import SessionChip from "@/collab/ui/SessionChip";
+import { useCollabStore } from "@/collab/session/collabStore";
 import { T, useTranslate } from "@tolgee/react";
 import ActionButton from "@/shortcuts/ActionButton";
 import { useIsTouchMode } from "@/stores/InputModeStore";
@@ -163,14 +165,20 @@ function EditorTitleBar({
     // A working copy reports the show file, which Save As can change (ADR 0018).
     const workingCopyStatus = useWorkingCopyStatus();
     const showPath = workingCopyStatus?.showPath ?? dbPath;
+    // A collaborative session's show sits in the app's folder: its name, marked shared (ADR 0026)
+    const collabShowName = useCollabStore(
+        (state) => state.session?.showName ?? null,
+    );
     const displayDbPath = dbPathUnavailable
         ? t("titlebar.databasePathUnavailable")
-        : showFullDatabasePath
-          ? showPath
-          : (showPath
-                .split(/[/\\]/)
-                .filter((segment) => segment.length > 0)
-                .pop() ?? showPath);
+        : collabShowName !== null
+          ? t("collab.title.shared", { name: collabShowName })
+          : showFullDatabasePath
+            ? showPath
+            : (showPath
+                  .split(/[/\\]/)
+                  .filter((segment) => segment.length > 0)
+                  .pop() ?? showPath);
 
     return (
         <>
@@ -276,6 +284,7 @@ function EditorTitleBar({
                         workingCopyStatus && (
                             <WorkingCopySaveStatus status={workingCopyStatus} />
                         )}
+                    {!isWebBuild && variant === "main" && <SessionChip />}
                     {variant === "main" && (
                         <ActionButton
                             action="openCommandPalette"

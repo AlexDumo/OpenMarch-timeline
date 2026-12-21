@@ -2799,7 +2799,8 @@
         "field.venueAround.stands": "Stands",
         "experimental": "Experimental",
         "experimental.description": "Features still being built. They may change or go away.",
-        "experimental.agents": "AI agents"
+        "experimental.agents": "AI agents",
+        "experimental.collab": "Collaboration"
     },
     "discord": {
         "presence.designing": "Designing a show",
@@ -5312,7 +5313,10 @@
             "openRecent": "Open Recent",
             "close": "Close",
             "exit": "Exit",
-            "quit": "Quit"
+            "quit": "Quit",
+            "collabMake": "Make Collaborative…",
+            "collabJoin": "Join Session…",
+            "collabLeave": "Leave Session"
         },
         "view": {
             "title": "View",
@@ -7301,5 +7305,96 @@
             "field_performance_mode": "Field performance mode",
             "view3d_auto_open": "Open 3D View with show"
         }
+    },
+    "collab": {
+        "title": {
+            "shared": "{name} (shared)"
+        },
+        "settings": {
+            "toggle": "Collaboration",
+            "toggleDescription": "Edit a show with other people at the same time. Adds Make Collaborative… and Join Session… to the File menu.",
+            "server": "Collaboration server",
+            "serverDescription": "Where Make Collaborative uploads a show. Joining uses the server in the invite link.",
+            "serverInvalid": "Enter an address that starts with http:// or https://.",
+            "name": "Your name",
+            "nameDescription": "What others in a session see."
+        },
+        "name": {
+            "label": "Your name",
+            "placeholder": "Your name",
+            "hint": "Others in the session see this name."
+        },
+        "make": {
+            "title": "Make collaborative",
+            "explanation": "The show is uploaded so others can edit it with you. Your file on disk stays as it is now.",
+            "saveCopyHint": "To keep a version on your computer, use File ▸ Save As Copy during the session.",
+            "server": "Server: {server}",
+            "submit": "Make collaborative",
+            "working": "Uploading…",
+            "noShow": "Open a show first."
+        },
+        "join": {
+            "title": "Join session",
+            "explanation": "Paste the invite link someone sent you. The show opens as a shared copy, and nothing on your computer is changed.",
+            "link": "Invite link",
+            "submit": "Join",
+            "working": "Joining…",
+            "badLink": "That isn't an invite link. Invite links look like http://…/s/…#…"
+        },
+        "cancel": "Cancel",
+        "invite": {
+            "title": "Invite people",
+            "explanation": "Send this link to the people you want to edit with. Anyone who has it can join.",
+            "copy": "Copy",
+            "copied": "Copied",
+            "copiedToast": "Invite link copied",
+            "done": "Done"
+        },
+        "chip": {
+            "title": "Collaborative session",
+            "live": "Live",
+            "catchingUp": "Catching up…",
+            "reconnecting": "Reconnecting…",
+            "ended": "Session ended"
+        },
+        "menu": {
+            "copyInvite": "Copy invite link",
+            "saveCopy": "Save a copy…",
+            "leave": "Leave session"
+        },
+        "palette": {
+            "group": "Collaboration"
+        },
+        "saveCopy": {
+            "saved": "Copy saved",
+            "failed": "The copy couldn't be saved."
+        },
+        "notAvailable": "Not available in a collaborative session yet",
+        "undo": {
+            "onlyOwnNewest": "You can undo only your own newest change, and only before anyone else edits"
+        },
+        "notice": {
+            "staleBase": "Someone else changed the show at the same moment. Your change wasn't kept; try again.",
+            "rejected": "Your last change couldn't be sent and was undone",
+            "refused": "Your change couldn't be made, because the show had changed.",
+            "refusedNamed": "“{label}” couldn't be made, because the show had changed.",
+            "reloadedReplace": "Someone replaced the whole show. It was loaded again.",
+            "reloadedDiverged": "Your copy of the show was out of step, so it was loaded again.",
+            "ended": "The session ended. Use Save a copy… to keep the show."
+        },
+        "refused": {
+            "badToken": "This invite link doesn't work. Ask for a new one.",
+            "notFound": "This session has ended or doesn't exist.",
+            "full": "This session is full.",
+            "other": "The session didn't let you in."
+        },
+        "version": {
+            "needsNewer": "This session needs OpenMarch {version}. You have {yours}. Update OpenMarch to join.",
+            "olderSession": "This session was started with an older OpenMarch. Ask whoever started it to start a new one.",
+            "mismatch": "This session was started with a different version of OpenMarch. Use the same version to join."
+        },
+        "alreadyInSession": "You're already in a session. Leave it first.",
+        "network": "The collaboration server couldn't be reached ({message}).",
+        "failed": "Something went wrong: {message}"
     }
 }

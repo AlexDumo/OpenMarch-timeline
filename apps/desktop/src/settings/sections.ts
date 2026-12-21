@@ -222,6 +222,9 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
             "agents.settings.connect",
             "agents.settings.url.toggle",
             "agents.settings.folders",
+            "settings.experimental.collab",
+            "collab.settings.toggle",
+            "collab.settings.server",
         ],
     },
     {

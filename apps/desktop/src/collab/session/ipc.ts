@@ -10,6 +10,8 @@
 export const COLLAB_CHANNELS = {
     /** invoke → `CollabSessionInfo | null`: the session the open show belongs to */
     state: "collab:state",
+    /** invoke → string: the name to offer before the person has chosen one (the OS user's) */
+    defaultName: "collab:defaultName",
     /** invoke(serverUrl) → `CollabMakePrepared | CollabFlowError`: copy the show for a session */
     makePrepare: "collab:make:prepare",
     /** invoke(CollabMakeRequest) → `CollabFlowResult`: upload it and switch to the session */

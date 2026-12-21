@@ -16,6 +16,11 @@ export type HistoryPerformer = (
 ) => Promise<boolean>;
 
 let performer: HistoryPerformer | null = null;
+/**
+ * In a collaborative session, undo and redo go to the session's engine instead (ADR 0026 §6):
+ * keys, the Edit menu, the palette and the title bar's buttons all come through this queue.
+ */
+let sessionPerformer: HistoryPerformer | null = null;
 let tail: Promise<unknown> = Promise.resolve();
 /** Steps queued and not yet finished */
 let pending = 0;
@@ -25,6 +30,14 @@ export function setHistoryPerformer(next: HistoryPerformer): () => void {
     performer = next;
     return () => {
         if (performer === next) performer = null;
+    };
+}
+
+/** Installs the collaborative session's undo/redo; returns the uninstall */
+export function setSessionHistoryPerformer(next: HistoryPerformer): () => void {
+    sessionPerformer = next;
+    return () => {
+        if (sessionPerformer === next) sessionPerformer = null;
     };
 }
 
@@ -54,9 +67,10 @@ export function queueHistoryStep<T>(
     pending++;
     const run = tail
         .then(() =>
-            step(async (direction, issued) =>
-                performer ? await performer(direction, issued) : false,
-            ),
+            step(async (direction, issued) => {
+                const perform = sessionPerformer ?? performer;
+                return perform ? await perform(direction, issued) : false;
+            }),
         )
         .finally(() => {
             pending--;

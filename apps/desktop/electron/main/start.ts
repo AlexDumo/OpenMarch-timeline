@@ -2,7 +2,8 @@
  * The main process's first module. `--mcp-stdio` makes the app the agents relay (ADR 0022,
  * Implementation notes > Socket and relay): it is checked here, before the app's own startup runs
  * (no single-instance lock, no window, no GPU or Dock setup), and from here on all console output
- * goes to stderr, so stdout carries only MCP messages. Anything else starts the app.
+ * goes to stderr, so stdout carries only MCP messages. Anything else starts the app, with its own
+ * user data folder when `OPENMARCH_USER_DATA_DIR` or `--openmarch-user-data-dir` asks for one.
  */
 const RELAY_FLAG = "--mcp-stdio";
 
@@ -18,5 +19,10 @@ if (process.argv.includes(RELAY_FLAG)) {
         runRelayFromElectron(),
     );
 } else {
-    void import("./index");
+    // A second instance for trying collaborative sessions gets its own user data, before
+    // anything reads it (collab/userDataDir.ts)
+    void import("./collab/userDataDir").then(({ applyUserDataDirOverride }) => {
+        applyUserDataDirOverride();
+        return import("./index");
+    });
 }

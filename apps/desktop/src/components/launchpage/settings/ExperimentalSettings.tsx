@@ -1,5 +1,6 @@
 import { T } from "@tolgee/react";
 import AgentsSettings from "@/components/launchpage/settings/AgentsSettings";
+import CollabSettings from "@/collab/ui/CollabSettings";
 
 /**
  * Settings > Experimental: features still being built, which may change or go away. Each is one
@@ -18,6 +19,17 @@ export default function ExperimentalSettings() {
                     <T keyName="settings.experimental.agents" />
                 </h2>
                 <AgentsSettings />
+            </section>
+            {/* Collaboration (ADR 0026): off by default */}
+            <section
+                className="flex flex-col gap-16"
+                aria-labelledby="experimental-collab"
+                data-testid="experimental-collab"
+            >
+                <h2 id="experimental-collab" className="text-h5">
+                    <T keyName="settings.experimental.collab" />
+                </h2>
+                <CollabSettings />
             </section>
         </div>
     );

@@ -89,6 +89,7 @@ import { useLoadFileErrorHandler } from "./hooks/useLoadFileErrorHandler";
 import { toast } from "sonner";
 import { version as currentVersion } from "../package.json";
 import CheckForUpdatesHandler from "@/updates/CheckForUpdatesHandler";
+import CollabRoot from "@/collab/ui/CollabRoot";
 import { shouldShowUpdateNotification } from "./utilities/updateNotification";
 import { shouldShowWelcomeFlow } from "./components/welcome/welcomeFlowSteps";
 import WelcomeScreen from "./components/welcome/WelcomeScreen";
@@ -359,6 +360,10 @@ function App() {
                     {isWebBuild && <WebVersionsDialog />}
                     <ShortcutDispatcher />
                     {!isWebBuild && <CheckForUpdatesHandler />}
+                    {/* Collaboration (ADR 0026): renders nothing while its setting is off */}
+                    {!isWebBuild && (
+                        <CollabRoot databaseIsReady={databaseIsReady} />
+                    )}
                     <CommandPalette />
                     <ShortcutsDialog />
                     <HelpDialog />

@@ -66,6 +66,17 @@ export const FILE_MENU_ACTIONS: readonly MenuAction[] = [
 ];
 
 /**
+ * File ▸ Make collaborative…, Join session… and Leave session (ADR 0026), shown only while
+ * Settings > Experimental > Collaboration is on. Not shortcut actions: the collaboration root
+ * (`collab/ui/CollabRoot.tsx`) listens for them itself, so they stay out of Settings > Shortcuts.
+ */
+export const COLLAB_MENU_ACTIONS = {
+    make: { action: "collabMake", labelKey: "menu.file.collabMake" },
+    join: { action: "collabJoin", labelKey: "menu.file.collabJoin" },
+    leave: { action: "collabLeave", labelKey: "menu.file.collabLeave" },
+} as const satisfies Record<string, MenuAction>;
+
+/**
  * The View menu's timeline lanes (fork #992, `timeline/timelineLanes.ts`): each shows or hides one
  * lane, as its tick in the timeline's Lanes menu does. Unbound by default.
  */
