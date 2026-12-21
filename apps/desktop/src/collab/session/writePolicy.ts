@@ -32,7 +32,7 @@ export const WRITE_POLICY: Readonly<Record<string, WritePolicyRow>> = {
     moveMarchers: {
         policy: "replace",
         command: "movePerformers / placePerformers",
-        why: "the canvas drag and nudge; routed to placePerformers in a session where it can be",
+        why: "the canvas drag and nudge; its targets don't map onto placePerformers yet",
     },
     moveMarchersFromFlagInstead: { policy: "replace", why: PERSON_EDIT },
     shiftSlotDestinations: { policy: "replace", why: PERSON_EDIT },

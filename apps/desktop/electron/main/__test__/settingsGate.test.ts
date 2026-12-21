@@ -40,6 +40,7 @@ function setup(initial: Record<string, unknown> = {}) {
     const onAutomaticUpdatesChanged = vi.fn();
     const onDiscordSettingsChanged = vi.fn();
     const onAgentsSettingsChanged = vi.fn();
+    const onCollabSettingsChanged = vi.fn();
     const onRefused = vi.fn();
 
     const gate = createSettingsGate<"editor" | "settings" | "other">({
@@ -54,6 +55,7 @@ function setup(initial: Record<string, unknown> = {}) {
         onAutomaticUpdatesChanged,
         onDiscordSettingsChanged,
         onAgentsSettingsChanged,
+        onCollabSettingsChanged,
         onRefused,
     });
 
@@ -68,6 +70,7 @@ function setup(initial: Record<string, unknown> = {}) {
         onAutomaticUpdatesChanged,
         onDiscordSettingsChanged,
         onAgentsSettingsChanged,
+        onCollabSettingsChanged,
         onRefused,
     };
 }
@@ -296,5 +299,29 @@ describe("settingsGate: narrow editor channels", () => {
             workingCopySaves: true,
         });
         expect(onWorkingCopyDisabled).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("settingsGate: collaboration (ADR 0026)", () => {
+    it("lets only the Settings window turn it on or change the server", () => {
+        const { store, gate, onCollabSettingsChanged } = setup();
+        gate.setFromRenderer("editor", {
+            collabEnabled: true,
+            collabServerUrl: "http://example.test",
+        });
+        expect(store.get("collabEnabled")).toBeUndefined();
+        expect(store.get("collabServerUrl")).toBeUndefined();
+        expect(onCollabSettingsChanged).not.toHaveBeenCalled();
+
+        gate.setFromRenderer("settings", { collabEnabled: true });
+        expect(store.get("collabEnabled")).toBe(true);
+        expect(onCollabSettingsChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the editor remember the person's name, without rebuilding the menu", () => {
+        const { store, gate, onCollabSettingsChanged } = setup();
+        gate.setFromRenderer("editor", { collabUserName: "Sam" });
+        expect(store.get("collabUserName")).toBe("Sam");
+        expect(onCollabSettingsChanged).not.toHaveBeenCalled();
     });
 });

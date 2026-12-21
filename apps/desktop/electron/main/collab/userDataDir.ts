@@ -12,7 +12,7 @@ import * as path from "node:path";
  *
  * `start.ts` applies it before anything reads the user data folder; with it set, the instance
  * doesn't take the single-instance lock either (index.ts). A development aid: nothing in the app
- * offers it.
+ * offers it, and a packaged (released) app ignores it.
  */
 
 export const USER_DATA_DIR_ENV = "OPENMARCH_USER_DATA_DIR";
@@ -42,6 +42,8 @@ let overridden: string | null = null;
 
 /** Points the app's user data at the folder asked for, if any. Call before `app` is ready */
 export function applyUserDataDirOverride(): string | null {
+    // Development builds only: a released app keeps one user data folder and one instance
+    if (app.isPackaged) return null;
     const dir = userDataDirFrom(process.argv, process.env);
     if (!dir) return null;
     fs.mkdirSync(dir, { recursive: true });
