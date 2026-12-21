@@ -27,6 +27,14 @@ import {
     type PageFlag,
 } from "@/timeline/timelinePlayhead";
 import { useCollabRoster } from "./collabPresenceStore";
+import { useQuery } from "@tanstack/react-query";
+import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
+import {
+    claimLabel,
+    sectionIndex,
+    summarizeClaim,
+} from "@/collab/claims/claims";
+import { useClaimsStore } from "@/collab/claims/claimsStore";
 import {
     followedView,
     PRESENCE_UI_ATTRIBUTE,
@@ -87,6 +95,9 @@ const fieldKey = (people: readonly PresencePerson[]) =>
                 p.colorIndex,
                 p.connected,
                 p.presence?.time.pageId,
+                p.presence?.claim
+                    ? `${p.presence.claim.count}:${p.presence.claim.ids.join(",")}`
+                    : "",
             ].join("|"),
         )
         .join("\n");
@@ -128,7 +139,15 @@ function LiveFieldPresence({
     const clock = beats.length > 0 ? countGrid : null;
     const halos = useRef(new Map<string, SVGPathElement>());
     const cursors = useRef(new Map<string, HTMLDivElement>());
-    useDrawLoop({ roster, marchers, halos, cursors, flags, clock });
+    const claimTags = useRef(new Map<string, HTMLDivElement>());
+    useDrawLoop({ roster, marchers, halos, cursors, claimTags, flags, clock });
+    // "Sam has Color Guard" or "Sam · 4 performers" (collab/claims)
+    const { data: performers } = useQuery(allMarchersQueryOptions());
+    const sections = useMemo(
+        () => sectionIndex(performers ?? []),
+        [performers],
+    );
+    const busyBy = useClaimsStore((s) => s.busyBy);
     useFollowCamera(roster);
 
     const following = useFollowStore((s) => s.following);
@@ -220,6 +239,51 @@ function LiveFieldPresence({
             })}
             {/* A watcher's bar says so, and brings following back */}
             <WatchBar roster={roster} />
+            {people.map((person) => {
+                const claim = person.presence!.claim;
+                if (!claim) return null;
+                return (
+                    <div
+                        key={person.clientId}
+                        ref={(element) => {
+                            if (element)
+                                claimTags.current.set(person.clientId, element);
+                            else claimTags.current.delete(person.clientId);
+                        }}
+                        data-testid="collab-claim-label"
+                        data-client-id={person.clientId}
+                        className="text-sub absolute top-0 left-0 rounded-full px-6 py-1 leading-none font-medium whitespace-nowrap"
+                        style={{
+                            visibility: "hidden",
+                            background: person.color,
+                            color: PRESENCE_INK,
+                        }}
+                    >
+                        {claimLabel(
+                            person.name,
+                            summarizeClaim(claim, sections),
+                            t,
+                        )}
+                    </div>
+                );
+            })}
+            {busyBy && (
+                <div
+                    data-testid="collab-timing-busy"
+                    className="absolute inset-0 flex items-start justify-center pt-48"
+                    style={{ background: "rgb(0 0 0 / 0.35)" }}
+                >
+                    <div className="bg-modal border-stroke shadow-modal text-body text-text backdrop-blur-32 flex items-center gap-8 rounded-full border px-12 py-6">
+                        <span
+                            className="size-8 shrink-0 animate-pulse rounded-full"
+                            style={{ background: busyBy.color }}
+                        />
+                        {t("collab.claims.changingCounts", {
+                            name: busyBy.name,
+                        })}
+                    </div>
+                </div>
+            )}
             {followed && (
                 <>
                     <div
@@ -301,6 +365,7 @@ function useDrawLoop({
     marchers,
     halos,
     cursors,
+    claimTags,
     flags,
     clock,
 }: {
@@ -308,6 +373,7 @@ function useDrawLoop({
     marchers: FieldMarchers;
     halos: RefObject<Map<string, SVGPathElement>>;
     cursors: RefObject<Map<string, HTMLDivElement>>;
+    claimTags: RefObject<Map<string, HTMLDivElement>>;
     flags: readonly PageFlag[];
     clock: CountClock | null;
 }) {
@@ -331,7 +397,14 @@ function useDrawLoop({
                 const path = halos.current.get(person.clientId);
                 if (!path) continue;
                 const parts: string[] = [];
-                for (const id of person.presence!.selection.ids) {
+                // Their claim (selection and recent edits), else their selection
+                const presence = person.presence!;
+                const ids = (presence.claim ?? presence.selection).ids;
+                // The claimed group's extent on screen, for its label
+                let top: { x: number; y: number } | null = null;
+                let left = Infinity;
+                let right = -Infinity;
+                for (const id of ids) {
                     const i = indexOf.get(id);
                     if (i === undefined || marchers.hidden[i]) continue;
                     const k = ringsOn.get(id) ?? 0;
@@ -349,8 +422,26 @@ function useDrawLoop({
                     )
                         continue;
                     parts.push(ring(at.x, at.y, base + k * HALO_STEP_PX));
+                    if (!top || at.y < top.y) top = { x: at.x, y: at.y };
+                    left = Math.min(left, at.x);
+                    right = Math.max(right, at.x);
                 }
                 path.setAttribute("d", parts.join(""));
+                // The claim's label sits above its topmost performer
+                const tag = claimTags.current.get(person.clientId);
+                if (tag) {
+                    if (top && presence.claim) {
+                        // Over the group's middle, above its topmost performer, inside the field
+                        const half = tag.offsetWidth / 2;
+                        const x = Math.min(
+                            Math.max((left + right) / 2, half + 4),
+                            view.width - half - 4,
+                        );
+                        const y = Math.max(top.y - base - 22, 4);
+                        tag.style.visibility = "visible";
+                        tag.style.transform = `translate(${(x - half).toFixed(1)}px, ${y.toFixed(1)}px)`;
+                    } else tag.style.visibility = "hidden";
+                }
             }
         };
 
@@ -446,7 +537,7 @@ function useDrawLoop({
         };
         // The refs' maps are filled by the render; a new person re-renders, and the roster
         // notifies then, so the loop sees them
-    }, [roster, marchers, halos, cursors, flags, clock]);
+    }, [roster, marchers, halos, cursors, claimTags, flags, clock]);
 }
 
 /** While you follow someone who sends their view, your field shows what theirs does */

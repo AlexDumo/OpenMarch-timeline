@@ -11,7 +11,8 @@
 //   REFEREE_RUNNING=1  don't start a referee; one is already on 127.0.0.1:8787
 //   DOTS       the show A opens (default the desktop's blank migration show)
 //   STEPS      which steps to run: "all" (default), "short" (settings, make, join, A edits, B edits),
-//              or "watch" (Sam joins to watch only: the watch bar follows Alex, edits are refused)
+//              "watch" (Sam joins to watch only: the watch bar follows Alex, edits are refused),
+//              or "claims" (settings, make, join, then claims and the count-change pause)
 //   WIN        one window's size, default 1280x880; the screen must be two windows wide
 //   RECORD=1   record the whole screen (both windows side by side) to OUT/screen.mp4
 //   OM_GPU=1   render with ANGLE on Vulkan (the NVIDIA GPU passed into the container)
@@ -732,6 +733,82 @@ async function watchSteps(a, b) {
     );
 }
 
+/** Ends the claims run early (STEPS=claims), past the other steps, into the usual wrap-up */
+const CLAIMS_DONE = Symbol("claims done");
+
+/** Soft claims and the count-change pause (council 3, `claims` track) */
+async function claimSteps(a, b) {
+    await step(
+        'C1 Sam selects the Trumpets; Alex sees a ring in Sam\'s colour and "Sam has Trumpet"',
+        async () => {
+            await goToPage(a, 2);
+            await goToPage(b, 2);
+            await emptyClick(a);
+            await boxSelect(b, 70, 525, 760, 575); // the T row: every Trumpet
+            await b.page.mouse.move(900, 300);
+            const label = await until(
+                "Sam's claim label in Alex's window",
+                async () => {
+                    const tag = a.page.getByTestId("collab-claim-label");
+                    if (!(await tag.count())) return false;
+                    const text = (await tag.first().innerText()).trim();
+                    return text || false;
+                },
+                15000,
+            );
+            await sleep(600);
+            await shot("claim-ring-label");
+            return { label, rings: (await haloCenters(a)).length };
+        },
+    );
+
+    await step(
+        'C2 Alex drags a Trumpet: "Sam is editing these performers." Edit anyway, then the drag goes',
+        async () => {
+            const rings = await haloCenters(a);
+            if (!rings.length) throw new Error("no rings in A");
+            await boxSelect(a, 70, 525, 760, 575);
+            const grab = rings[Math.floor(rings.length / 2)];
+            await drag(a, grab.x, grab.y, grab.x, grab.y + 45);
+            const prompt = a.page.getByTestId("collab-claim-prompt");
+            await prompt.waitFor({ timeout: 10000 });
+            const text = (await prompt.innerText()).replace(/\n+/g, " | ");
+            await sleep(400);
+            await shot("claim-edit-anyway-prompt");
+            await a.page.getByTestId("collab-claim-edit-anyway").click();
+            await sleep(400);
+            const before = await positions(b, BEATS);
+            await drag(a, grab.x, grab.y, grab.x, grab.y + 45);
+            const moved = await sawMove(b, before, 30000).catch(() => []);
+            await sleep(800);
+            await shot("claim-after-edit-anyway");
+            const seq = await converged(a, b);
+            return { prompt: text, movedInB: moved.length, ...seq };
+        },
+    );
+
+    await step(
+        'C3 Sam creates a page (a count change): Alex\'s field dims, "Sam is changing counts…"',
+        async () => {
+            await dismissToasts(a);
+            await emptyClick(b);
+            await emptyClick(a);
+            await goToPage(b, 3);
+            await seekInPage(b, 3, 0.5);
+            const busy = a.page.getByTestId("collab-timing-busy");
+            const seen = busy.waitFor({ timeout: 15000 }).then(async () => {
+                await shot("timing-busy-overlay");
+                return (await busy.innerText().catch(() => "")).trim();
+            });
+            await b.page.keyboard.press("f");
+            const text = await seen;
+            await busy.waitFor({ state: "detached", timeout: 15000 });
+            const seq = await converged(a, b);
+            return { overlay: text, ...seq, toastsA: await toasts(a) };
+        },
+    );
+}
+
 async function main() {
     await startReferee();
     const dots =
@@ -809,6 +886,10 @@ async function main() {
         if (STEPS === "watch") {
             await watchSteps(a, b);
             return;
+        }
+        if (STEPS === "claims") {
+            await claimSteps(a, b);
+            throw CLAIMS_DONE;
         }
 
         await step(
@@ -1187,6 +1268,8 @@ async function main() {
                 },
             );
         }
+    } catch (error) {
+        if (error !== CLAIMS_DONE) throw error;
     } finally {
         fs.writeFileSync(
             path.join(OUT, "results.json"),

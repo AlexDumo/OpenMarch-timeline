@@ -7,6 +7,17 @@ import {
     type FieldPointer,
     type FieldPress,
 } from "./fieldEditor";
+import {
+    checkClaimsBeforeEdit,
+    hasUnacknowledgedClaim,
+} from "@/collab/claims/claimsStore";
+
+/** Gestures that move performers: in a session they ask first about others' claims */
+const MOVING_GESTURES: ReadonlySet<string> = new Set([
+    "move",
+    "scale",
+    "rotate",
+]);
 
 /**
  * The field editor that can turn read-only (Preview), built on the editor's
@@ -17,6 +28,7 @@ import {
  */
 export class ReadOnlyFieldEditor extends FieldEditor {
     private readOnly = false;
+    private readonly selectionNow: () => readonly number[];
 
     constructor(ports: FieldEditorPorts, options?: FieldEditorOptions) {
         const self: { editor?: ReadOnlyFieldEditor } = {};
@@ -36,6 +48,7 @@ export class ReadOnlyFieldEditor extends FieldEditor {
             options,
         );
         self.editor = this;
+        this.selectionNow = () => ports.selection.get();
         this.holdModesWhileReadOnly();
     }
 
@@ -94,6 +107,17 @@ export class ReadOnlyFieldEditor extends FieldEditor {
         pointer: FieldPointer,
     ): FieldGesture | null {
         const gesture = super.startDrag(press, pointer);
+        // In a session, a drag of performers someone else is working on asks first ("Sam is
+        // editing these performers."): this drag doesn't start; after Edit anyway the next does
+        if (
+            gesture &&
+            MOVING_GESTURES.has(gesture.kind) &&
+            hasUnacknowledgedClaim(this.selectionNow())
+        ) {
+            gesture.cancel();
+            void checkClaimsBeforeEdit(this.selectionNow());
+            return null;
+        }
         if (!this.readOnly || gesture?.kind !== "move") return gesture;
         gesture.cancel();
         return null;

@@ -638,6 +638,16 @@
             "refusalNoWriter": "You're watching. Ask the show's writer to let you edit.",
             "watcher": "Watching only",
             "watchers": "{count} watching"
+        },
+        "claims": {
+            "sections": "{name} has {sections}",
+            "performers": "{name} · {count, plural, one {# performer} other {# performers}}",
+            "andList": "{first} and {last}",
+            "promptTitle": "{name} {count, plural, one {is} other {are}} editing these performers.",
+            "promptBody": "Your change may undo theirs. You can edit anyway; they'll see your change when it lands.",
+            "editAnyway": "Edit anyway",
+            "changingCounts": "{name} is changing counts…",
+            "turnedBack": "Your move was turned back. Do it again."
         }
     },
     "colorPicker": {

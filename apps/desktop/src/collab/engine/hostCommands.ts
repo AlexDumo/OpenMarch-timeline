@@ -6,6 +6,11 @@ import { readHistoryTops, runHistoryIfTop } from "@/db-functions/history";
 import type { DbConnection } from "@/db-functions/types";
 import { checksum, readerFromDrizzle } from "../checksum";
 import type { CollabHost, RunOutcome } from "./contract";
+import {
+    TIMING_CHANGED,
+    timingFingerprint,
+    timingOfContext,
+} from "../claims/timing";
 
 /**
  * The parts of a `CollabHost` that only need a db connection: running a command or an undo/redo
@@ -26,6 +31,13 @@ export function sessionShowOps(
     const historyTops = () => readHistoryTops(db);
     return {
         async runCommand(command): Promise<RunOutcome> {
+            // Made against counts that have changed since: turned back here and everywhere
+            const madeAgainst = timingOfContext(command.context);
+            if (
+                madeAgainst !== undefined &&
+                madeAgainst !== (await timingFingerprint(db))
+            )
+                return { kind: "noop", reason: TIMING_CHANGED };
             const ran = await runSessionCommand(command, {
                 db,
                 lookup,

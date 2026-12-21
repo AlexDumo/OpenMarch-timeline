@@ -96,6 +96,9 @@ export function noticeText(
                 warning: true,
             };
         case "refused":
+            // Made against counts someone changed meanwhile (collab/claims/timing.ts)
+            if (notice.reason === "timing_changed")
+                return { text: t("collab.claims.turnedBack"), warning: true };
             return {
                 text: notice.label
                     ? t("collab.notice.refusedNamed", { label: notice.label })

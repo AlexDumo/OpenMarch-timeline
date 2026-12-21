@@ -14,6 +14,7 @@ import type { CountClock } from "@/timeline/countGrid";
 import { pageAtPlayhead, type FlagPage } from "@/timeline/timelinePlayhead";
 import { elementToField, useFieldViewStore } from "@/field/three/fieldView";
 import { selectionForPresence, type PresenceActivity } from "@/collab/presence";
+import { localClaim, useClaimsStore } from "@/collab/claims/claimsStore";
 
 /**
  * This person's own state, as the publisher sends it: read from the stores the app already has,
@@ -102,6 +103,11 @@ export function samplePresence({
     const speed = playing ? getLivePlaybackRate() : 1;
     const cursor = localFieldPointer.get();
     const view = localView();
+    const selected = useSelectedMarchersStore
+        .getState()
+        .selectedMarchers.map((marcher) => marcher.id);
+    const claim = localClaim.claim(selected, activity);
+    const busy = useClaimsStore.getState().ownBusy;
     return {
         v: 1,
         time: {
@@ -111,16 +117,14 @@ export function samplePresence({
         playing,
         ...(playing && speed !== 1 ? { speed } : {}),
         range,
-        selection: selectionForPresence(
-            useSelectedMarchersStore
-                .getState()
-                .selectedMarchers.map((marcher) => marcher.id),
-        ),
+        selection: selectionForPresence(selected),
         cursor: cursor
             ? { x: round(cursor.x, 2), y: round(cursor.y, 2) }
             : null,
         ...(view ? { view } : {}),
         activity,
         following,
+        ...(claim ? { claim } : {}),
+        ...(busy ? { busy: { what: "timing" } as const } : {}),
     };
 }

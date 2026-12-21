@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ClaimPrompt } from "../claims/ClaimPrompt";
 import { toast } from "sonner";
 import tolgee from "@/global/singletons/Tolgee";
 import { COLLAB_MENU_ACTIONS } from "@/global/menuActions";
@@ -177,6 +178,7 @@ function CollabActive({
             <MakeCollaborativeDialog />
             <JoinSessionDialog />
             <InviteDialog />
+            <ClaimPrompt />
         </>
     );
 }
