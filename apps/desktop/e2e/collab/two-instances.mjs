@@ -10,7 +10,8 @@
 //   REFEREE    memory (node packages/collab/dist/cli.js) or wrangler (`wrangler dev`, local only)
 //   REFEREE_RUNNING=1  don't start a referee; one is already on 127.0.0.1:8787
 //   DOTS       the show A opens (default the desktop's blank migration show)
-//   STEPS      which steps to run: "all" (default), or "short" (settings, make, join, A edits, B edits)
+//   STEPS      which steps to run: "all" (default), "short" (settings, make, join, A edits, B edits),
+//              or "watch" (Sam joins to watch only: the watch bar follows Alex, edits are refused)
 //   WIN        one window's size, default 1280x880; the screen must be two windows wide
 //   RECORD=1   record the whole screen (both windows side by side) to OUT/screen.mp4
 //   OM_GPU=1   render with ANGLE on Vulkan (the NVIDIA GPU passed into the container)
@@ -614,6 +615,122 @@ async function chipLive(who) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// STEPS=watch: Sam (right) joined to watch only
+
+const watchBar = (who) =>
+    who.page
+        .getByTestId("collab-watch-bar")
+        .innerText()
+        .catch(() => "");
+
+async function watchSteps(a, b) {
+    await step(
+        "W1 Sam watches: the bar says Watching · Following Alex, the facepile shows Sam with an eye",
+        async () => {
+            const bar = await until(
+                "Sam's bar to follow Alex",
+                async () => {
+                    const text = await watchBar(b);
+                    return /Following Alex/.test(text) ? text : false;
+                },
+                20000,
+            );
+            const eyes = await until(
+                "Alex's facepile to show Sam watching",
+                async () =>
+                    (await a.page
+                        .getByTestId("collab-avatar-watching")
+                        .count()) || false,
+                15000,
+            );
+            await sleep(800);
+            await shot("watch-following");
+            return { bar, eyesInA: eyes };
+        },
+    );
+
+    await step(
+        "W2 Alex goes to page 3 and plays; Sam's window goes there and plays along",
+        async () => {
+            await goToPage(a, 3);
+            await sleep(1200);
+            await shot("watch-page-3");
+            await a.page.keyboard.press("Space");
+            const playing = await until(
+                "Sam to play along",
+                () => b.page.evaluate(() => window.openmarchCollab.playing()),
+                10000,
+            );
+            await sleep(1500);
+            await shot("watch-playing-along");
+            await a.page.keyboard.press("Space");
+            const stopped = await until(
+                "Sam to stop with Alex",
+                async () =>
+                    !(await b.page.evaluate(() =>
+                        window.openmarchCollab.playing(),
+                    )),
+                10000,
+            );
+            return { samPlaying: playing, samStopped: stopped };
+        },
+    );
+
+    await step(
+        "W3 Sam tries to edit: Create page at playhead (F) and Undo are refused with a toast",
+        async () => {
+            const headBefore = (await collab(a))?.head;
+            await b.page.mouse.move(W / 2, 40);
+            await b.page.keyboard.press("f");
+            const said = await until(
+                "a watching toast in Sam's window",
+                async () => {
+                    const text = await toasts(b);
+                    return /You're watching/.test(text) ? text : false;
+                },
+                8000,
+            );
+            await sleep(600);
+            await shot("watch-refused-toast", b);
+            await b.page.keyboard.press("Control+z");
+            await sleep(500);
+            const headAfter = (await collab(a))?.head;
+            if (headAfter !== headBefore)
+                throw new Error(`head moved ${headBefore} → ${headAfter}`);
+            return { said, headBefore, headAfter };
+        },
+    );
+
+    await step(
+        "W4 Sam clicks a page on the timeline: following stops, and Follow Alex brings it back",
+        async () => {
+            await dismissToasts(b);
+            await goToPage(b, 1);
+            const off = await until(
+                "Sam's bar to say Not following",
+                async () => {
+                    const text = await watchBar(b);
+                    return /Not following/.test(text) ? text : false;
+                },
+                8000,
+            );
+            await sleep(500);
+            await shot("watch-not-following", b);
+            await b.page.getByTestId("collab-watch-follow").click();
+            const on = await until(
+                "Sam's bar to follow Alex again",
+                async () => {
+                    const text = await watchBar(b);
+                    return /Following Alex/.test(text) ? text : false;
+                },
+                8000,
+            );
+            await sleep(800);
+            await shot("watch-follow-again");
+            return { off, on };
+        },
+    );
+}
 
 async function main() {
     await startReferee();
@@ -666,6 +783,8 @@ async function main() {
                 const dialog = b.page.getByRole("dialog");
                 await dialog.waitFor();
                 await b.page.locator("#collab-join-link").fill(link);
+                if (STEPS === "watch")
+                    await b.page.getByTestId("collab-join-role-watch").click();
                 await shot("join-dialog", b);
                 await dialog
                     .getByRole("button", { name: "Join", exact: true })
@@ -686,6 +805,11 @@ async function main() {
                 return { a: await collab(a), b: await collab(b) };
             },
         );
+
+        if (STEPS === "watch") {
+            await watchSteps(a, b);
+            return;
+        }
 
         await step(
             "4a Alex selects performers and runs Align vertically (a command); Sam sees it",

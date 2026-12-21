@@ -51,6 +51,26 @@ const renderPile = (
     );
 
 describe("FacepileView", () => {
+    it("shows watchers after the editors, apart, each with an eye", async () => {
+        const [sam, jo, alex] = people(3);
+        renderPile([
+            { ...sam!, role: "watch" },
+            jo!,
+            { ...alex!, role: "watch" },
+        ]);
+        const avatars = await screen.findAllByTestId("collab-avatar");
+        expect(avatars.map((a) => a.dataset.clientId)).toEqual([
+            "c1",
+            "c0",
+            "c2",
+        ]);
+        const watchers = screen.getByTestId("collab-facepile-watchers");
+        expect(
+            watchers.querySelectorAll("[data-testid=collab-avatar]"),
+        ).toHaveLength(2);
+        expect(screen.getAllByTestId("collab-avatar-watching")).toHaveLength(2);
+    });
+
     it.each([1, 2, 3])("shows %i people as %i avatars and no +N", async (n) => {
         renderPile(people(n));
         expect(await screen.findAllByTestId("collab-avatar")).toHaveLength(n);
