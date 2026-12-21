@@ -404,6 +404,19 @@ export async function startCollabServer(
         const token = url.searchParams.get("token");
 
         wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+            // Frames can arrive while the token is still being hashed (a client sends `join` as
+            // soon as the socket opens): hold them until the connection is attached, then replay
+            type Frame = { data: WebSocket.RawData; isBinary: boolean };
+            const early: Frame[] = [];
+            let deliver: ((frame: Frame) => void) | null = null;
+            let closedEarly = false;
+            ws.on("message", (data, isBinary) => {
+                if (deliver) deliver({ data, isBinary });
+                else early.push({ data, isBinary });
+            });
+            ws.on("close", () => {
+                if (!deliver) closedEarly = true;
+            });
             void (async () => {
                 const session = sessions.get(sessionId);
                 if (!session) {
@@ -463,7 +476,12 @@ export async function startCollabServer(
                 session.attachConnection(conn);
                 scheduleSessionTimer(sessionId);
 
-                ws.on("message", (data, isBinary) => {
+                if (closedEarly) {
+                    session.handleDisconnect(connId);
+                    scheduleSessionTimer(sessionId);
+                    return;
+                }
+                deliver = ({ data, isBinary }) => {
                     if (isBinary) {
                         conn.send({
                             type: "error",
@@ -483,7 +501,8 @@ export async function startCollabServer(
                                 : Buffer.from(data).toString("utf8");
                     session.handleRawMessage(conn, text);
                     scheduleSessionTimer(sessionId);
-                });
+                };
+                for (const frame of early.splice(0)) deliver(frame);
 
                 ws.on("close", () => {
                     session.handleDisconnect(connId);
