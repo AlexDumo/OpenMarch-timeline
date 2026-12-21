@@ -38,11 +38,17 @@ export const nextTick: Deliver = (deliver) => setTimeout(deliver, 0);
  * A `CollabTransport` to `port` in this process. Every message goes through a JSON round trip, as
  * over a socket, so nothing shares objects between client and referee. `deliver` decides when a
  * message arrives (tests delay or reorder through it); messages keep their order unless it says
- * otherwise.
+ * otherwise. `deliverDown`, when given, carries the referee's messages and the close to the client
+ * instead (a test can hold one direction and not the other); `deliver` then carries only the
+ * client's messages to the referee.
  */
 export function inProcessTransport(
     port: RefereePort,
-    { clientId, deliver = nextTick }: { clientId: string; deliver?: Deliver },
+    {
+        clientId,
+        deliver = nextTick,
+        deliverDown = deliver,
+    }: { clientId: string; deliver?: Deliver; deliverDown?: Deliver },
 ): CollabTransport & { readonly isOpen: boolean; drop(code?: number): void } {
     const messageListeners = new Set<(message: unknown) => void>();
     const closeListeners = new Set<(code: number, reason: string) => void>();
@@ -50,7 +56,7 @@ export function inProcessTransport(
     const closeClient = (code: number, reason: string) => {
         if (!open) return;
         open = false;
-        deliver(() => {
+        deliverDown(() => {
             for (const listener of [...closeListeners]) listener(code, reason);
         });
     };
@@ -58,7 +64,7 @@ export function inProcessTransport(
         send(message) {
             if (!open) return;
             const wire = JSON.stringify(message);
-            deliver(() => {
+            deliverDown(() => {
                 if (!open) return;
                 const parsed = JSON.parse(wire) as unknown;
                 for (const listener of [...messageListeners]) listener(parsed);
