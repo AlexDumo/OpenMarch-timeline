@@ -5811,6 +5811,7 @@
     "collab.saveCopy.failed": "Error when the copy of the shared show couldn't be saved.",
     "collab.notAvailable": "Message when the person does something that can't be shared with others yet (such as changing show settings or adding music) while in a collaborative session.",
     "collab.undo.onlyOwnNewest": "Why Undo is greyed out in a collaborative session: you can only undo your own latest change, and only while nobody else has edited after it.",
+    "collab.notice.countsChanged": "Message when the person's edit was taken back because someone else changed the counts or the tempo at the same moment; they should make the edit again.",
     "collab.notice.staleBase": "Message when the person's change arrived at the same moment as someone else's and was dropped.",
     "collab.notice.rejected": "Message when the person's last change couldn't be shared and was taken back.",
     "collab.notice.refused": "Message when the person's change couldn't be made because someone else had changed the show first.",

@@ -668,6 +668,109 @@ describe("Collaboration referee (ADR 0026)", () => {
         });
     });
 
+    it("accepts row changes only when no other client's entry came after their base (compare-and-swap)", async () => {
+        const fakeClock = createFakeClock(20_000);
+        const referee = createInMemoryReferee({
+            clock: fakeClock.clock,
+            random: createDeterministicRandom(7),
+        });
+        const { sessionId, token } = await referee.createSession(
+            new Uint8Array([0]),
+            makeDefaultHeaders(),
+        );
+        const alice = await joinClient(referee, sessionId, token, {
+            clientId: "alice",
+        });
+        const bob = await joinClient(referee, sessionId, token, {
+            clientId: "bob",
+        });
+        alice.drain();
+        bob.drain();
+        const changes = (label: string) => ({
+            kind: "changes" as const,
+            label,
+            changes: [["marchers", "base64"]] as [string, string][],
+            sequences: [["marchers", 3]] as [string, number][],
+        });
+        const submit = (
+            who: TestClient,
+            clientSeq: number,
+            baseSeq: number,
+            label: string,
+        ) =>
+            who.conn.send({
+                type: "submit",
+                v: 1,
+                clientSeq,
+                baseSeq,
+                entry: changes(label),
+            });
+        const lastOf = (who: TestClient) => {
+            const all = who.drain();
+            return all[all.length - 1] as ServerMessage;
+        };
+
+        // Alice sends two in a row, both made on 0: her own earlier entry is in her state
+        submit(alice, 1, 0, "a1");
+        submit(alice, 2, 0, "a2");
+        const ordered = alice.drain() as Extract<
+            ServerMessage,
+            { type: "ordered" }
+        >[];
+        expect(ordered.map((m) => [m.type, m.entry.seq])).toEqual([
+            ["ordered", 1],
+            ["ordered", 2],
+        ]);
+        // The referee passes the changes on as they came: it never reads them
+        expect(ordered[0]!.entry.entry).toEqual(changes("a1"));
+        bob.drain();
+
+        // Bob's were made on 0, before Alice's: refused, and what he sent after it too
+        submit(bob, 1, 0, "b1");
+        submit(bob, 2, 0, "b2");
+        const refused = bob.drain() as Extract<
+            ServerMessage,
+            { type: "rejected" }
+        >[];
+        expect(refused.map((m) => [m.type, m.clientSeq, m.code])).toEqual([
+            ["rejected", 1, "stale_base"],
+            ["rejected", 2, "out_of_order"],
+        ]);
+        expect(alice.drain()).toEqual([]);
+
+        // Made again on the head, it is taken
+        submit(bob, 1, 2, "b1 again");
+        expect(lastOf(bob)).toMatchObject({
+            type: "ordered",
+            entry: { seq: 3, clientId: "bob" },
+        });
+        // Now Alice is the one behind
+        alice.drain();
+        submit(alice, 3, 2, "a3");
+        expect(lastOf(alice)).toMatchObject({
+            type: "rejected",
+            clientSeq: 3,
+            code: "stale_base",
+        });
+        // A base ahead of the head, or a payload that isn't changes, is malformed
+        submit(alice, 3, 9, "a3");
+        expect(lastOf(alice)).toMatchObject({
+            type: "rejected",
+            code: "malformed",
+        });
+        alice.conn.send({
+            type: "submit",
+            v: 1,
+            clientSeq: 3,
+            baseSeq: 3,
+            entry: { kind: "changes", label: "x", changes: "nope" },
+        });
+        expect(lastOf(alice)).toMatchObject({
+            type: "rejected",
+            code: "malformed",
+        });
+    });
+
     it("enforces replace stale_base, unknown_upload, promotes ordered replace to snapshot, and expires unreferenced uploads after 10 min", async () => {
         const fakeClock = createFakeClock(20_000);
         const referee = createInMemoryReferee({

@@ -353,6 +353,15 @@ function getPersistentConnection(): DatabaseSync {
     return persistentConnection;
 }
 
+/**
+ * The connection the renderer's SQL runs on, for a collaborative session's row changes
+ * (`showChanges.ts`): changes are captured on, and applied to, the very connection the editor
+ * writes through.
+ */
+export function sessionShowConnection(): DatabaseSync {
+    return getPersistentConnection();
+}
+
 /** The current suspension of the renderer's SQL, or null when it isn't suspended. */
 let sqlProxySuspension: { token: number; reason: string } | null = null;
 let lastSqlProxySuspensionToken = 0;

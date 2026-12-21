@@ -1,5 +1,5 @@
 import { isPlaywrightSession } from "@/utilities/playwrightSession";
-import { openShowChecksum } from "./appHost";
+import { openShowChecksum, sendsRowChanges } from "./appHost";
 import { useCollabStore } from "./collabStore";
 
 /**
@@ -47,8 +47,13 @@ if (typeof window !== "undefined" && isPlaywrightSession()) {
     });
     window.openmarchCollab = {
         state: () => {
-            const { session, status, members } = useCollabStore.getState();
+            const { session, status, members, engine } =
+                useCollabStore.getState();
             return {
+                // Row changes: races lost, edits run again, rewinds, reloads, bytes sent
+                stats:
+                    (engine as { stats?: Record<string, number> } | null)
+                        ?.stats ?? null,
                 sessionId: session?.sessionId ?? null,
                 joinUrl: session?.joinUrl ?? null,
                 phase: status?.phase ?? null,
@@ -68,7 +73,12 @@ if (typeof window !== "undefined" && isPlaywrightSession()) {
             const { engine } = useCollabStore.getState();
             const take = async () => ({
                 confirmed: engine?.status().confirmed ?? 0,
-                checksum: await openShowChecksum(),
+                checksum: await openShowChecksum({
+                    history: !(
+                        window.electron?.collab &&
+                        sendsRowChanges(window.electron.collab)
+                    ),
+                }),
             });
             return engine ? engine.withLock(take) : take();
         },

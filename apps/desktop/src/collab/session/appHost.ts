@@ -1,10 +1,13 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
-import { resetTimelineChangeLog } from "@/db-functions/history";
+import {
+    resetTimelineChangeLog,
+    runSessionRowChanges,
+} from "@/db-functions/history";
 import { resetHistorySteps } from "@/db-functions/historySteps";
 import { checksum, readerFromDrizzle } from "../checksum";
-import type { CollabHost } from "../engine/contract";
+import type { CollabHost, HostCapturedChanges } from "../engine/contract";
 import { sessionShowOps } from "../engine/hostCommands";
 
 /**
@@ -25,7 +28,26 @@ import { sessionShowOps } from "../engine/hostCommands";
 export interface AppHostIpc {
     loadShow(bytes: Uint8Array): Promise<void>;
     copyShow(): Promise<Uint8Array>;
+    /** Row changes (council 2's verdict); a preload without them keeps whole-show replaces */
+    captureStart?(): Promise<void>;
+    captureEnd?(): Promise<HostCapturedChanges | null>;
+    applyChanges?(changes: {
+        changes: [string, string][];
+        sequences: [string, number][];
+    }): Promise<void>;
+    restoreSequences?(
+        sequences: readonly (readonly [string, number | null])[],
+    ): Promise<void>;
 }
+
+/** Whether main can capture and apply row changes: the session then sends those */
+export const sendsRowChanges = (ipc: AppHostIpc): boolean =>
+    Boolean(
+        ipc.captureStart &&
+        ipc.captureEnd &&
+        ipc.applyChanges &&
+        ipc.restoreSequences,
+    );
 
 /**
  * After the show was swapped under the renderer: forget the steps and the change log of the old
@@ -38,22 +60,46 @@ export async function refreshAfterSwap(): Promise<void> {
     void queryClient.invalidateQueries();
 }
 
-/** ADR 0026 §8 checksum of the open show (Make collaborative's, before any session runs) */
-export const openShowChecksum = (): Promise<string> =>
+/**
+ * ADR 0026 §8 checksum of the open show (Make collaborative's, before any session runs).
+ * `history: false` for a session that sends row changes, whose clients hash no history.
+ */
+export const openShowChecksum = (
+    options: { history?: boolean } = {},
+): Promise<string> =>
     checksum(
         readerFromDrizzle(
             db as unknown as { all(query: unknown): Promise<unknown[]> },
             (text) => sql.raw(text),
         ),
+        options,
     );
 
 export function createAppHost({ ipc }: { ipc: AppHostIpc }): CollabHost {
+    const rowChanges = sendsRowChanges(ipc);
     return {
-        ...sessionShowOps(db),
+        ...sessionShowOps(db, undefined, { historyInChecksum: !rowChanges }),
         async loadShow(bytes) {
             await ipc.loadShow(bytes);
             await refreshAfterSwap();
         },
         copyShow: () => ipc.copyShow(),
+        ...(rowChanges
+            ? {
+                  captureStart: () => ipc.captureStart!(),
+                  captureEnd: () => ipc.captureEnd!(),
+                  // Main applies the rows in one synchronous transaction; the renderer then
+                  // drains the change log they filled (the field moves) and reads again what
+                  // the log doesn't carry. No reload, no file swap
+                  async applyChanges(changes) {
+                      await runSessionRowChanges(db, () =>
+                          ipc.applyChanges!(changes),
+                      );
+                      void queryClient.invalidateQueries();
+                  },
+                  restoreSequences: (sequences) =>
+                      ipc.restoreSequences!(sequences),
+              }
+            : {}),
     };
 }

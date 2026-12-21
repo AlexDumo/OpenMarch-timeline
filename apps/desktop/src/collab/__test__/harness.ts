@@ -211,12 +211,16 @@ export class Harness {
      * in-memory one. The harness can't see inside it: its head is the newest any client has heard
      * of, it has no log events, and `tick`, `entries` and snapshot checks aren't available.
      */
-    static async remote(origin: string, upload: Uint8Array): Promise<Harness> {
+    static async remote(
+        origin: string,
+        upload: Uint8Array,
+        checksumOptions: { history?: boolean } = {},
+    ): Promise<Harness> {
         const harness = new Harness();
         const { sessionId, token } = await createRemoteSession(
             origin,
             upload,
-            await bytesChecksum(upload),
+            await bytesChecksum(upload, checksumOptions),
         );
         harness.sessionId = sessionId;
         harness.token = token;

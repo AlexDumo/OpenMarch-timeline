@@ -37,6 +37,13 @@ import {
 } from "./http";
 import { preflightJoin } from "./preflight";
 import {
+    applyShowChanges,
+    startShowCapture,
+    writeSequences,
+    type CapturedChanges,
+    type ShowCapture,
+} from "../../database/showChanges";
+import {
     byteHash,
     clearCollabFolder,
     collabRoot,
@@ -432,6 +439,9 @@ async function loadShow(bytes: unknown): Promise<void> {
     const next = path.join(s.dir, `next-${randomUUID()}.dots`);
     await fs.promises.writeFile(next, bytes);
     try {
+        // A capture belongs to the connection about to close
+        capture?.cancel();
+        capture = null;
         // From here on synchronous: nothing reads between the close and the open
         DatabaseServices.closeDatabase();
         fs.renameSync(next, show);
@@ -442,6 +452,61 @@ async function loadShow(bytes: unknown): Promise<void> {
         if (!DatabaseServices.getDbPath()) openInPlace(show);
         throw error;
     }
+}
+
+/* Row changes (council 2's verdict): captured on, and applied to, the editor's own connection */
+
+let capture: ShowCapture | null = null;
+
+function captureStart(): void {
+    requireSession();
+    capture?.cancel();
+    capture = startShowCapture(DatabaseServices.sessionShowConnection());
+}
+
+function captureEnd(): CapturedChanges | null {
+    const ended = capture?.end() ?? null;
+    capture = null;
+    return ended;
+}
+
+const isPairs = (value: unknown): value is [string, unknown][] =>
+    Array.isArray(value) &&
+    value.every(
+        (pair) =>
+            Array.isArray(pair) &&
+            pair.length === 2 &&
+            typeof pair[0] === "string",
+    );
+
+function applyChanges(payload: unknown): void {
+    requireSession();
+    const given = payload as { changes?: unknown; sequences?: unknown } | null;
+    if (
+        !given ||
+        !isPairs(given.changes) ||
+        !given.changes.every(([, data]) => typeof data === "string") ||
+        !isPairs(given.sequences) ||
+        !given.sequences.every(([, seq]) => typeof seq === "number")
+    )
+        throw new Error("bad changes");
+    applyShowChanges(DatabaseServices.sessionShowConnection(), {
+        changes: given.changes as [string, string][],
+        sequences: given.sequences as [string, number][],
+    });
+}
+
+function restoreSequences(sequences: unknown): void {
+    requireSession();
+    if (
+        !isPairs(sequences) ||
+        !sequences.every(([, seq]) => seq === null || typeof seq === "number")
+    )
+        throw new Error("bad sequences");
+    writeSequences(
+        DatabaseServices.sessionShowConnection(),
+        sequences as [string, number | null][],
+    );
 }
 
 async function copyShow(): Promise<Uint8Array> {
@@ -539,6 +604,12 @@ export function initCollabMain(next: CollabMainDeps): void {
     handle(COLLAB_CHANNELS.join, (request) => join(request));
     handle(COLLAB_CHANNELS.loadShow, (bytes) => loadShow(bytes));
     handle(COLLAB_CHANNELS.copyShow, () => copyShow());
+    handle(COLLAB_CHANNELS.captureStart, () => captureStart());
+    handle(COLLAB_CHANNELS.captureEnd, () => captureEnd());
+    handle(COLLAB_CHANNELS.applyChanges, (payload) => applyChanges(payload));
+    handle(COLLAB_CHANNELS.restoreSequences, (sequences) =>
+        restoreSequences(sequences),
+    );
     handle(COLLAB_CHANNELS.saveCopy, () => saveSessionCopy());
     handle(COLLAB_CHANNELS.leave, () => leave());
     handle(COLLAB_CHANNELS.getSnapshot, (seq) => getSnapshot(seq));

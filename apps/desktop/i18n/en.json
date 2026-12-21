@@ -601,6 +601,7 @@
             "rejected": "Your last change couldn't be sent and was undone",
             "refused": "Your change couldn't be made, because the show had changed.",
             "refusedNamed": "“{label}” couldn't be made, because the show had changed.",
+            "countsChanged": "Counts changed while you were editing. Do it again.",
             "reloadedReplace": "Someone replaced the whole show. It was loaded again.",
             "reloadedDiverged": "Your copy of the show was out of step, so it was loaded again.",
             "ended": "The session ended. Use Save a copy… to keep the show.",
