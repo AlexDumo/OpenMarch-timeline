@@ -328,6 +328,7 @@ export function defaultCueValue(
 ): string | null {
     switch (type) {
         case "equipment":
+            if (holds === "swing") return "builtin:equipment.swingFlag";
             return `builtin:equipment.${holds}`;
         case "position":
             return DEFAULT_POSITION[holds];
