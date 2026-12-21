@@ -1559,7 +1559,10 @@ async function gatedTransactionWithHistory<T>(
     func: (tx: DbTransaction) => Promise<T>,
     options: TransactionWithHistoryOptions<T>,
 ): Promise<T> {
-    if (!gate.submitEdit && gate.policy(funcName) !== "replace")
+    // The policy is always asked: its "block" rows (steps that write show files outside their
+    // step, a watcher's edits) stay blocked even when edits travel as row changes
+    const policy = gate.policy(funcName);
+    if (policy === "block" || (!gate.submitEdit && policy !== "replace"))
         throw new NotInSessionError(funcName);
     let result: { value: T } | undefined;
     // Run again by the engine when the edit loses a race: the caller keeps its first result

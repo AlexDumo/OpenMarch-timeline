@@ -287,8 +287,12 @@ export class Harness {
         });
         engine.onNotice((n) => notices.push(n));
         host.modules.setSessionWriteGate({
+            // Without row changes only the harness's own replace may write; with them every
+            // write travels (the app's policy keeps its "block" rows; the harness has none)
             policy: (funcName) =>
-                funcName === "harnessReplace" ? "replace" : "block",
+                host.captureStart || funcName === "harnessReplace"
+                    ? "replace"
+                    : "block",
             submitReplace: (write) => engine.submitReplace(write),
             // A host that sends row changes: every write travels as its changes
             ...(host.captureStart

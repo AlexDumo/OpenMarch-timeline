@@ -20,7 +20,7 @@ export function startSessionHooks(
     engine: Pick<CollabEngineApi, "submitCommand" | "submitReplace"> &
         Partial<Pick<CollabEngineApi, "submitEdit">>,
     {
-        policy = blockEverySessionWrite,
+        policy: givenPolicy,
         refusal,
         rowChanges = false,
     }: {
@@ -35,6 +35,13 @@ export function startSessionHooks(
         refusal: (reason: string) => CommandResult;
     },
 ): () => void {
+    // With no policy given, every write is blocked, unless edits travel as row changes (then the
+    // gate's "block" rows are the only refusals, and there are none)
+    const policy: SessionWritePolicy =
+        givenPolicy ??
+        (rowChanges && engine.submitEdit
+            ? () => "replace"
+            : blockEverySessionWrite);
     setSessionWriteGate({
         policy,
         submitReplace: (write) => engine.submitReplace(write),

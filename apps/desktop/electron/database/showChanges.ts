@@ -58,7 +58,7 @@ type Row = Record<string, unknown>;
 
 const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-/** The show's own tables, in the order they were created (parents before their children) */
+/** The show's own tables, in the order they were created */
 export function sharedTables(db: DatabaseSync): string[] {
     return (
         db
@@ -192,17 +192,29 @@ export function applyShowChanges(
 ): ApplyShowChangesResult {
     if (db.isTransaction)
         throw new ShowChangesRefused("The show is inside a transaction");
+    // Foreign keys off while applying, as the app's undo does: the sender's cascades are already
+    // in its changes, and a cascade here would delete rows the sender moved before deleting their
+    // parent (a cue carried to the next count, then the count deleted). The foreign-key check at
+    // the end still has to come back empty. The pragma can't change inside a transaction
+    const keysOn =
+        (db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number })
+            .foreign_keys === 1;
+    if (keysOn) db.exec("PRAGMA foreign_keys = OFF");
     let lastError: unknown = null;
-    for (const setAside of [false, true]) {
-        db.exec("BEGIN IMMEDIATE");
-        try {
-            applyInTransaction(db, payload, setAside);
-            db.exec("COMMIT");
-            return { checksSetAside: setAside };
-        } catch (error) {
-            lastError = error;
-            if (db.isTransaction) db.exec("ROLLBACK");
+    try {
+        for (const setAside of [false, true]) {
+            db.exec("BEGIN IMMEDIATE");
+            try {
+                applyInTransaction(db, payload, setAside);
+                db.exec("COMMIT");
+                return { checksSetAside: setAside };
+            } catch (error) {
+                lastError = error;
+                if (db.isTransaction) db.exec("ROLLBACK");
+            }
         }
+    } finally {
+        if (keysOn) db.exec("PRAGMA foreign_keys = ON");
     }
     throw lastError instanceof ShowChangesRefused
         ? lastError

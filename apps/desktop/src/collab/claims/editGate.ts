@@ -6,7 +6,7 @@ import {
     pruneAcknowledged,
     type OtherClaim,
 } from "./claims";
-import { isTimingCommand, isTimingWrite } from "./timing";
+import { isTimingCommand, isTimingWrite, TIMING_CHANGED } from "./timing";
 
 /**
  * Sits between the app's write paths and the session engine (council 3, `claims` track):
@@ -154,6 +154,21 @@ export function createEditGate(options: EditGateOptions): EditGate {
         }
     };
 
+    /**
+     * Waits out someone else's count change. An edit composed before the counts moved is turned
+     * back rather than run on the new counts: the same rule whichever way it travels. The
+     * fingerprint is read only when there is a pause to wait out
+     */
+    const waitOutPause = async (): Promise<string | null> => {
+        if (!options.othersBusy()) {
+            await whenClear();
+            return null;
+        }
+        const before = await options.fingerprint();
+        await whenClear();
+        return (await options.fingerprint()) === before ? null : TIMING_CHANGED;
+    };
+
     return {
         whenClear,
         checkClaims,
@@ -163,7 +178,10 @@ export function createEditGate(options: EditGateOptions): EditGate {
             const ids = options.editedIds();
             if (!timing && !(await checkClaims(ids)))
                 return { kind: "blocked", reason: CLAIM_CANCELLED };
-            await whenClear();
+            const stale = timing
+                ? (await whenClear(), null)
+                : await waitOutPause();
+            if (stale) return { kind: "blocked", reason: stale };
             if (timing) return asTiming(() => engine.submitCommand(command));
             const context =
                 typeof command.context === "object" && command.context !== null
@@ -182,7 +200,10 @@ export function createEditGate(options: EditGateOptions): EditGate {
             const ids = options.editedIds();
             if (!timing && !(await checkClaims(ids)))
                 return { kind: "blocked", reason: CLAIM_CANCELLED };
-            await whenClear();
+            const stale = timing
+                ? (await whenClear(), null)
+                : await waitOutPause();
+            if (stale) return { kind: "blocked", reason: stale };
             if (timing) return asTiming(() => engine.submitReplace(write));
             const sent = await engine.submitReplace(write);
             if (sent.kind === "sent") options.noteEdit(ids);
@@ -202,7 +223,11 @@ export function createEditGate(options: EditGateOptions): EditGate {
                               kind: "blocked" as const,
                               reason: CLAIM_CANCELLED,
                           };
-                      await whenClear();
+                      const stale = timing
+                          ? (await whenClear(), null)
+                          : await waitOutPause();
+                      if (stale)
+                          return { kind: "blocked" as const, reason: stale };
                       if (timing) return asTiming(() => submit(write, label));
                       const sent = await submit(write, label);
                       if (sent.kind === "sent") options.noteEdit(ids);
