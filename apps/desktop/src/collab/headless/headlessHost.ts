@@ -25,8 +25,21 @@ import type * as ClientModules from "./clientModules";
 /** One node:sqlite connection that `loadShow` can swap for a new file under the same drizzle db */
 export class SqliteFile {
     raw: DatabaseSync;
-    constructor(readonly file: string) {
-        this.raw = new DatabaseSync(file);
+    /**
+     * `pragmas` run on every open, e.g. `PRAGMA reverse_unordered_selects = ON` on one client to
+     * catch reads that rely on row order (ADR 0026 §13)
+     */
+    constructor(
+        readonly file: string,
+        private readonly pragmas: readonly string[] = [],
+    ) {
+        this.raw = this.open();
+    }
+
+    private open(): DatabaseSync {
+        const raw = new DatabaseSync(this.file);
+        for (const pragma of this.pragmas) raw.exec(pragma);
+        return raw;
     }
 
     /** drizzle over whatever file is open now: the app's renderer db, for this client */
@@ -44,7 +57,7 @@ export class SqliteFile {
     replace(bytes: Uint8Array): void {
         this.raw.close();
         fs.writeFileSync(this.file, bytes);
-        this.raw = new DatabaseSync(this.file);
+        this.raw = this.open();
     }
 
     copy(): Uint8Array {

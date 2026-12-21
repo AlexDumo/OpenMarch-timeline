@@ -29,8 +29,9 @@ import type * as ClientModules from "./clientModules";
  */
 export async function createIsolatedClient(
     dbFile: string,
+    { pragmas = [] }: { pragmas?: readonly string[] } = {},
 ): Promise<HeadlessHost> {
-    const file = new SqliteFile(dbFile);
+    const file = new SqliteFile(dbFile, pragmas);
     let db: DbConnection | undefined;
     vi.resetModules();
     vi.doMock("@/global/database/db", async () => {

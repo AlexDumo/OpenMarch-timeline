@@ -482,6 +482,7 @@ function stepPageOf<P extends Record<string, unknown>>(
  * match the schema) is a `check_failed` warning. An unexpected error's message never reaches the
  * result.
  */
+// eslint-disable-next-line max-lines-per-function
 export async function runCommand<P extends Record<string, unknown>>(
     command: CommandDefinition<P>,
     params: unknown,

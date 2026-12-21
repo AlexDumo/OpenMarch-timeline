@@ -34,6 +34,7 @@ interface Connection {
     close(code: number, reason: string): void;
 }
 
+// eslint-disable-next-line max-lines-per-function
 export function createFakeReferee({
     snapshot,
     checksum,
