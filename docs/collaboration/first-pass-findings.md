@@ -74,7 +74,12 @@ COLLAB_FUZZ_SEED=20270101 COLLAB_FUZZ_RUNS=3 COLLAB_FUZZ_STEPS=150 \
 COLLAB_WRANGLER=1 npx vitest run src/collab/__test__/wrangler.test.ts   # scenario against the Durable Object
 ```
 
-Results on the merged branch (2c04d7be2): `src/collab`, `electron/main/collab`, `src/commands`
+With the setting off, after every fix: the whole desktop unit suite passed (1,172 files, 15,147
+tests, 40 skipped, 1 expected fail), and `pnpm lint:check` (0 errors), `pnpm format:check` and
+`pnpm spellcheck` are clean. E2E and Electron builds weren't run (no CI runs on the fork branch
+without a pull request).
+
+Results on the merged branch before the review (2c04d7be2): `src/collab`, `electron/main/collab`, `src/commands`
 and the new `timelineFinishWrite` test: 38 files, 382 passed, 1 skipped (the opt-in wrangler
 test), 129 s. `tsc --noEmit` clean. `packages/collab`: 15 passed. The harness builder also ran 20
 extra fuzz runs (seeds 20261221–24 and 20270101–06, 2 and 3 clients, 150 steps) and the wrangler
