@@ -394,7 +394,10 @@ function useDrawLoop({
                 // Their claim (selection and recent edits), else their selection
                 const presence = person.presence!;
                 const ids = (presence.claim ?? presence.selection).ids;
+                // The claimed group's extent on screen, for its label
                 let top: { x: number; y: number } | null = null;
+                let left = Infinity;
+                let right = -Infinity;
                 for (const id of ids) {
                     const i = indexOf.get(id);
                     if (i === undefined || marchers.hidden[i]) continue;
@@ -414,14 +417,23 @@ function useDrawLoop({
                         continue;
                     parts.push(ring(at.x, at.y, base + k * HALO_STEP_PX));
                     if (!top || at.y < top.y) top = { x: at.x, y: at.y };
+                    left = Math.min(left, at.x);
+                    right = Math.max(right, at.x);
                 }
                 path.setAttribute("d", parts.join(""));
                 // The claim's label sits above its topmost performer
                 const tag = claimTags.current.get(person.clientId);
                 if (tag) {
                     if (top && presence.claim) {
+                        // Over the group's middle, above its topmost performer, inside the field
+                        const half = tag.offsetWidth / 2;
+                        const x = Math.min(
+                            Math.max((left + right) / 2, half + 4),
+                            view.width - half - 4,
+                        );
+                        const y = Math.max(top.y - base - 22, 4);
                         tag.style.visibility = "visible";
-                        tag.style.transform = `translate(${top.x.toFixed(1)}px, ${(top.y - base - 22).toFixed(1)}px) translateX(-50%)`;
+                        tag.style.transform = `translate(${(x - half).toFixed(1)}px, ${y.toFixed(1)}px)`;
                     } else tag.style.visibility = "hidden";
                 }
             }
