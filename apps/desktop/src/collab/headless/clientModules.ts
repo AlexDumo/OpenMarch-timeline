@@ -16,6 +16,7 @@ export {
     blockEverySessionWrite,
     readHistoryTops,
     resetTimelineChangeLog,
+    runSessionRowChanges,
     setSessionWriteGate,
     transactionWithHistory,
     withTimelineWriteLock,
@@ -26,3 +27,4 @@ export { COMMANDS } from "@/commands/registry";
 export { runCommand, setCommandSessionRouter } from "@/commands/runCommand";
 export { useEditorModeStore } from "@/stores/EditorModeStore";
 export { schema } from "@/../electron/database/db";
+export { insertCounts } from "@/tempo/tempoWrites";

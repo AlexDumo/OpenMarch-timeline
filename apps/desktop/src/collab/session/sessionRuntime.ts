@@ -8,7 +8,7 @@ import type { CollabNotice } from "../engine/contract";
 import { createCollabEngine } from "../engine/engine";
 import { startSessionHooks } from "../engine/sessionWiring";
 import { connectCollabPresence } from "../presence/collabPresenceStore";
-import { createAppHost, type AppHostIpc } from "./appHost";
+import { createAppHost, sendsRowChanges, type AppHostIpc } from "./appHost";
 import { useCollabStore } from "./collabStore";
 import type { CollabSessionInfo } from "./ipc";
 import {
@@ -90,6 +90,7 @@ export function sessionRefusal(reason: string, t: Translate): CommandResult {
         case "replace_in_flight":
         case "history_in_flight":
         case "settling":
+        case "rerunning":
         case "pending":
             return refuse("busy", t("collab.refusal.busy"));
         default:
@@ -189,6 +190,9 @@ export function startSessionRuntime(
                 if (reason === "watching") refuseWhileWatching("command");
                 return sessionRefusal(reason, t);
             },
+            // Every edit travels as its row changes; the policy only decides without them. A
+            // watcher keeps the policy path, which refuses its edits before they run
+            rowChanges: !watchOnly && sendsRowChanges(ipc),
         }),
     );
 

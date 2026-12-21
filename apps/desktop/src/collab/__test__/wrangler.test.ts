@@ -262,6 +262,65 @@ describe.runIf(enabled)("against wrangler dev", () => {
             report(
                 `wrangler dev: head ${h.head()}, notices ${JSON.stringify(h.noticeCounts())}, positions ${state.positions.length}, ${Math.round((Date.now() - started) / 1000)} s`,
             );
+
+            // Row changes (council 2's verdict) on the same Durable Object: a new session whose
+            // clients send each edit as its changes. Two drags at the same moment are both kept
+            h.leaveAll();
+            const rows = await Harness.remote(server.origin, upload, {
+                history: false,
+            });
+            harness = rows;
+            const ra = await rows.join(
+                "RA",
+                await pool.get("RA", upload, [], { rowChanges: true }),
+            );
+            const rb = await rows.join(
+                "RB",
+                await pool.get("RB", upload, [REVERSE_UNORDERED], {
+                    rowChanges: true,
+                }),
+            );
+            // A person's edit: the command runs as theirs and its write goes through the gate
+            const drag = (client: Client, pageId: number, y: number) => {
+                const { modules } = client.host;
+                const command = modules.COMMANDS.find(
+                    (c) => c.id === "placePerformers",
+                )!;
+                return modules.runCommand(
+                    command as never,
+                    {
+                        positions: someone.map((performer, i) => ({
+                            performer,
+                            x_steps: -10 + 4 * i,
+                            y_steps: y,
+                        })),
+                        when: { page: pageId },
+                    },
+                    { surface: "person" },
+                );
+            };
+            await atOnce(
+                rows,
+                [ra, rb],
+                [() => drag(ra, p2!.id, 12), () => drag(rb, p5!.id, 30)],
+            );
+            await assertConverged(
+                rows,
+                [ra, rb],
+                "wrangler: row changes, two drags at once",
+                { history: false },
+            );
+            const lost = ra.engine.stats.lost + rb.engine.stats.lost;
+            const rerun = ra.engine.stats.rerun + rb.engine.stats.rerun;
+            expect([lost, rerun]).toEqual([1, 1]);
+            expect(ra.engine.stats.reloads + rb.engine.stats.reloads).toBe(0);
+            const sentKinds = [...ra.sent, ...rb.sent]
+                .filter((m) => (m as { type: string }).type === "submit")
+                .map((m) => (m as { entry: { kind: string } }).entry.kind);
+            expect(new Set(sentKinds)).toEqual(new Set(["changes"]));
+            report(
+                `wrangler dev, row changes: head ${rows.head()}, lost ${lost}, run again ${rerun}, reloads 0`,
+            );
         },
         180_000,
     );

@@ -27,6 +27,8 @@ export function registryLookup(): CommandLookup {
 export function sessionShowOps(
     db: DbConnection,
     lookup: CommandLookup = registryLookup(),
+    /** False on a host that sends row changes: each client's history is its own there */
+    { historyInChecksum = true }: { historyInChecksum?: boolean } = {},
 ): Pick<CollabHost, "runCommand" | "runHistory" | "checksum" | "historyTops"> {
     const historyTops = () => readHistoryTops(db);
     return {
@@ -78,6 +80,7 @@ export function sessionShowOps(
                     },
                     (text) => sql.raw(text),
                 ),
+                { history: historyInChecksum },
             ),
         historyTops,
     };

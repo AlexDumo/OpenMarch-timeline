@@ -1501,6 +1501,16 @@ export interface SessionWriteGate {
     submitReplace(
         write: () => Promise<void>,
     ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }>;
+    /**
+     * Sessions that send row changes (council 2's verdict): the engine runs `write` under the
+     * session lock while the edit's changes are captured, and sends those. Every write passes,
+     * whatever `policy` says. The engine keeps `write` and may run it again, when someone else's
+     * edit got in first.
+     */
+    submitEdit?(
+        write: () => Promise<void>,
+        funcName: string,
+    ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }>;
 }
 
 /**
@@ -1549,19 +1559,22 @@ async function gatedTransactionWithHistory<T>(
     func: (tx: DbTransaction) => Promise<T>,
     options: TransactionWithHistoryOptions<T>,
 ): Promise<T> {
-    if (gate.policy(funcName) !== "replace")
+    if (!gate.submitEdit && gate.policy(funcName) !== "replace")
         throw new NotInSessionError(funcName);
     let result: { value: T } | undefined;
-    const sent = await gate.submitReplace(async () => {
-        result = {
-            value: await ungatedTransactionWithHistory(
-                db,
-                funcName,
-                func,
-                options,
-            ),
-        };
-    });
+    // Run again by the engine when the edit loses a race: the caller keeps its first result
+    const write = async () => {
+        const value = await ungatedTransactionWithHistory(
+            db,
+            funcName,
+            func,
+            options,
+        );
+        result ??= { value };
+    };
+    const sent = gate.submitEdit
+        ? await gate.submitEdit(write, funcName)
+        : await gate.submitReplace(write);
     if (sent.kind === "blocked")
         throw new NotInSessionError(funcName, sent.reason);
     assert(result !== undefined, "A replacement was sent without its write");
@@ -1631,6 +1644,28 @@ export async function runHistoryIfTop(
         } catch (error) {
             return { kind: "failed", error };
         }
+    });
+}
+
+/**
+ * Runs `apply`, which changes the show's rows underneath the app (a session's applied changes,
+ * made in the main process), as one turn of the history lock, then does what a local edit's commit
+ * does for the screen: drains the change log the rows' triggers filled and hands the batch to the
+ * timeline listeners, so the field updates without the show being loaded again.
+ */
+export async function runSessionRowChanges<T>(
+    db: DbConnection,
+    apply: () => Promise<T>,
+): Promise<T> {
+    return withTransactionWithHistoryLock(async () => {
+        const result = await apply();
+        const drained = await db.transaction((tx) =>
+            checkAndDrainTimelineChangesInTransaction(tx),
+        );
+        notifyTimelineBatch(drained);
+        bumpTimelineDisplayVersion();
+        notifyHistoryChange();
+        return result;
     });
 }
 

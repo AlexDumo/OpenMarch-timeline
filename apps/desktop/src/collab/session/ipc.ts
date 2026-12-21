@@ -24,6 +24,14 @@ export const COLLAB_CHANNELS = {
     loadShow: "collab:loadShow",
     /** invoke → Uint8Array: the session's show as bytes */
     copyShow: "collab:copyShow",
+    /** invoke → void: start recording the row changes of the show's own tables */
+    captureStart: "collab:changes:captureStart",
+    /** invoke → `HostCapturedChanges | null`: stop recording; what the edit changed */
+    captureEnd: "collab:changes:captureEnd",
+    /** invoke(ShowChanges) → void: apply another client's changes, in one transaction */
+    applyChanges: "collab:changes:apply",
+    /** invoke(sequences) → void: put id counters back (a rewound edit's) */
+    restoreSequences: "collab:changes:restoreSequences",
     /** invoke → "saved" | "cancelled" | "failed": Save a copy… */
     saveCopy: "collab:saveCopy",
     /** invoke → void: leave the session and close its show */

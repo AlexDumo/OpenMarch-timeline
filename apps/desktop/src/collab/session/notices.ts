@@ -105,6 +105,11 @@ export function noticeText(
                     : t("collab.notice.refused"),
                 warning: true,
             };
+        case "redo_needed":
+            return {
+                text: t("collab.notice.countsChanged"),
+                warning: true,
+            };
         case "reloaded":
             // A reorder reload is routine (§5.2): every change is kept, so nothing to say
             if (notice.because === "reordered") return null;

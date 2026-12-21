@@ -21,7 +21,7 @@ import {
 import { choiceCardClass } from "@/components/ui/choiceCardClass";
 import { useCollabStore } from "../session/collabStore";
 import { flowErrorText } from "../session/notices";
-import { openShowChecksum } from "../session/appHost";
+import { openShowChecksum, sendsRowChanges } from "../session/appHost";
 import { MAX_USER_NAME_LENGTH, cleanUserName } from "../session/settings";
 import { parseJoinLink } from "../session/joinLink";
 import { rememberUserName } from "./useCollabSettings";
@@ -129,7 +129,10 @@ export function MakeCollaborativeDialog() {
             const result = await api.makeCreate({
                 serverUrl,
                 userName,
-                checksum: await openShowChecksum(),
+                // A session that sends row changes hashes no history (each client's own)
+                checksum: await openShowChecksum({
+                    history: !sendsRowChanges(api),
+                }),
             });
             if (result.ok) {
                 // The window reloads into the session; the invite shows after it

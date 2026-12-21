@@ -36,7 +36,8 @@ export interface EditGateOptions {
     readonly engine: Pick<
         CollabEngineApi,
         "submitCommand" | "submitReplace" | "status" | "subscribe"
-    >;
+    > &
+        Partial<Pick<CollabEngineApi, "submitEdit">>;
     /** Who else is changing the timing now, or null */
     readonly othersBusy: () => { readonly name: string } | null;
     /** Calls `listener` whenever others' presence changes */
@@ -60,6 +61,8 @@ export interface EditGateOptions {
 export interface EditGate {
     readonly submitCommand: CollabEngineApi["submitCommand"];
     readonly submitReplace: CollabEngineApi["submitReplace"];
+    /** Row changes (collab/changesets): present when the engine has them */
+    readonly submitEdit?: CollabEngineApi["submitEdit"];
     /**
      * Asks about others' claims on `ids` (at a drag's start, say); true to go on. Edit anyway is
      * remembered, so the write at the drop isn't asked again.
@@ -185,6 +188,26 @@ export function createEditGate(options: EditGateOptions): EditGate {
             if (sent.kind === "sent") options.noteEdit(ids);
             return sent;
         },
+        // The same checks for an edit that travels as its row changes; `label` is its step name
+        ...(engine.submitEdit
+            ? {
+                  async submitEdit(write: () => Promise<void>, label?: string) {
+                      const submit = engine.submitEdit!;
+                      const timing = isTimingWrite(label ?? null);
+                      const ids = options.editedIds();
+                      if (!timing && !(await checkClaims(ids)))
+                          return {
+                              kind: "blocked" as const,
+                              reason: CLAIM_CANCELLED,
+                          };
+                      await whenClear();
+                      if (timing) return asTiming(() => submit(write, label));
+                      const sent = await submit(write, label);
+                      if (sent.kind === "sent") options.noteEdit(ids);
+                      return sent;
+                  },
+              }
+            : {}),
     };
 }
 

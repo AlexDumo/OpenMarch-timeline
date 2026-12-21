@@ -915,21 +915,27 @@ async function main() {
         );
 
         await step(
-            "4b Alex drags performers on the field (sent as a whole-show replace); Sam sees it",
+            "4b Alex drags performers on the field (sent as its row changes); Sam sees it without a reload",
             async () => {
                 await dismissToasts(a);
                 const before = await positions(b, BEATS);
                 // The M row on page 2, dragged down 60 px from M1
                 await boxSelect(a, 238, 478, 645, 506);
                 await drag(a, 251, 494, 251, 590);
+                const dropped = Date.now();
                 const moved = await sawMove(b, before, 30000);
+                const seenAfterMs = Date.now() - dropped;
                 await sleep(800);
                 await shot("drag-seen-in-b");
                 const seq = await converged(a, b);
                 return {
                     movedInB: moved.length,
+                    // From the drop returning to Sam's resolver showing it (polled)
+                    seenAfterMs,
                     marchers: await samePositions(a, b),
                     ...seq,
+                    statsA: (await collab(a))?.stats ?? null,
+                    statsB: (await collab(b))?.stats ?? null,
                     toastsA: await toasts(a),
                 };
             },

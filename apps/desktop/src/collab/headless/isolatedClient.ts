@@ -29,7 +29,10 @@ import type * as ClientModules from "./clientModules";
  */
 export async function createIsolatedClient(
     dbFile: string,
-    { pragmas = [] }: { pragmas?: readonly string[] } = {},
+    {
+        pragmas = [],
+        rowChanges = false,
+    }: { pragmas?: readonly string[]; rowChanges?: boolean } = {},
 ): Promise<HeadlessHost> {
     const file = new SqliteFile(dbFile, pragmas);
     let db: DbConnection | undefined;
@@ -45,5 +48,5 @@ export async function createIsolatedClient(
     // later outside any client must not load the real db module (it opens a file at import)
     if (!db) throw new Error("The client's db module wasn't loaded");
     await modules.tolgee.run();
-    return createHeadlessHost({ file, db, modules });
+    return createHeadlessHost({ file, db, modules, rowChanges });
 }

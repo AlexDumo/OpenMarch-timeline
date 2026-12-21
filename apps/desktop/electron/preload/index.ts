@@ -24,6 +24,7 @@ import {
     type CollabSessionInfo,
     type CollabSocketEvent,
 } from "@/collab/session/ipc";
+import type { HostCapturedChanges } from "@/collab/engine/contract";
 
 import type { RecentFile } from "@om-electron/main/services/recent-files-service";
 import {
@@ -375,6 +376,27 @@ const APP_API = {
             ) as Promise<void>,
         copyShow: () =>
             ipcRenderer.invoke(COLLAB_CHANNELS.copyShow) as Promise<Uint8Array>,
+        captureStart: () =>
+            ipcRenderer.invoke(COLLAB_CHANNELS.captureStart) as Promise<void>,
+        captureEnd: () =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.captureEnd,
+            ) as Promise<HostCapturedChanges | null>,
+        applyChanges: (changes: {
+            changes: [string, string][];
+            sequences: [string, number][];
+        }) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.applyChanges,
+                changes,
+            ) as Promise<void>,
+        restoreSequences: (
+            sequences: readonly (readonly [string, number | null])[],
+        ) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.restoreSequences,
+                sequences,
+            ) as Promise<void>,
         saveCopy: () =>
             ipcRenderer.invoke(
                 COLLAB_CHANNELS.saveCopy,

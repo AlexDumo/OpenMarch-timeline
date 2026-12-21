@@ -46,7 +46,25 @@ export type SubmittedEntry =
       }
     | { kind: "undo"; targetSeq: number; expectGroup: number }
     | { kind: "redo"; targetSeq: number; expectGroup: number }
-    | { kind: "replace"; byteHash: string; checksum: string };
+    | { kind: "replace"; byteHash: string; checksum: string }
+    | ChangesEntry;
+
+/**
+ * The row changes of one finished edit (council 2's verdict, step 1): SQLite changesets of the
+ * show's own tables, one per table, base64. Opaque to the referee, which only applies the
+ * compare-and-swap rule: accepted when no other client's entry came after `baseSeq`.
+ */
+export interface ChangesEntry {
+    kind: "changes";
+    /** What the edit is called, for the log and for notices */
+    label: string;
+    /** `[table, base64 changeset]`, in the order to apply them */
+    changes: [string, string][];
+    /** `sqlite_sequence` rows the edit moved, as `[table, seq]` */
+    sequences: [string, number][];
+    /** Set when the edit was the sender's own undo or redo */
+    history?: "undo" | "redo";
+}
 
 export interface OrderedEntry {
     seq: number;

@@ -174,6 +174,22 @@ function isValidSubmittedEntry(value: unknown): value is SubmittedEntry {
                 typeof value.checksum === "string" &&
                 value.checksum.length > 0
             );
+        case "changes":
+            return (
+                typeof value.label === "string" &&
+                Array.isArray(value.changes) &&
+                value.changes.every(
+                    (pair) =>
+                        Array.isArray(pair) &&
+                        pair.length === 2 &&
+                        typeof pair[0] === "string" &&
+                        typeof pair[1] === "string",
+                ) &&
+                Array.isArray(value.sequences) &&
+                (value.history === undefined ||
+                    value.history === "undo" ||
+                    value.history === "redo")
+            );
         default:
             return false;
     }
@@ -975,6 +991,30 @@ export class Session {
                         message:
                             "Replace upload is missing or does not match byteHash",
                     };
+                }
+            } else if (entry.kind === "changes") {
+                // Compare-and-swap: row changes are only right on the state they were made
+                // on. The sender's own earlier entries are in that state; anyone else's
+                // entry after `baseSeq` is not, so the sender must take it in and run its
+                // edit again
+                if (baseSeq > meta.head) {
+                    return {
+                        kind: "rejected",
+                        code: "malformed",
+                        message: `baseSeq ${baseSeq} is ahead of head ${meta.head}`,
+                    };
+                }
+                for (const other of this.store.listClients()) {
+                    if (
+                        other.clientId !== clientId &&
+                        other.lastSeq > baseSeq
+                    ) {
+                        return {
+                            kind: "rejected",
+                            code: "stale_base",
+                            message: `Changes were made on ${baseSeq}; another client's entry ${other.lastSeq} came after it`,
+                        };
+                    }
                 }
             }
 
