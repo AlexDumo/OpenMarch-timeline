@@ -167,6 +167,17 @@ class EndSession extends Error {
     }
 }
 
+/** A replace's file couldn't be downloaded: the referee may have dropped it with older log */
+class ReplaceFileMissing extends Error {
+    constructor(
+        readonly seq: number,
+        cause: unknown,
+    ) {
+        super(`Replace ${seq}'s file couldn't be downloaded`, { cause });
+        this.name = "ReplaceFileMissing";
+    }
+}
+
 // eslint-disable-next-line max-lines-per-function
 export class CollabEngine implements CollabEngineApi {
     private readonly host: CollabHost;
@@ -192,6 +203,11 @@ export class CollabEngine implements CollabEngineApi {
     private confirmed = 0;
     private head = 0;
     private lastClientSeq = 0;
+    /**
+     * The referee's `lastClientSeq` for this client at the last welcome: every submit at or below
+     * it was numbered at or before that welcome's head
+     */
+    private numberedAtWelcome = 0;
     /** The lowest clientSeq rejected while later submits were still out (§4 `out_of_order`) */
     private rejectedFloor: number | null = null;
     private pending: Pending[] = [];
@@ -585,6 +601,7 @@ export class CollabEngine implements CollabEngineApi {
         // A reconnect keeps its show while the referee still has everything after it (§7)
         else if (message.head < this.confirmed)
             await this.loadSnapshot(message.snapshot, "reordered");
+        this.numberedAtWelcome = message.lastClientSeq;
         if (rejoin) {
             this.lastClientSeq = Math.max(
                 this.lastClientSeq,
@@ -704,7 +721,13 @@ export class CollabEngine implements CollabEngineApi {
         asReload: boolean,
     ): Promise<void> {
         if (entry.entry.kind !== "replace") return;
-        const bytes = await this.download(entry.seq, entry.entry.byteHash);
+        let bytes: Uint8Array;
+        try {
+            bytes = await this.download(entry.seq, entry.entry.byteHash);
+        } catch (error) {
+            if (error instanceof EndSession) throw error;
+            throw new ReplaceFileMissing(entry.seq, error);
+        }
         await this.loadBytes(bytes, entry.seq, entry.entry.checksum);
         this.setBase(entry.seq, bytes);
         await this.refreshTops();
@@ -728,6 +751,19 @@ export class CollabEngine implements CollabEngineApi {
         if (this.failedOnce.has(entry.seq))
             throw new EndSession("entry_failed");
         this.failedOnce.add(entry.seq);
+        // A client that fell behind can be handed a replace whose file the referee has since
+        // dropped, together with the log before a newer snapshot: catch up from that snapshot
+        // instead (the referee answers `catchUpFromSnapshot`). If the entry comes back, its file
+        // is really missing and the second failure ends the session.
+        if (error instanceof ReplaceFileMissing) {
+            for (const seq of [...this.held.keys()])
+                if (seq >= entry.seq) this.held.delete(seq);
+            this.catchingUp = true;
+            this.catchUpOutstanding = false;
+            this.requestCatchUp();
+            this.changed();
+            return;
+        }
         await this.reload("diverged");
         await this.applyNext(entry);
     }
@@ -917,7 +953,10 @@ export class CollabEngine implements CollabEngineApi {
         await this.drainHeld();
         if (message.more || this.held.size > 0 || this.head > this.confirmed)
             this.requestCatchUp();
-        else this.catchingUp = false;
+        else {
+            this.catchingUp = false;
+            this.retireSnapshottedPending();
+        }
         this.settleReload();
     }
 
@@ -932,6 +971,23 @@ export class CollabEngine implements CollabEngineApi {
     }
 
     /* ------------------------------------------------------------------ reloads */
+
+    /**
+     * Caught up to the head: a submit the referee had numbered by the last welcome and that
+     * still hasn't come back was numbered at or before a snapshot this client loaded, so it is
+     * already in the show and will never come back as an entry. It is confirmed, without an undo
+     * group (ADR 0026 §7).
+     */
+    private retireSnapshottedPending(): void {
+        const before = this.pending.length;
+        this.pending = this.pending.filter(
+            (p) => !(p.sent && p.clientSeq <= this.numberedAtWelcome),
+        );
+        if (this.pending.length !== before)
+            this.log(
+                `${before - this.pending.length} own edit(s) arrived inside a snapshot`,
+            );
+    }
 
     private markPendingUnapplied(): void {
         for (const p of this.pending) {

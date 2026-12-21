@@ -183,7 +183,11 @@ describeDbTests("collaborative session hooks", (it) => {
         ]);
         const run = (id: string, p: unknown) =>
             runSessionCommand(
-                { id, params: p, context: { basic: false } },
+                {
+                    id,
+                    params: p,
+                    context: { basic: false, idSalt: expect.any(String) },
+                },
                 {
                     db,
                     lookup: (x) => commands.get(x),
@@ -222,7 +226,11 @@ describeDbTests("collaborative session hooks", (it) => {
         );
         expect(outcome.result).toMatchObject({ ok: true, summary: "Sent." });
         expect(router).toHaveBeenCalledWith(
-            { id: "testTag", params: { name: "x" }, context: { basic: true } },
+            {
+                id: "testTag",
+                params: { name: "x" },
+                context: { basic: true, idSalt: expect.any(String) },
+            },
             { surface: "person" },
         );
         expect(await tagCount(db)).toBe(0);

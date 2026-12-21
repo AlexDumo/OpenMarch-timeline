@@ -12,8 +12,8 @@ import {
 } from "./harness";
 
 /**
- * Independent review of the collaboration prototype: scenarios that should converge (ADR 0026)
- * and, at the time of writing, don't. Each test states the ADR behavior it expects.
+ * Clients that fall behind while the referee truncates its log (ADR 0026 §7, §9). Both were found
+ * by an independent review and failed before the engine handled them.
  */
 
 const pool = new HostPool();
@@ -52,7 +52,7 @@ const confirmedAt = (h: Harness, client: Client, seq: number) =>
     );
 
 betterSqliteTestWithProxy(
-    "review 1: a pending submit ordered before the log was truncated doesn't block its sender forever after a reconnect",
+    "a pending submit ordered before the log was truncated doesn't block its sender forever after a reconnect",
     async ({ task, marchersAndPages: _ }) => {
         const [a, b] = await start(task);
         const h = harness!;
@@ -97,7 +97,7 @@ betterSqliteTestWithProxy(
 );
 
 betterSqliteTestWithProxy(
-    "review 2: a client still behind when a replace's file is pruned catches up instead of leaving the session",
+    "a client still behind when a replace's file is pruned catches up instead of leaving the session",
     async ({ task, marchersAndPages: _ }) => {
         const [a, b, c] = await start(task, ["A", "B", "C"]);
         const h = harness!;
