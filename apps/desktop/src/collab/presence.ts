@@ -48,6 +48,19 @@ export interface PresenceStateV1 {
     readonly activity: PresenceActivity;
     /** The clientId of the person they follow, if anyone */
     readonly following: string | null;
+    /**
+     * The performers they are working on (a soft claim, `collab/claims`): their selection, and for
+     * ~10 s after an edit the performers it touched. Absent when they have none
+     */
+    readonly claim?: {
+        readonly ids: readonly number[];
+        readonly count: number;
+    };
+    /**
+     * They are changing counts, tempo, page lengths or the music now: others pause their edits
+     * until it clears (`collab/claims/timelinePause`). Absent when they aren't
+     */
+    readonly busy?: { readonly what: "timing" };
 }
 
 export type PresenceActivity = "active" | "idle" | "away";
@@ -158,6 +171,11 @@ export function parsePresence(raw: unknown): PresenceStateV1 | null {
             ? clamp(raw.speed, MIN_SPEED, MAX_SPEED)
             : undefined;
     const view = parseView(raw.view);
+    const claim = parseSelection(raw.claim);
+    const busy =
+        isRecord(raw.busy) && raw.busy.what === "timing"
+            ? ({ what: "timing" } as const)
+            : undefined;
     return {
         v: 1,
         time,
@@ -176,6 +194,8 @@ export function parsePresence(raw: unknown): PresenceStateV1 | null {
             raw.following.length <= MAX_CLIENT_ID
                 ? raw.following
                 : null,
+        ...(isRecord(raw.claim) && claim.count > 0 ? { claim } : {}),
+        ...(busy ? { busy } : {}),
     };
 }
 

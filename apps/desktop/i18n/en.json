@@ -625,6 +625,16 @@
             "ended": "The session has ended. Use Save a copy… to keep the show.",
             "tooLarge": "This change is too large to share in the session.",
             "failed": "This change couldn't be made in the session."
+        },
+        "claims": {
+            "sections": "{name} has {sections}",
+            "performers": "{name} · {count, plural, one {# performer} other {# performers}}",
+            "andList": "{first} and {last}",
+            "promptTitle": "{name} {count, plural, one {is} other {are}} editing these performers.",
+            "promptBody": "Your change may undo theirs. You can edit anyway; they'll see your change when it lands.",
+            "editAnyway": "Edit anyway",
+            "changingCounts": "{name} is changing counts…",
+            "turnedBack": "Your move was turned back. Do it again."
         }
     },
     "colorPicker": {

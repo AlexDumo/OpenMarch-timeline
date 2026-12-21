@@ -16,6 +16,23 @@ import {
 } from "./sessionGuard";
 import { collabWritePolicy } from "./writePolicy";
 import { createEngineTransport, type CollabSocketIpc } from "./wsTransport";
+import { db } from "@/global/database/db";
+import { useSelectedMarchersStore } from "@/stores/SelectedMarchersStore";
+import { browserTimers } from "../presence/presencePublisher";
+import { getCollabRoster } from "../presence/collabPresenceStore";
+import { createEditGate } from "../claims/editGate";
+import {
+    askClaim,
+    currentGateWrite,
+    currentOthersClaims,
+    noteGateWrite,
+    busyRecently,
+    noteLocalEdit,
+    setActiveEditGate,
+    setOwnBusy,
+    useClaimsStore,
+} from "../claims/claimsStore";
+import { TIMING_CHANGED, timingFingerprint } from "../claims/timing";
 
 /**
  * Runs the open show's collaborative session in this window (ADR 0026): builds the host, starts
@@ -42,6 +59,11 @@ export function sessionRefusal(reason: string, t: Translate): CommandResult {
     switch (reason) {
         case "ended":
             return refuse("not_ready", t("collab.refusal.ended"));
+        case TIMING_CHANGED:
+            return refuse("busy", t("collab.claims.turnedBack"));
+        case "claim_cancelled":
+            // The person chose Cancel at "Sam is editing these performers.": nothing to say
+            return refuse("edit_refused", "");
         case "not_shareable":
             return refuse("edit_refused", t("collab.notAvailable"));
         case "too_large":
@@ -69,6 +91,7 @@ function endIsolation(): void {
 }
 
 /** Starts the session for `info`; returns the stop */
+// eslint-disable-next-line max-lines-per-function
 export function startSessionRuntime(
     info: CollabSessionInfo,
     { ipc, notify, refuse: refused, t }: SessionRuntimeOptions,
@@ -94,11 +117,37 @@ export function startSessionRuntime(
     });
     useCollabStore.getState().setSession(info, engine);
 
+    // Others' claims ask before an edit of their performers, and someone changing the timing
+    // holds this window's edits for a moment (collab/claims)
+    const gate = createEditGate({
+        engine,
+        othersBusy: () => useClaimsStore.getState().busyBy,
+        onOthersChange: (listener) => useClaimsStore.subscribe(listener),
+        setOwnBusy,
+        fingerprint: () => timingFingerprint(db),
+        editedIds: () =>
+            useSelectedMarchersStore
+                .getState()
+                .selectedMarchers.map((marcher) => marcher.id),
+        othersClaims: () => currentOthersClaims(getCollabRoster()),
+        askClaim,
+        noteEdit: noteLocalEdit,
+        currentWrite: currentGateWrite,
+        timers: browserTimers,
+    });
+    setActiveEditGate(gate);
+    stops.push(() => {
+        setActiveEditGate(null);
+        setOwnBusy(false);
+        useClaimsStore.getState().prompt?.answer(false);
+    });
+
     // Writing commands go to the engine; writes that aren't commands are replaced or blocked
     // (docs/collaboration/write-policy.md). A blocked one says so where it was tried
     stops.push(
-        startSessionHooks(engine, {
+        startSessionHooks(gate, {
             policy: (funcName) => {
+                noteGateWrite(funcName);
                 const policy = collabWritePolicy(funcName);
                 if (policy === "block") refused(funcName);
                 return policy;
@@ -112,7 +161,22 @@ export function startSessionRuntime(
             .getState()
             .setEngineState(engine.status(), engine.members());
     stops.push(engine.subscribe(publish));
-    stops.push(engine.onNotice(notify));
+    // A replace refused because someone changed the timing just then is a move turned back
+    stops.push(
+        engine.onNotice((notice) =>
+            notify(
+                notice.kind === "rejected" &&
+                    notice.code === "stale_base" &&
+                    busyRecently()
+                    ? {
+                          kind: "refused",
+                          reason: TIMING_CHANGED,
+                          label: notice.label,
+                      }
+                    : notice,
+            ),
+        ),
+    );
     // Undo and redo are the session's (ADR 0026 §6): only your own newest change, while it is
     // still on top; the engine sends them as entries
     stops.push(

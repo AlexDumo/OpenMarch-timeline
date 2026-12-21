@@ -29,6 +29,7 @@ import {
     useFollowStore,
 } from "./follow";
 import { remotePlayheadBeat } from "./remotePlayhead";
+import { useClaimsStore, watchBusy } from "@/collab/claims/claimsStore";
 import type { PresenceEngine, PresenceRoster } from "./presenceRoster";
 
 /** How often following checks your timeline against theirs, besides on every change */
@@ -54,6 +55,8 @@ export function usePresenceHost(
     usePublishPresence(engine, clockRef, pagesRef, changedRef);
     useFollowEnding(roster);
     useFollowTimeline(roster, clockRef);
+    // Someone else changing the timing dims the field and holds edits (collab/claims)
+    useEffect(() => watchBusy(roster), [roster]);
 
     // A new tempo map or page list can change the page you're on
     useEffect(() => {
@@ -92,6 +95,7 @@ function usePublishPresence(
             useFieldViewStore.subscribe(changed),
             useFollowStore.subscribe(changed),
             localFieldPointer.subscribe(changed),
+            useClaimsStore.subscribe(changed),
         ];
         const onInput = () => activity.input();
         const onVisibility = () => activity.setHidden(document.hidden);
