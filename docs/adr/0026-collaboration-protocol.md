@@ -95,6 +95,10 @@ are opaque `{ id, params }` pairs to it, and presence is opaque JSON.
     asked for (§7).
   - `PUT /sessions/:sessionId/uploads/:clientId/:clientSeq?token=…` uploads the file of a
     `replace` (§9). An upload no entry names is deleted after 10 minutes.
+  - `GET /sessions/:sessionId?token=…` (the join preflight) returns the show name and the pinned
+    `appVersion` and `fileVersion` (§11).
+  - Both `PUT`s answer `200 { byteHash, size }`, so the client can check what arrived.
+- At most 64 clients per session (a server option); one more is refused with `session_full`.
 - Every client message has `type` and `v: 1` (protocol version). Another version is refused with
   `protocol_mismatch`.
 - The referee sends `{ type: "head", head }` every 10 s on each socket (and answers a text
@@ -207,6 +211,7 @@ type ServerMessage =
     | { type: "head"; head: number }
     | { type: "snapshotRequest"; seq: number } // §7
     | { type: "reload"; reason: "diverged"; seq: number } // §8
+    | { type: "replaceRequest"; seq: number; reason: "diverged" } // §8: upload the whole show
     | { type: "members"; members: Member[] }
     | { type: "presence"; clientId: string; state: unknown } // relayed as is
     | { type: "error"; code: "malformed" | "too_large" | "rate_limited"; message: string };
@@ -263,6 +268,10 @@ under one **session lock** (§5.1). For each received entry:
 - A `rejected` for an applied pending submit: drop it from pending, reload, and tell the person
   (`stale_base` and `not_newest_step` have their own messages; anything else: "Your last change
   couldn't be sent and was undone").
+- Submits are pipelined, so after one is rejected the referee answers every later one from the
+  same client with `out_of_order` (its `lastClientSeq` didn't move). The client drops those too,
+  waits until nothing it sent is outstanding, and numbers its next submit from the rejected
+  `clientSeq` again.
 
 **A command that refuses** when it runs (a typed refusal from its own checks, or `NothingChanged`)
 is a no-op on every client, because every client refuses it from the same state. It keeps its
@@ -306,6 +315,10 @@ keeps a local copy.
   confirmed or rejected. The person may see their edit land a moment later, on top of the other
   person's.
 - The reload keeps the person's view (page, playhead, selection of ids that still exist).
+- Loading a snapshot (on join, reload or `replace`) opens the file as it is: no migrations and
+  none of the data moves the app runs when it opens a show (default rows, figure baking,
+  undo-trigger setup, change-log clearing). Those would write rows other clients never wrote. The
+  session copy lives in `userData/collab/<sessionId>/show.dots` and is opened directly.
 
 ### 6. Undo and redo
 
@@ -377,9 +390,10 @@ checksum, byteHash }`. With an applied pending submit at that moment, it doesn't
 
 - The referee keeps the first checksum it receives for a seq. When a later one differs, it sends
   `reload { reason: "diverged", seq }` to **every** client that reported for that seq and clears
-  the recorded value. If the next checkpoint after that disagrees again, it asks the client that
-  joined first to upload its whole show as a `replace` and orders it, which forces everyone onto
-  one show. Every mismatch is logged with both values.
+  the recorded value. If the next checkpoint after that disagrees again, it sends
+  `replaceRequest { seq, reason: "diverged" }` to the client that joined first, which uploads its
+  whole show and submits it as a `replace` (§9); once ordered, it forces everyone onto one show.
+  Every mismatch is logged with both values.
 
 ### 9. Writes that aren't commands: `replace`
 
@@ -419,7 +433,10 @@ change history in place (`amendLatestUndoEntry`, `flattenUndoGroupsAbove`).
 - At most 30 presence messages a second per client; extra ones are dropped (newest wins). Each
   state is at most 8 KiB.
 - The state's shape belongs to the app and is versioned with it (the session pins the app
-  version). Collaboration v1's shape is in `apps/desktop/src/collab/presence.ts`.
+  version). Collaboration v1's shape is in `apps/desktop/src/collab/presence.ts`. Time in it is
+  in beats plus the page's id (not seconds), so a tempo change by someone else moves everyone's
+  marker with the music; a playing client also sends its speed so others can draw its playhead
+  moving between messages. Clocks aren't corrected between machines in v1.
 
 ### 11. Versions
 
@@ -429,6 +446,9 @@ change history in place (`amendLatestUndoEntry`, `flattenUndoGroupsAbove`).
   (no reconnect loop). The app says: "This session needs OpenMarch {version}. You have {yours}.
   Update OpenMarch to join." (or, for a newer app: "This session was started with an older
   OpenMarch. Ask whoever started it to start a new one.").
+- The joiner doesn't know the file version before it has the show, so it asks first: a `GET`
+  of the session (the join link's preflight) returns `appVersion` and `fileVersion`, and the
+  client joins with those. A `version_mismatch` after that is final.
 - No migrations happen during a session.
 
 ### 12. What the referee stores, and restarts
@@ -455,7 +475,10 @@ A command is safe in a session only if its write depends on nothing but its para
 show as it is inside its transaction:
 
 - no clocks, random numbers or UUIDs in what it writes (an id or random value it needs is a
-  parameter, or comes from a generator seeded by the entry's `sessionId:seq`);
+  parameter, comes from a generator seeded by the entry's `sessionId:seq`, or is derived from
+  the show itself, like `freshPointId` picking the first id not taken);
+- no refusals that depend on this client's view: isolation (ADR 0022) ends when a session starts,
+  and an edit that isolation would refuse is refused on the sender before it is sent;
 - no reads of the selection, the playhead, settings, the window, the locale or any store, inside
   `run` (those belong in `fromSelection` or in parameters);
 - no text from the app's language written into the show (default names are parameters);
