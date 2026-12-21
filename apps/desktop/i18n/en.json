@@ -513,6 +513,24 @@
             "tokenRequired": "Couldn't confirm your sign-in. Check your connection and try again."
         }
     },
+    "collab": {
+        "presence": {
+            "people": "People in this session",
+            "follow": "Follow {name}",
+            "stopFollowing": "Stop following {name}",
+            "onPage": "Page {page}",
+            "playing": "Playing",
+            "idle": "Idle",
+            "away": "Away",
+            "disconnected": "Not connected",
+            "selected": "{count} selected",
+            "more": "{count} more people",
+            "moreShort": "+{count}",
+            "following": "Following {name}",
+            "stop": "Stop",
+            "pageBadge": "p.{page}"
+        }
+    },
     "colorPicker": {
         "discard": "Discard",
         "removeSetting": "Remove setting",

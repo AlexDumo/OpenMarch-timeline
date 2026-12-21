@@ -77,6 +77,7 @@ import { prefersReducedMotion } from "@/components/timeline/reducedMotion";
 import ClearOfFinger from "./ClearOfFinger";
 import { spotlightOpacity } from "@/field/fieldSpotlight";
 import { useFieldSpotlight } from "@/field/useFieldSpotlight";
+import { FieldPresence } from "@/collab/presence/FieldPresence";
 
 /** The selection border width, in CSS px. */
 const BOX_WIDTH = 2;
@@ -366,6 +367,7 @@ export default function FieldOverlay({
                 <SplitMark />
             </svg>
             <AgentHighlightBadge marchers={marchers} items={items} />
+            <FieldPresence marchers={marchers} />
             {modeDrawing?.tip && (
                 <ModeTip tip={modeDrawing.tip} touch={touch} />
             )}
