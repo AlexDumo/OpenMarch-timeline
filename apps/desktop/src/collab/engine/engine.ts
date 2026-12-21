@@ -6,7 +6,9 @@ import {
     MAX_PRESENCE_PER_SECOND,
     PROTOCOL_VERSION,
     type ClientMessage,
+    type CommentOp,
     type Member,
+    type SessionComment,
     type OrderedEntry,
     type ServerMessage,
     type SnapshotRef,
@@ -15,6 +17,7 @@ import {
 import { byteHash as sha256Hex } from "../checksum";
 import { SessionLock } from "./lock";
 import type {
+    CollabCommentsApi,
     CollabEngineApi,
     CollabHost,
     CollabMember,
@@ -179,7 +182,7 @@ class ReplaceFileMissing extends Error {
 }
 
 // eslint-disable-next-line max-lines-per-function
-export class CollabEngine implements CollabEngineApi {
+export class CollabEngine implements CollabEngineApi, CollabCommentsApi {
     private readonly host: CollabHost;
     private readonly clock: EngineClock;
     private readonly lock = new SessionLock();
@@ -232,6 +235,12 @@ export class CollabEngine implements CollabEngineApi {
 
     private memberList: Member[] = [];
     private readonly presenceBy = new Map<string, unknown>();
+    /** Comments, by id, as the referee last sent them (council-3 comments track) */
+    private readonly commentBy = new Map<string, SessionComment>();
+    private commentsCache: readonly SessionComment[] | null = null;
+    private readonly commentRefusalListeners = new Set<
+        (refusal: { commentId: string; code: string }) => void
+    >();
     private presenceLatest: { state: unknown } | null = null;
     private presenceTimer: unknown = null;
     private lastPresenceAt = -Infinity;
@@ -417,6 +426,27 @@ export class CollabEngine implements CollabEngineApi {
         }));
     }
 
+    comments(): readonly SessionComment[] {
+        this.commentsCache ??= [...this.commentBy.values()].sort(
+            (a, b) => a.at - b.at || a.id.localeCompare(b.id),
+        );
+        return this.commentsCache;
+    }
+
+    sendComment(op: CommentOp): "sent" | "offline" | "ended" {
+        if (this.ended) return "ended";
+        if (!this.socketOpen || !this.transport) return "offline";
+        this.send({ type: "comment", v: PROTOCOL_VERSION, op });
+        return "sent";
+    }
+
+    onCommentRefused(
+        listener: (refusal: { commentId: string; code: string }) => void,
+    ): () => void {
+        this.commentRefusalListeners.add(listener);
+        return () => this.commentRefusalListeners.delete(listener);
+    }
+
     subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
         return () => this.listeners.delete(listener);
@@ -574,6 +604,21 @@ export class CollabEngine implements CollabEngineApi {
             case "presence":
                 this.presenceBy.set(message.clientId, message.state);
                 break;
+            case "comment":
+                this.commentBy.set(message.comment.id, message.comment);
+                this.commentsCache = null;
+                break;
+            case "commentDeleted":
+                this.commentBy.delete(message.commentId);
+                this.commentsCache = null;
+                break;
+            case "commentRefused":
+                for (const listener of [...this.commentRefusalListeners])
+                    listener({
+                        commentId: message.commentId,
+                        code: message.code,
+                    });
+                break;
             case "error":
                 this.log(`The referee said ${message.code}`, message.message);
                 break;
@@ -588,6 +633,13 @@ export class CollabEngine implements CollabEngineApi {
         this.reconnectAttempt = 0;
         this.memberList = message.members;
         this.presenceBy.clear();
+        // The welcome carries every comment: it replaces what this client had (a rejoin too)
+        if (message.comments) {
+            this.commentBy.clear();
+            for (const comment of message.comments)
+                this.commentBy.set(comment.id, comment);
+            this.commentsCache = null;
+        }
         for (const { clientId, state } of message.presence)
             if (clientId !== this.options.clientId)
                 this.presenceBy.set(clientId, state);

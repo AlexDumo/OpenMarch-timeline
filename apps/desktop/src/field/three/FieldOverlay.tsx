@@ -78,6 +78,7 @@ import ClearOfFinger from "./ClearOfFinger";
 import { spotlightOpacity } from "@/field/fieldSpotlight";
 import { useFieldSpotlight } from "@/field/useFieldSpotlight";
 import { FieldPresence } from "@/collab/presence/FieldPresence";
+import { FieldComments } from "@/collab/comments/FieldComments";
 
 /** The selection border width, in CSS px. */
 const BOX_WIDTH = 2;
@@ -368,6 +369,7 @@ export default function FieldOverlay({
             </svg>
             <AgentHighlightBadge marchers={marchers} items={items} />
             <FieldPresence marchers={marchers} />
+            <FieldComments />
             {modeDrawing?.tip && (
                 <ModeTip tip={modeDrawing.tip} touch={touch} />
             )}

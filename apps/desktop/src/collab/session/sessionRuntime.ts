@@ -6,6 +6,7 @@ import { useIsolationPlanStore } from "@/timeline/timelineIsolationPlan";
 import type { CollabNotice } from "../engine/contract";
 import { createCollabEngine } from "../engine/engine";
 import { startSessionHooks } from "../engine/sessionWiring";
+import { connectCollabComments } from "../comments/commentsStore";
 import { connectCollabPresence } from "../presence/collabPresenceStore";
 import { createAppHost, type AppHostIpc } from "./appHost";
 import { useCollabStore } from "./collabStore";
@@ -127,6 +128,9 @@ export function startSessionRuntime(
     // Presence (who is where) reads the engine's members and sends this window's state
     connectCollabPresence(engine);
     stops.push(() => connectCollabPresence(null));
+    // Comments (session data in the referee, not the show) read and send through the engine
+    connectCollabComments(engine, info.clientId);
+    stops.push(() => connectCollabComments(null));
     publish();
     void engine.start().catch((error: unknown) => {
         console.error("Collaboration: the session didn't start", error);
