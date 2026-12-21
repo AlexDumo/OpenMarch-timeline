@@ -207,4 +207,41 @@ describe("DurableObjectSessionStore (SQLite schema, chunking, and restart)", () 
             close();
         }
     });
+    it("keeps a watcher's role across a restart, and adds the role column to an older clients table", () => {
+        const { storage, close } = createSqliteDoStorage();
+        try {
+            // A clients table from before watch-only seats
+            storage.sql.exec(`CREATE TABLE clients (
+                client_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                color INTEGER NOT NULL,
+                joined_at INTEGER NOT NULL,
+                last_client_seq INTEGER NOT NULL,
+                last_seq INTEGER NOT NULL,
+                left_flag INTEGER NOT NULL DEFAULT 0
+            )`);
+            storage.sql.exec(
+                "INSERT INTO clients VALUES ('old', 'Old', 0, 1, 0, 0, 0)",
+            );
+            const store = new DurableObjectSessionStore(storage);
+            store.initSchema();
+            expect(store.getClient("old")?.role).toBeUndefined();
+            store.putClient({
+                clientId: "dana",
+                name: "Dana",
+                color: 1,
+                joinedAt: 2,
+                lastClientSeq: 0,
+                lastSeq: 0,
+                left: false,
+                role: "watch",
+            });
+            const again = new DurableObjectSessionStore(storage);
+            again.initSchema();
+            expect(again.getClient("dana")?.role).toBe("watch");
+            expect(again.getClient("old")?.role).toBeUndefined();
+        } finally {
+            close();
+        }
+    });
 });

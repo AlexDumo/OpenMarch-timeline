@@ -1,4 +1,8 @@
-import { MAX_CHUNK_BYTES, type OrderedEntry } from "./protocol";
+import {
+    MAX_CHUNK_BYTES,
+    type MemberRole,
+    type OrderedEntry,
+} from "./protocol";
 
 export interface PendingSnapshotRequest {
     seq: number;
@@ -29,6 +33,8 @@ export interface StoredClient {
     lastClientSeq: number;
     lastSeq: number;
     left: boolean;
+    /** What the client joined to do; absent means `edit` */
+    role?: MemberRole;
 }
 
 export interface StoredSnapshot {

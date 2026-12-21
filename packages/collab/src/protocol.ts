@@ -58,12 +58,21 @@ export interface OrderedEntry {
     entry: SubmittedEntry;
 }
 
+/**
+ * What a member joined to do: `edit` (the default when a join names none) or `watch` (a watch-only
+ * seat: the referee sends it everything but numbers none of its entries). Chosen at join and
+ * reported by the client; there are no accounts behind it.
+ */
+export type MemberRole = "edit" | "watch";
+
 export interface Member {
     clientId: string;
     user: { name: string };
     color: number;
     joinedAt: number;
     connected: boolean;
+    /** Absent means `edit` */
+    role?: MemberRole;
 }
 
 export interface SnapshotRef {
@@ -81,6 +90,8 @@ export type ClientMessage =
           appVersion: string;
           fileVersion: string;
           user: { name: string };
+          /** Absent means `edit` */
+          role?: MemberRole;
       }
     | {
           type: "submit";
@@ -110,7 +121,9 @@ export type RejectionCode =
     | "out_of_order"
     | "too_large"
     | "rate_limited"
-    | "malformed";
+    | "malformed"
+    /** The submitter joined as a watcher: it may not edit */
+    | "watch_only";
 
 export type ServerMessage =
     | {

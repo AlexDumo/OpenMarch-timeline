@@ -92,6 +92,7 @@ async function joinClient(
         name?: string;
         appVersion?: string;
         fileVersion?: string;
+        role?: "edit" | "watch";
     },
 ): Promise<TestClient> {
     const client = await connectClient(referee, sessionId, token);
@@ -102,6 +103,7 @@ async function joinClient(
         appVersion: opts.appVersion ?? "0.2.0",
         fileVersion: opts.fileVersion ?? "21",
         user: { name: opts.name ?? opts.clientId },
+        ...(opts.role ? { role: opts.role } : {}),
     });
     return client;
 }
@@ -1353,5 +1355,122 @@ describe("Collaboration referee (ADR 0026)", () => {
         expect(multiChunks[1]!.byteLength).toBe(MAX_CHUNK_BYTES);
         expect(multiChunks[2]!.byteLength).toBe(7);
         expect(Buffer.compare(concatChunks(multiChunks), multi)).toBe(0);
+    });
+    it("refuses every entry from a watcher with watch_only, numbers nothing, and still sends it everything else", async () => {
+        const fakeClock = createFakeClock(80_000);
+        const referee = createInMemoryReferee({
+            clock: fakeClock.clock,
+            random: createDeterministicRandom(7),
+        });
+        const { sessionId, token } = await referee.createSession(
+            new Uint8Array([1, 2, 3]),
+            makeDefaultHeaders(),
+        );
+        const alex = await joinClient(referee, sessionId, token, {
+            clientId: "alex",
+            name: "Alex",
+        });
+        const dana = await joinClient(referee, sessionId, token, {
+            clientId: "dana",
+            name: "Dana",
+            role: "watch",
+        });
+        const welcome = dana.messages[0] as Extract<
+            ServerMessage,
+            { type: "welcome" }
+        >;
+        expect(welcome.type).toBe("welcome");
+        expect(welcome.members.map((m) => [m.clientId, m.role])).toEqual([
+            ["alex", undefined],
+            ["dana", "watch"],
+        ]);
+        const membersForAlex = alex.messages.find(
+            (m): m is Extract<ServerMessage, { type: "members" }> =>
+                typeof m !== "string" && m.type === "members",
+        );
+        expect(membersForAlex?.members[1]?.role).toBe("watch");
+        alex.drain();
+        dana.drain();
+
+        const store = referee.getStore(sessionId)!;
+        const before = {
+            head: store.getMeta()!.head,
+            entries: store.getEntriesFrom(1, 100).length,
+            dana: store.getClient("dana"),
+        };
+        for (const [clientSeq, entry] of [
+            [
+                1,
+                {
+                    kind: "command",
+                    command: { id: "movePerformers", params: { dx: 2 } },
+                },
+            ],
+            [1, { kind: "undo", targetSeq: 1, expectGroup: 1 }],
+            [1, { kind: "replace", byteHash: "ab", checksum: "cd" }],
+        ] as const)
+            dana.conn.send({
+                type: "submit",
+                v: 1,
+                clientSeq,
+                baseSeq: 0,
+                entry,
+            });
+        const refused = dana.drain();
+        expect(refused).toHaveLength(3);
+        for (const message of refused)
+            expect(message).toMatchObject({
+                type: "rejected",
+                clientSeq: 1,
+                code: "watch_only",
+            });
+        // Nothing changed: no entry, no head, nobody else heard anything
+        expect(store.getMeta()!.head).toBe(before.head);
+        expect(store.getEntriesFrom(1, 100)).toHaveLength(before.entries);
+        expect(store.getClient("dana")).toEqual(before.dana);
+        expect(alex.drain()).toEqual([]);
+
+        // The editor's entries, presence and heads still reach the watcher
+        alex.conn.send({
+            type: "submit",
+            v: 1,
+            clientSeq: 1,
+            baseSeq: 0,
+            entry: {
+                kind: "command",
+                command: { id: "movePerformers", params: { dx: 4 } },
+            },
+        });
+        alex.conn.send({ type: "presence", v: 1, state: { page: 3 } });
+        const seen = dana.drain();
+        expect(seen).toContainEqual(
+            expect.objectContaining({
+                type: "ordered",
+                entry: expect.objectContaining({ seq: 1, clientId: "alex" }),
+            }),
+        );
+        expect(seen).toContainEqual({
+            type: "presence",
+            clientId: "alex",
+            state: { page: 3 },
+        });
+        // A watcher's presence still goes out (the editor sees who watches where)
+        dana.conn.send({ type: "presence", v: 1, state: { page: 1 } });
+        expect(alex.drain()).toContainEqual(
+            expect.objectContaining({ type: "presence", clientId: "dana" }),
+        );
+        // Catch-up works for a watcher
+        dana.conn.send({ type: "catchUp", v: 1, fromSeq: 1 });
+        expect(dana.drain()).toContainEqual(
+            expect.objectContaining({ type: "catchUp", head: 1 }),
+        );
+        // An unknown role is malformed, not silently an editor
+        const odd = await joinClient(referee, sessionId, token, {
+            clientId: "odd",
+            role: "admin" as never,
+        });
+        expect(odd.drain()).toEqual([
+            expect.objectContaining({ type: "error", code: "malformed" }),
+        ]);
     });
 });
