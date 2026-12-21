@@ -276,14 +276,15 @@ async function makeCreate(request: unknown): Promise<CollabFlowResult> {
         });
         return await d.withOpenLock(async () => {
             const dir = sessionDir(d.userData(), created.link.sessionId);
-            // The copy moves to the session's folder (closed while it moves)
+            // The engine's first download of snapshot 0 is this file
+            await writeFileAtomic(snapshotFile(pending.dir, 0), bytes);
+            // The copy moves to the session's folder. Synchronous from the close to the open, so
+            // no query from the renderer lands on a closed show
             DatabaseServices.closeDatabase();
-            await fs.promises.rm(dir, { recursive: true, force: true });
-            await fs.promises.rename(pending.dir, dir);
+            fs.rmSync(dir, { recursive: true, force: true });
+            fs.renameSync(pending.dir, dir);
             const show = path.join(dir, SESSION_SHOW_FILE);
             openInPlace(show);
-            // The engine's first download of snapshot 0 is this file
-            await writeFileAtomic(snapshotFile(dir, 0), bytes);
             reloadAsSession({
                 sessionId: created.link.sessionId,
                 origin: created.link.origin,
@@ -359,13 +360,7 @@ async function join(request: unknown): Promise<CollabFlowResult> {
                 message: "The downloaded show doesn't match its hash",
             };
         return await d.withOpenLock(async () => {
-            // The person's show: published and released first (they may cancel)
-            if (DatabaseServices.getDbPath()) {
-                if (!(await d.endWorkingCopy("collab")))
-                    return { ok: false, kind: "cancelled" } as const;
-                DatabaseServices.closeDatabase();
-            }
-            d.closeView3dWindow();
+            // The session's files first, so nothing below can fail after the person's show closed
             const dir = sessionDir(d.userData(), link.sessionId);
             await fs.promises.rm(dir, { recursive: true, force: true });
             const show = path.join(dir, SESSION_SHOW_FILE);
@@ -374,7 +369,31 @@ async function join(request: unknown): Promise<CollabFlowResult> {
                 snapshotFile(dir, welcome.snapshot.seq),
                 bytes,
             );
-            openInPlace(show);
+            // The renderer's reads wait out the switch instead of failing on a closed show
+            const suspension = DatabaseServices.suspendSqlProxy(
+                "a collaborative session is opening",
+            );
+            try {
+                // The person's show: published and released first (they may cancel)
+                if (DatabaseServices.getDbPath()) {
+                    if (!(await d.endWorkingCopy("collab"))) {
+                        removeSessionDir(dir);
+                        return { ok: false, kind: "cancelled" } as const;
+                    }
+                    DatabaseServices.closeDatabase();
+                }
+                d.closeView3dWindow();
+                try {
+                    openInPlace(show);
+                } catch (error) {
+                    // Nothing is open now: back to the launch page, which says why
+                    removeSessionDir(dir);
+                    need().getWindow()?.webContents.reload();
+                    throw error;
+                }
+            } finally {
+                DatabaseServices.resumeSqlProxy(suspension);
+            }
             reloadAsSession({
                 sessionId: link.sessionId,
                 origin: link.origin,
