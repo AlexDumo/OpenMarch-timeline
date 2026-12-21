@@ -13,6 +13,7 @@ import type { XY } from "@/pathways/orderSweep";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
 import { refuse, succeed } from "./runCommand";
 import { whenSchema } from "./when";
+import { isolationFor } from "./sessionReads";
 import { writeStep } from "./writeStep";
 import {
     performerIds,
@@ -79,7 +80,12 @@ async function runSetMarcherOrder(
     const at = new Map<number, XY>();
     for (const id of sorted) {
         try {
-            const [x, y] = editingPositionAt(settled.resolver, id, beat);
+            const [x, y] = editingPositionAt(
+                settled.resolver,
+                id,
+                beat,
+                isolationFor(ctx),
+            );
             at.set(id, { x, y });
         } catch {
             // Not in the show at this beat

@@ -10,11 +10,11 @@ import {
     trailDragRefusalFor,
     type TrailDragInput,
 } from "@/db-functions/timelineTrailDrag";
-import { isBasicMode } from "@/stores/EditorModeStore";
 import { followWindowIn } from "@/pathways/followTool";
 import { groupMoveAt } from "@/pathways/pathTarget";
 import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
 import type { TimelineText } from "@/timeline/timelineText";
+import { isBasicFor } from "./mode";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import { resolveWhen, targetOf, whenSchema, type ResolvedWhen } from "./when";
@@ -143,7 +143,7 @@ async function followInput(
         return timelineRefusal(new TimelineEditRefusedError("noTimeline"));
     // The window Follow drags a trail in: the page, as the tool takes it from the start flag and
     // the playhead (in Basic, the page box at the playhead)
-    const window = followWindowIn({ selection, pageBoxes }, isBasicMode());
+    const window = followWindowIn({ selection, pageBoxes }, isBasicFor(ctx));
     if (!window)
         return refuse(
             "edit_refused",
@@ -158,7 +158,7 @@ async function followInput(
             tolgee.t("commands.setFollow.leaderNotInLine"),
             { param: "leader", ids: [leader] },
         );
-    const field = await fieldProperties();
+    const field = await fieldProperties(ctx);
     const settled = await settledResolver();
     if ("refusal" in settled) return settled.refusal;
     const { resolver } = settled;
@@ -218,7 +218,7 @@ async function runSetFollow(
     params: SetFollowParams,
     ctx: CommandContext,
 ): Promise<CommandResult> {
-    const resolved = await resolveWhen(params.when, ctx.db);
+    const resolved = await resolveWhen(params.when, ctx.db, ctx.surface);
     if ("refusal" in resolved) return resolved.refusal;
     const at = targetOf(resolved);
     const input = await followInput(params, resolved, ctx);

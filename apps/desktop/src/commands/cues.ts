@@ -4,6 +4,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { queryClient } from "@/global/queryClient";
 import { schema } from "@/global/database/db";
 import { idSchema } from "@/agents/agentIds";
+import { agentText } from "@/agents/agentText";
 import { showRevision } from "@/agents/showRevision";
 import { transactionWithHistory } from "@/db-functions/history";
 import {
@@ -44,7 +45,11 @@ import type Page from "@/global/classes/Page";
 import { atSchema, momentOfIndex, resolveAt, type CueMoment } from "./cueAt";
 import { refuse, succeed } from "./runCommand";
 import type { CommandRefusal, CommandResult } from "./result";
-import type { CommandContext, CommandDefinition } from "./types";
+import type {
+    CommandContext,
+    CommandDefinition,
+    CommandSurface,
+} from "./types";
 
 /**
  * Cue commands for agents (fork #1600 plan, step "Cues"; ADR 0015): **set_equipment**,
@@ -179,13 +184,25 @@ const words: LabelWords = {
     performers: (n) => tolgee.t("cues.label.performers", { count: n }),
 };
 
-/** A cue's label for these performers, as the person's cue commands name them */
-const labelIn = (show: CueShow) => (ids: readonly number[]) =>
-    describePerformers({
-        ids,
-        marchers: show.marchers.filter((m) => m.type !== "item"),
-        words,
-    });
+/**
+ * The same words in English: a session entry writes its label on every client, whatever language
+ * each person uses (ADR 0026 §13), so its count ("12 performers") is written in one language
+ */
+const sessionWords: LabelWords = {
+    performers: (n) => agentText("cues.label.performers", { count: n }),
+};
+
+/**
+ * A cue's label for these performers, as the person's cue commands name them. Stored in the
+ * show (`cues.label`), so a session entry words its count fallback in English (`sessionWords`)
+ */
+const labelIn =
+    (show: CueShow, surface: CommandSurface) => (ids: readonly number[]) =>
+        describePerformers({
+            ids,
+            marchers: show.marchers.filter((m) => m.type !== "item"),
+            words: surface === "session" ? sessionWords : words,
+        });
 
 /**
  * The compile's count of each timed beat, for the Facing slot `planAddToCue` reads. A cue moved
@@ -456,7 +473,7 @@ export const setEquipmentCommand: CommandDefinition<SetEquipmentParams> = {
                     };
                 const resolved = resolveAt(at, show.flags, show.beats);
                 if ("refusal" in resolved) return resolved;
-                const label = labelIn(show);
+                const label = labelIn(show, ctx.surface);
                 return {
                     plan: planEquipmentSet({
                         cues: show.cues,
@@ -519,7 +536,7 @@ export const setFacingCommand: CommandDefinition<SetFacingParams> = {
                 if (who) return { refusal: who };
                 const resolved = resolveAt(at, show.flags, show.beats);
                 if ("refusal" in resolved) return resolved;
-                const label = labelIn(show);
+                const label = labelIn(show, ctx.surface);
                 return {
                     plan: planFacingSet({
                         cues: show.cues,
@@ -585,7 +602,7 @@ export const setVisibleCommand: CommandDefinition<SetVisibleParams> = {
                 if (who) return { refusal: who };
                 const resolved = resolveAt(at, show.flags, show.beats);
                 if ("refusal" in resolved) return resolved;
-                const label = labelIn(show);
+                const label = labelIn(show, ctx.surface);
                 return {
                     plan: planVisibleSet({
                         cues: show.cues,
@@ -826,6 +843,7 @@ function cueChangeOf(
 function planCueEdit(
     show: CueShow,
     params: EditCueParams,
+    surface: CommandSurface,
 ): CuePlan | { refusal: CommandRefusal } {
     const cue = show.cues.find((c) => c.id === params.cue);
     if (!cue)
@@ -849,7 +867,7 @@ function planCueEdit(
         if ("refusal" in resolvedAt) return resolvedAt;
     }
 
-    const relabel = labelIn(show);
+    const relabel = labelIn(show, surface);
     let now: DatabaseCue[] = [...show.cues];
     // Who leaves first, so the ones taken out don't win where the cue lands
     if (remove.length > 0) {
@@ -921,7 +939,7 @@ export const editCueCommand: CommandDefinition<EditCueParams> = {
     stepPage: ({ at }) => pageOfAt(at),
     run: async (params, ctx) =>
         runCueEdit(
-            (show) => planCueEdit(show, params),
+            (show) => planCueEdit(show, params, ctx.surface),
             {
                 done: tolgee.t("commands.editCue.summary"),
                 dryRun: tolgee.t("commands.editCue.summaryDryRun"),

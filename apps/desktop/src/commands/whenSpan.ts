@@ -7,8 +7,18 @@ import { holdWindowInShow } from "@/timeline/holdExtent";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { refuse } from "./runCommand";
-import { contextRefusal, isolationRefusal } from "./when";
+import {
+    contextRefusal,
+    editSelectionOf,
+    formAllowed,
+    formRefusal,
+    isolationRefusal,
+    SESSION_ONLY,
+    timeSelectionSchema,
+} from "./when";
+import type { TimelineEditSelection } from "@/stores/TimelineSelectionStore";
 import type { CommandRefusal } from "./result";
+import type { CommandSurface } from "./types";
 
 /**
  * More forms of `when` (ADR 0022 amendment 2026-12-10: "one page, a list of pages, counts inside
@@ -96,6 +106,14 @@ const forms = {
                 ),
         })
         .strict(),
+    /**
+     * A context's time selection written out by a session's sender (ADR 0026 §5.1): it acts as
+     * the token would. Never offered to agents.
+     */
+    selection: z
+        .object({ selection: timeSelectionSchema })
+        .strict()
+        .meta(SESSION_ONLY),
 };
 
 export type SpanForm = keyof typeof forms;
@@ -117,6 +135,7 @@ export function spanWhen<const K extends readonly SpanForm[]>(
 /** Which form `when` is */
 export function spanFormOf(when: SpanWhen): SpanForm {
     if ("context" in when) return "context";
+    if ("selection" in when) return "selection";
     if ("pages" in when) return "pages";
     if ("start_beat" in when) return "beats";
     if ("counts" in when) return "counts";
@@ -163,7 +182,15 @@ function contextSpan(
 ): ResolvedSpan | { refusal: CommandRefusal } {
     const resolved = resolveContextToken(token);
     if (!resolved.ok) return { refusal: contextRefusal(resolved) };
-    const time = resolved.snapshot.time;
+    return timeSpan(resolved.snapshot.time, boxes, atOneCount);
+}
+
+/** A time selection as a span, as a context token's (`contextSpan`) */
+function timeSpan(
+    time: TimelineEditSelection,
+    boxes: readonly SpanPage[],
+    atOneCount: boolean,
+): ResolvedSpan | { refusal: CommandRefusal } {
     if (time.kind === "none")
         return refusal("edit_refused", "commands.holds.noTime", {
             param: "when",
@@ -205,14 +232,22 @@ export async function resolveSpan(
     {
         atOneCount = false,
         readOnly = false,
+        surface = "person",
     }: {
         atOneCount?: boolean;
         /** For a read: it reads the saved show, so a move isolated on the timeline doesn't stop it */
         readOnly?: boolean;
+        /**
+         * Who asks. A session entry (ADR 0026 §5.1) skips the isolation check, which reads this
+         * window's timeline, and never takes a context token, which only the sender knows
+         */
+        surface?: CommandSurface;
     } = {},
 ): Promise<ResolvedSpan | { refusal: CommandRefusal }> {
+    if (!formAllowed(when, surface)) return { refusal: formRefusal() };
     // While a move is isolated, the timeline reads its plan: agents' edits wait until it ends
-    const isolated = readOnly ? undefined : isolationRefusal();
+    const isolated =
+        readOnly || surface === "session" ? undefined : isolationRefusal();
     if (isolated) return { refusal: isolated };
     const { pages } = await readShowTiming(db);
     const flags = pageFlags(pages);
@@ -319,6 +354,12 @@ export async function resolveSpan(
         case "context":
             return contextSpan(
                 (when as FormOf<"context">).context,
+                boxes,
+                atOneCount,
+            );
+        case "selection":
+            return timeSpan(
+                editSelectionOf((when as FormOf<"selection">).selection),
                 boxes,
                 atOneCount,
             );
