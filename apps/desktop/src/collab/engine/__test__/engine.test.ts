@@ -840,6 +840,34 @@ describe("CollabEngine", () => {
         });
     });
 
+    it("replaceRequest: uploads the confirmed show as a replace once nothing of mine is pending", async () => {
+        const { host, t, engine, settle } = await setUp();
+        await engine.submitCommand({ id: "a", params: {} });
+        t().say({ type: "replaceRequest", seq: 50, reason: "diverged" });
+        await settle();
+        // Waits: my submit is applied
+        expect(t().replaceUploads).toEqual([]);
+        t().say(ordered(1, ME, 1, command("a", {})));
+        await settle();
+        await Promise.resolve();
+        expect(t().replaceUploads).toHaveLength(1);
+        const submit = t().sentOf("submit").at(-1)!;
+        expect(submit).toMatchObject({
+            clientSeq: 2,
+            baseSeq: 1,
+            entry: { kind: "replace", checksum: JSON.stringify(host.show) },
+        });
+        t().say(ordered(2, ME, 2, submit.entry));
+        await settle();
+        expect(engine.status()).toMatchObject({
+            confirmed: 2,
+            pending: 0,
+            phase: "live",
+        });
+        // Not a step of mine: Undo still takes back "a"
+        expect(engine.debugState().undoSteps).toEqual([{ seq: 1, group: 1 }]);
+    });
+
     it("throttles presence to 30 a second, newest wins", async () => {
         const { t, clock, engine } = await setUp();
         engine.setPresence({ n: 1 });

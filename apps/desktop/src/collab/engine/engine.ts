@@ -211,6 +211,8 @@ export class CollabEngine implements CollabEngineApi {
         redo: null,
     };
     private snapshotWanted: number | null = null;
+    /** The referee asked for this whole show as a replace (§8, second mismatch) */
+    private replaceWanted = false;
 
     private memberList: Member[] = [];
     private readonly presenceBy = new Map<string, unknown>();
@@ -307,7 +309,13 @@ export class CollabEngine implements CollabEngineApi {
         });
         if ("blocked" in made)
             return { kind: "blocked", reason: made.blocked ?? "pending" };
-        const { pending } = made;
+        return this.uploadReplace(made.pending);
+    }
+
+    /** Uploads a replace's file, then sends its submit; a failed upload takes the edit back */
+    private async uploadReplace(
+        pending: Pending,
+    ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }> {
         try {
             await this.transport?.putUpload(pending.clientSeq, pending.bytes!);
         } catch (error) {
@@ -332,6 +340,7 @@ export class CollabEngine implements CollabEngineApi {
             this.send(this.submitMessage(pending));
             pending.sent = true;
         }
+        this.changed();
         return { kind: "sent" };
     }
 
@@ -531,6 +540,10 @@ export class CollabEngine implements CollabEngineApi {
                 break;
             case "reload":
                 await this.reload("diverged");
+                break;
+            case "replaceRequest":
+                this.replaceWanted = true;
+                await this.maybeForcedReplace();
                 break;
             case "members":
                 this.memberList = message.members;
@@ -791,7 +804,26 @@ export class CollabEngine implements CollabEngineApi {
             this.confirmed > this.snapshotWanted
         )
             this.snapshotWanted = null;
+        await this.maybeForcedReplace();
         this.changed();
+    }
+
+    /**
+     * §8: twice out of step, the referee asks this client for its whole show as a replace. Sent
+     * once nothing of mine is pending, as the show stands confirmed; not a step of mine to undo.
+     */
+    private async maybeForcedReplace(): Promise<void> {
+        if (!this.replaceWanted || !this.loaded || this.pending.length > 0)
+            return;
+        if (this.blockedReason()) return;
+        this.replaceWanted = false;
+        const checksum = await this.host.checksum();
+        const bytes = await this.host.copyShow();
+        const pending = this.submit(
+            { kind: "replace", byteHash: this.hash(bytes), checksum },
+            { applied: true, group: null, bytes, send: false },
+        );
+        void this.uploadReplace(pending);
     }
 
     /** §7: the referee's snapshot, at exactly its seq, with nothing of mine applied */

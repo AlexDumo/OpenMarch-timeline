@@ -8,14 +8,18 @@ import { betterSqliteTestWithProxy, getTempDotsPath } from "@/test/base";
 import { checksum, checksumLines, readerFromSqlite } from "../checksum";
 import type { CollabNotice } from "../engine/contract";
 import { CollabEngine } from "../engine/engine";
-import { createFakeReferee, type FakeReferee } from "../headless/fakeReferee";
+import { createInMemoryReferee, type SessionLogEvent } from "@openmarch/collab";
 import type { HeadlessHost } from "../headless/headlessHost";
-import { inProcessTransport } from "../headless/inProcessTransport";
+import {
+    inProcessTransport,
+    type RefereePort,
+} from "../headless/inProcessTransport";
+import { memoryRefereePort } from "../headless/memoryRefereePort";
 import { createIsolatedClient } from "../headless/isolatedClient";
 
 /**
  * Two (then three) headless clients, each with its own copy of the app's modules and its own
- * node:sqlite show, against a referee in this process (ADR 0026 Verification). They run registry
+ * node:sqlite show, against the in-memory referee in this process (ADR 0026 Verification). They run registry
  * commands at the same time; afterwards every client must have the same checksum and the same
  * authored tables.
  */
@@ -63,7 +67,7 @@ async function bytesChecksum(bytes: Uint8Array): Promise<string> {
 }
 
 async function joinClient(
-    referee: FakeReferee,
+    port: RefereePort,
     name: string,
     upload: Uint8Array,
     pragmas: string[] = [],
@@ -83,7 +87,7 @@ async function joinClient(
         user: { name },
         appVersion: "test",
         fileVersion: "test",
-        connect: () => inProcessTransport(referee, { clientId: name }),
+        connect: () => inProcessTransport(port, { clientId: name }),
         log: () => undefined,
     });
     engines.push(engine);
@@ -100,21 +104,26 @@ async function joinClient(
 
 type Client = Awaited<ReturnType<typeof joinClient>>;
 
-async function settled(referee: FakeReferee, clients: Client[]) {
-    for (let i = 0; i < 400; i++) {
+/** Every client live, nothing pending, all at the same confirmed seq, twice in a row */
+async function settled(clients: Client[]) {
+    let calm = 0;
+    for (let i = 0; i < 1000; i++) {
+        const statuses = clients.map(({ engine }) => engine.status());
+        const head = Math.max(...statuses.map((s) => s.head));
         if (
-            clients.every(
-                ({ engine }) =>
-                    engine.status().confirmed === referee.head &&
-                    engine.status().pending === 0 &&
-                    engine.status().phase === "live",
+            statuses.every(
+                (s) =>
+                    s.confirmed === head &&
+                    s.pending === 0 &&
+                    s.phase === "live",
             )
-        )
-            return;
+        ) {
+            if (++calm === 2) return;
+        } else calm = 0;
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
     throw new Error(
-        `Clients didn't settle: head ${referee.head}, ${clients
+        `Clients didn't settle: ${clients
             .map(
                 ({ name, engine }) =>
                     `${name} ${JSON.stringify(engine.status())}`,
@@ -137,25 +146,34 @@ const ids = (host: HeadlessHost, table: string) =>
         .all()
         .map((row) => Number((row as { id: number }).id));
 
+const run = (client: Client, id: string, params: Record<string, unknown>) =>
+    client.engine.submitCommand({ id, params, context: { basic: false } });
+
 betterSqliteTestWithProxy(
-    "two clients run commands at once and end with the same show",
+    "two clients run commands at once and end with the same show; a third joins from a snapshot",
     async ({ task, marchersAndPages: _ }) => {
         const upload = uploadOf(getTempDotsPath(task));
         const uploadChecksum = await bytesChecksum(upload);
-        const referee = createFakeReferee({
-            snapshot: upload,
-            checksum: uploadChecksum,
+        let now = 1_000_000;
+        const events: SessionLogEvent[] = [];
+        const referee = createInMemoryReferee({
+            clock: () => now,
+            onLog: (event) => events.push(event),
+        });
+        const { sessionId, token } = await referee.createSession(upload, {
             appVersion: "test",
             fileVersion: "test",
+            showName: "Show",
+            checksum: uploadChecksum,
         });
-        const a = await joinClient(referee, "A", upload);
+        const port = memoryRefereePort(referee, sessionId, token);
+        const a = await joinClient(port, "A", upload);
         // B reads unordered rows backwards: a read that relies on row order shows up as a mismatch
-        const b = await joinClient(referee, "B", upload, [
+        const b = await joinClient(port, "B", upload, [
             "PRAGMA reverse_unordered_selects = ON",
         ]);
 
-        // Joining loaded the snapshot with the checksum it was uploaded with: nothing reported
-        expect(referee.checksums.size).toBe(0);
+        // Joining loaded the snapshot with the checksum it was uploaded with
         expect(await a.host.checksum()).toBe(uploadChecksum);
         expect(await b.host.checksum()).toBe(uploadChecksum);
         // The app's path (drizzle sqlite-proxy) and the raw path hash the same
@@ -165,90 +183,98 @@ betterSqliteTestWithProxy(
 
         const marchersBefore = ids(a.host, "marchers");
 
-        // At the same moment: A adds two trumpets and a page; B adds a flute. Both insert
-        // marchers from the same max id, so one of them is reordered and reloads
+        // At the same moment: A adds two trumpets; B adds a flute. Both insert marchers from the
+        // same max id, so one of them is reordered and reloads
         const [a1, b1] = await Promise.all([
-            a.engine.submitCommand({
-                id: "addMarchers",
-                params: { marchers: [{ section: "Trumpet", count: 2 }] },
-                context: { basic: false },
+            run(a, "addMarchers", {
+                marchers: [{ section: "Trumpet", count: 2 }],
             }),
-            b.engine.submitCommand({
-                id: "addMarchers",
-                params: { marchers: [{ section: "Flute", count: 1 }] },
-                context: { basic: false },
+            run(b, "addMarchers", {
+                marchers: [{ section: "Flute", count: 1 }],
             }),
         ]);
         expect(a1.kind).toBe("applied");
         expect(b1.kind).toBe("applied");
-        const a2 = await a.engine.submitCommand({
-            id: "addPages",
-            params: { counts: [8] },
-            context: { basic: false },
-        });
-        await settled(referee, [a, b]);
-
-        // One of them reloaded (its insert was second) and ran again in its real place
-        const reloads = [...a.notices, ...b.notices].filter(
-            (n) => n.kind === "reloaded",
+        expect((await run(a, "addPages", { counts: [8] })).kind).toBe(
+            "applied",
         );
-        expect(reloads.length).toBeGreaterThanOrEqual(1);
+        await settled([a, b]);
+        const reloads = () =>
+            [...a.notices, ...b.notices].filter((n) => n.kind === "reloaded")
+                .length;
+        expect(reloads()).toBeGreaterThanOrEqual(1);
 
-        // B tags the new trumpets while A changes tempo… then A undoes its newest step
+        // B tags the new marchers, then undoes and redoes it
         const newMarchers = ids(a.host, "marchers").filter(
             (id) => !marchersBefore.includes(id),
         );
         expect(newMarchers).toHaveLength(3);
-        const b2 = await b.engine.submitCommand({
-            id: "tagMarchers",
-            params: { new_tag: "New ones", add: newMarchers },
-            context: { basic: false },
+        const b2 = await run(b, "tagMarchers", {
+            new_tag: "New ones",
+            add: newMarchers,
         });
-        await settled(referee, [a, b]);
         expect(b2.kind, JSON.stringify(b2)).toBe("applied");
+        await settled([a, b]);
         // B's tag is the newest step: A can't undo (someone edited after A's step); B can
         expect(a.engine.status().canUndo).toBe(false);
         expect(b.engine.status().canUndo).toBe(true);
         await b.engine.undo();
-        await settled(referee, [a, b]);
+        await settled([a, b]);
         expect(b.engine.status().canRedo).toBe(true);
         await b.engine.redo();
-        await settled(referee, [a, b]);
+        await settled([a, b]);
 
         // Same show everywhere: checksums and every hashed line
-        const [sumA, sumB] = [await a.host.checksum(), await b.host.checksum()];
-        expect(sumB).toBe(sumA);
+        const sumA = await a.host.checksum();
+        expect(await b.host.checksum()).toBe(sumA);
         expect(await linesOf(b.host)).toEqual(await linesOf(a.host));
         expect(sumA).not.toBe(uploadChecksum);
-        expect(a2.kind).toBe("applied");
 
         // The row-id question (ADR 0026 Context): the new rows got the same ids on both clients
         expect(ids(b.host, "marchers")).toEqual(ids(a.host, "marchers"));
         expect(ids(b.host, "pages")).toEqual(ids(a.host, "pages"));
         expect(ids(b.host, "tags")).toEqual(ids(a.host, "tags"));
 
-        // A snapshot taken by one client loads in a new client with its checksum (§7)
-        const snapshotSeq = referee.head;
-        referee.requestSnapshot("A", snapshotSeq);
+        // More edits from both at once, up to the checkpoint at 50, where both report checksums
+        while (a.engine.status().confirmed < 50) {
+            const left = 50 - a.engine.status().confirmed;
+            if (left >= 2)
+                await Promise.all([
+                    run(a, "addPages", { counts: [2] }),
+                    run(b, "addPages", { counts: [4] }),
+                ]);
+            else await run(a, "addPages", { counts: [2] });
+            await settled([a, b]);
+        }
+        expect(a.engine.status().confirmed).toBe(50);
+        expect(await linesOf(b.host)).toEqual(await linesOf(a.host));
+
+        // 30 s idle: the referee asks A for a snapshot at 50, trusted by B's checksum (§7)
+        now += 31_000;
+        referee.tick(sessionId);
         const hasSnapshot = () =>
-            referee.getSnapshot(snapshotSeq).then(
+            referee.getSnapshot(sessionId, token, 50).then(
                 () => true,
                 () => false,
             );
         for (let i = 0; i < 200 && !(await hasSnapshot()); i++)
             await new Promise((resolve) => setTimeout(resolve, 10));
         expect(await hasSnapshot()).toBe(true);
-        const c = await joinClient(referee, "C", upload);
-        await settled(referee, [a, b, c]);
-        expect(await c.host.checksum()).toBe(sumA);
+
+        // C joins from that snapshot: loaded in a new client, it has the checksum it was taken with
+        const c = await joinClient(port, "C", upload);
+        expect(c.engine.debugState().baseSeq).toBe(50);
+        await settled([a, b, c]);
+        expect(await c.host.checksum()).toBe(await a.host.checksum());
         expect(await linesOf(c.host)).toEqual(await linesOf(a.host));
         // Nobody reported a checksum that disagrees
-        for (const bySeq of referee.checksums.values())
-            expect(new Set(bySeq.values()).size).toBe(1);
+        expect(events.filter((e) => e.event === "checksum_mismatch")).toEqual(
+            [],
+        );
 
         // eslint-disable-next-line no-console
         console.log(
-            `collab convergence: ${referee.head} entries, reloads ${reloads.length}, marchers ${JSON.stringify(ids(a.host, "marchers").slice(-4))}`,
+            `collab convergence: ${a.engine.status().confirmed} entries, reloads ${reloads()}, marchers ${JSON.stringify(ids(a.host, "marchers").slice(-4))}`,
         );
     },
 );

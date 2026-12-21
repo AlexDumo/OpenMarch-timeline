@@ -25,6 +25,7 @@ import {
     type CommandWarning,
     type RefusalCode,
 } from "./result";
+import { paramsForSession } from "./sessionParams";
 import type {
     CommandContext,
     CommandDefinition,
@@ -539,16 +540,20 @@ export async function runCommand<P extends Record<string, unknown>>(
         const formRefusal = expertFormRefusal(command, parsed.data);
         if (formRefusal) return outcome(formRefusal);
         // In a session, the person's (or an agent's) edit goes to the session, which runs it as
-        // surface `session` and sends it (ADR 0026 §5.1)
-        if (sessionRouter !== null && command.writes && !dryRun)
+        // surface `session` and sends it (ADR 0026 §5.1), with what this window decided for it
+        // written into its parameters (`paramsForSession`)
+        if (sessionRouter !== null && command.writes && !dryRun) {
+            const shared = await paramsForSession(command, parsed.data);
+            if ("refusal" in shared) return outcome(shared.refusal);
             return await sessionRouter(
                 {
                     id: command.id,
-                    params: parsed.data,
+                    params: shared.params,
                     context: { basic: isBasicMode() },
                 },
                 { surface, ...(agent === undefined ? {} : { agent }) },
             );
+        }
     }
 
     const watched = watchCommits(db, {
