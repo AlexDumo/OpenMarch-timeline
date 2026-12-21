@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useTranslate } from "@tolgee/react";
 import { usePerformHistoryAction } from "@/hooks/queries/useHistory";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
+import { useCollabStore } from "@/collab/session/collabStore";
 import { useActionHandler } from "../useActionHandler";
 import { historyActionLabel, historyDoneMessage } from "@/agents/historyLabels";
 import type { HistoryIssue } from "@/stores/HistoryFocusStore";
@@ -91,6 +92,17 @@ export function useHistoryActionHandlers() {
         pending.count++;
         void queueHistoryAction(direction)
             .then((did) => {
+                // In a collaborative session Undo can be refused while there are steps on the
+                // stack (ADR 0026 §6: only your own newest change, before anyone edits after
+                // it). The key isn't dead then: it says why, as the greyed-out button does
+                if (
+                    !did &&
+                    direction === "undo" &&
+                    useCollabStore.getState().session !== null
+                ) {
+                    toast(t("collab.undo.onlyOwnNewest"), { duration: 2500 });
+                    return;
+                }
                 if (!announce) return;
                 // Names the step and, for an agent's, who made it (ADR 0022 §2)
                 if (did)
