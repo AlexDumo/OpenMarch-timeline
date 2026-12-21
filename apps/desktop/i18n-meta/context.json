@@ -5836,5 +5836,16 @@
     "collab.refusal.busy": "Shown when an edit is refused because the collaborative session is still loading other people's changes or sending the person's last one.",
     "collab.refusal.ended": "Shown when an edit is refused because the collaborative session is over. Save a copy… is the session menu item (collab.menu.saveCopy).",
     "collab.refusal.tooLarge": "Shown when an edit is too big to send to the others in the collaborative session.",
-    "collab.refusal.failed": "Shown when an edit couldn't be made in the collaborative session for another reason."
+    "collab.refusal.failed": "Shown when an edit couldn't be made in the collaborative session for another reason.",
+    "collab.join.roleLabel": "Label above two choice cards in the Join session dialog: whether you join a shared show to edit it or only to watch it.",
+    "collab.join.roleEdit": "Title of the choice card in the Join session dialog that joins the shared show to edit it with the others.",
+    "collab.join.roleEditHint": "One-line description under the Edit card in the Join session dialog.",
+    "collab.join.roleWatch": "Title of the choice card in the Join session dialog that joins the shared show only to watch it (a director or instructor following the writer); nothing can be changed.",
+    "collab.join.roleWatchHint": "One-line description under the Watch only card in the Join session dialog. \"Writer\" is the person who designs the drill (the drill writer).",
+    "collab.watch.watching": "First words of the bar at the top of the field for someone who joined a shared show to watch only, followed by \"· Following {name}\" or \"· Not following\".",
+    "collab.watch.notFollowing": "In the watcher's bar at the top of the field: they are watching but no longer follow anyone's page, playhead and view (they scrolled or clicked away).",
+    "collab.watch.refusal": "Warning toast when someone who joined a shared show to watch only tries to change something. {name} is the display name of the main drill writer in the session, e.g. \"Alex\".",
+    "collab.watch.refusalNoWriter": "Warning toast when someone who joined a shared show to watch only tries to change something, and nobody who can edit is in the session. \"Writer\" is the drill writer.",
+    "collab.watch.watcher": "Tooltip line on a collaborator's avatar in the title bar: they joined to watch only and can't edit.",
+    "collab.watch.watchers": "Screen-reader name of the group of watch-only collaborators' avatars in the title bar. {count} is how many."
 }

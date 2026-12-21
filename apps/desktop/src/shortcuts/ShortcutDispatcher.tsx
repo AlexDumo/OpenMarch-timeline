@@ -21,6 +21,7 @@ import {
 import { fieldEditMode } from "@/field/editMode/fieldEditModeStore";
 import { CLICK_FOCUS_ATTRIBUTE } from "@/utilities/clickFocus";
 import { useTempoModeStore } from "@/tempo/tempoModeStore";
+import { refuseWhileWatching } from "@/collab/session/watchMode";
 import {
     actionDisabledReason,
     actionIgnoresRepeat,
@@ -156,8 +157,11 @@ export default function ShortcutDispatcher({
                 const reason = refused
                     ? actionDisabledReason(refused.id)
                     : undefined;
-                if (refused && reason !== undefined && !event.repeat)
+                if (refused && reason !== undefined && !event.repeat) {
                     reportRefusedAction(refused.id, "key", reason);
+                    // A watcher hears why, even with no button on screen to show it
+                    refuseWhileWatching(refused.id);
+                }
                 if (
                     (refused &&
                         reason !== undefined &&

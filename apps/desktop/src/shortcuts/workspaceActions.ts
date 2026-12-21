@@ -4,6 +4,10 @@ import type { ActionId } from "./definitions";
 import { isTempoModeOn, TEMPO_MODE_ACTIONS } from "@/tempo/tempoShortcuts";
 import { directorModeActive } from "@/cameraLane/directorModeStore";
 import { previewCanStep } from "@/cameraLane/previewUndo";
+import {
+    isWatchingOnly,
+    watchingRefusalText,
+} from "@/collab/session/watchMode";
 
 /**
  * What still works in Preview, which edits nothing: files, exports, page and beat navigation,
@@ -48,10 +52,23 @@ const PREVIEW_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
 ]);
 
 /**
+ * What a watcher (a watch-only seat in a collaborative session) can still do: what Preview
+ * allows, which edits nothing, and selecting (it changes no show data, and the person may want
+ * to read someone's coordinates). Never Undo or Redo.
+ */
+const WATCH_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
+    ...PREVIEW_ACTIONS,
+    "cancelAlignmentUpdates",
+    "selectAllMarchers",
+]);
+
+/**
  * Whether the workspace on screen turns `id` off, from a key, the palette or a button: Preview
  * edits nothing, so only `PREVIEW_ACTIONS` work there.
  */
 export function isActionOffInWorkspace(id: ActionId): boolean {
+    // A watch-only seat in a collaborative session edits nothing, whatever the workspace
+    if (isWatchingOnly() && !WATCH_ACTIONS.has(id)) return true;
     if (isPreviewMode()) {
         // Preview changes only the Cameras lane: its Undo and Redo take back camera cuts only
         const step = historyStep(id);
@@ -68,6 +85,8 @@ export function isActionOffInWorkspace(id: ActionId): boolean {
  */
 export function workspaceOffReason(id: ActionId): string | undefined {
     if (!isActionOffInWorkspace(id)) return undefined;
+    if (isWatchingOnly() && !WATCH_ACTIONS.has(id))
+        return watchingRefusalText((key, params) => tolgee.t(key, params));
     if (isPreviewMode() && historyStep(id) && directorModeActive())
         return tolgee.t("commandPalette.previewUndoCutsOnly");
     return isPreviewMode()

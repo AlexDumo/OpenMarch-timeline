@@ -116,6 +116,8 @@ export interface CollabMember {
     readonly color: number;
     readonly connected: boolean;
     readonly isMe: boolean;
+    /** What they joined to do; absent means `edit` (a watcher is `watch`) */
+    readonly role?: "edit" | "watch";
     /** Their newest presence state (shape: src/collab/presence.ts), or undefined */
     readonly presence?: unknown;
 }

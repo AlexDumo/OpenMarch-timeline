@@ -32,6 +32,8 @@ interface PreflightArgs {
     readonly link: JoinLink;
     readonly clientId: string;
     readonly userName: string;
+    /** A watch-only join says so here too, so the referee never lists it as an editor */
+    readonly watchOnly?: boolean;
     readonly appVersion: string;
     /** The newest file version this app opens, and the oldest */
     readonly maxFileVersion: number;
@@ -102,6 +104,8 @@ function joinOnce(
                     appVersion: args.appVersion,
                     fileVersion,
                     user: { name: args.userName },
+                    // i18n-ignore: the protocol's join role, not a menu item
+                    ...(args.watchOnly ? { role: "watch" } : {}),
                 }),
             ),
         );

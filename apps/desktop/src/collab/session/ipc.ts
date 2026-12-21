@@ -68,6 +68,8 @@ export interface CollabSessionInfo {
     readonly fileVersion: string;
     /** This app made the session (the join link is shown once after the switch) */
     readonly madeHere: boolean;
+    /** Joined to watch only (absent: to edit). Chosen in Join session, told to the referee */
+    readonly watchOnly?: boolean;
 }
 
 export interface CollabMakePrepared {
@@ -86,6 +88,8 @@ export interface CollabMakeRequest {
 export interface CollabJoinRequest {
     readonly joinUrl: string;
     readonly userName: string;
+    /** Joins a watch-only seat; absent or false joins to edit */
+    readonly watchOnly?: boolean;
 }
 
 /** Why making or joining a session didn't happen; the renderer writes the words */

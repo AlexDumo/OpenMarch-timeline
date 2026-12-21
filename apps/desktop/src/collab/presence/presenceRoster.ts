@@ -19,6 +19,8 @@ export interface PresencePerson {
     readonly color: string;
     readonly connected: boolean;
     readonly isMe: boolean;
+    /** Joined to watch only (a watcher can't edit); absent for an editor */
+    readonly role?: "watch";
     /** Their newest state, validated; null until they send one (or when it isn't valid) */
     readonly presence: PresenceStateV1 | null;
     /**
@@ -86,7 +88,8 @@ export function createPresenceRoster(
             previous.name === member.name &&
             previous.colorIndex === member.color &&
             previous.connected === member.connected &&
-            previous.isMe === member.isMe
+            previous.isMe === member.isMe &&
+            previous.role === (member.role === "watch" ? "watch" : undefined)
         )
             return previous;
         return {
@@ -97,6 +100,7 @@ export function createPresenceRoster(
             color: presenceColor(member.color),
             connected: member.connected,
             isMe: member.isMe,
+            ...(member.role === "watch" ? { role: "watch" as const } : {}),
             presence,
             receivedAt,
         };

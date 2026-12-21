@@ -35,6 +35,8 @@ import {
 } from "./follow";
 import { localFieldPointer, localPlayhead } from "./localPresence";
 import { PRESENCE_INK } from "./presenceColors";
+import { WatchBar } from "./WatchBar";
+import { iWatch } from "./watchFollow";
 import {
     othersOf,
     type PresencePerson,
@@ -216,6 +218,8 @@ function LiveFieldPresence({
                     </div>
                 );
             })}
+            {/* A watcher's bar says so, and brings following back */}
+            <WatchBar roster={roster} />
             {followed && (
                 <>
                     <div
@@ -225,29 +229,31 @@ function LiveFieldPresence({
                             boxShadow: `inset 0 0 0 2px ${followed.color}`,
                         }}
                     />
-                    <div
-                        data-testid="collab-follow-bar"
-                        {...{ [PRESENCE_UI_ATTRIBUTE]: "" }}
-                        className="bg-modal border-stroke shadow-modal text-body text-text backdrop-blur-32 pointer-events-auto absolute top-8 left-1/2 flex -translate-x-1/2 items-center gap-8 rounded-full border py-2 pr-2 pl-12"
-                    >
-                        <span
-                            className="size-8 shrink-0 rounded-full"
-                            style={{ background: followed.color }}
-                        />
-                        <span className="whitespace-nowrap">
-                            {t("collab.presence.following", {
-                                name: followed.name,
-                            })}
-                        </span>
-                        <Button
-                            variant="secondary"
-                            size="compact"
-                            data-testid="collab-follow-stop"
-                            onClick={() => setFollowing(null)}
+                    {!iWatch(roster.people()) && (
+                        <div
+                            data-testid="collab-follow-bar"
+                            {...{ [PRESENCE_UI_ATTRIBUTE]: "" }}
+                            className="bg-modal border-stroke shadow-modal text-body text-text backdrop-blur-32 pointer-events-auto absolute top-8 left-1/2 flex -translate-x-1/2 items-center gap-8 rounded-full border py-2 pr-2 pl-12"
                         >
-                            {t("collab.presence.stop")}
-                        </Button>
-                    </div>
+                            <span
+                                className="size-8 shrink-0 rounded-full"
+                                style={{ background: followed.color }}
+                            />
+                            <span className="whitespace-nowrap">
+                                {t("collab.presence.following", {
+                                    name: followed.name,
+                                })}
+                            </span>
+                            <Button
+                                variant="secondary"
+                                size="compact"
+                                data-testid="collab-follow-stop"
+                                onClick={() => setFollowing(null)}
+                            >
+                                {t("collab.presence.stop")}
+                            </Button>
+                        </div>
+                    )}
                 </>
             )}
         </div>
