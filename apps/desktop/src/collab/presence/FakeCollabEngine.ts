@@ -1,5 +1,6 @@
 import type { CollabMember } from "@/collab/engine/contract";
 import type { PresenceStateV1 } from "@/collab/presence";
+import { useFieldViewStore } from "@/field/three/fieldView";
 import { selectedPageSync } from "@/stores/SelectedPageStore";
 import { pageAtPlayhead } from "@/timeline/timelinePlayhead";
 import { connectCollabPresence } from "./collabPresenceStore";
@@ -109,6 +110,11 @@ export function startPresenceDemo(on: boolean): void {
     const started = performance.now();
     const timer = window.setInterval(() => {
         const t = (performance.now() - started) / 1000;
+        // Pointers wander over the middle of whatever field is shown
+        const field = useFieldViewStore.getState().field;
+        const w = field.width || 160;
+        const h = field.height || 85;
+        const top = field.top ?? 0;
         // Each state carries the playhead as it is when sent, as a real client's does
         const samAt = Math.round((1 + ((t * 2) % 64)) * 1000) / 1000;
         const sam: PresenceStateV1 = {
@@ -118,8 +124,8 @@ export function startPresenceDemo(on: boolean): void {
             range: null,
             selection: { ids: [5, 6], count: 2 },
             cursor: {
-                x: 80 + Math.cos(t * 1.3) * 40,
-                y: 42 + Math.sin(t * 1.3) * 20,
+                x: w * (0.35 + 0.12 * Math.cos(t * 1.3)),
+                y: top + h * (0.32 + 0.12 * Math.sin(t * 1.3)),
             },
             activity: "active",
             following: null,
@@ -131,8 +137,8 @@ export function startPresenceDemo(on: boolean): void {
             range: { start: 16, end: 24 },
             selection: { ids: [1, 2, 3, 4], count: 4 },
             cursor: {
-                x: 50 + Math.sin(t * 0.7) * 30,
-                y: 30 + Math.cos(t * 0.9) * 12,
+                x: w * (0.62 + 0.15 * Math.sin(t * 0.7)),
+                y: top + h * (0.58 + 0.1 * Math.cos(t * 0.9)),
             },
             activity: "active",
             following: null,

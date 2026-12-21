@@ -33,6 +33,8 @@ import type { PresenceEngine, PresenceRoster } from "./presenceRoster";
 
 /** How often following checks your timeline against theirs, besides on every change */
 const FOLLOW_CHECK_MS = 400;
+/** After following starts or moves playback, it lets it run this long before correcting it again */
+const FOLLOW_SETTLE_MS = 750;
 
 /**
  * Runs presence for a live session: sends this person's state (`createPresencePublisher`) and
@@ -148,6 +150,8 @@ function useFollowTimeline(
 ) {
     useEffect(() => {
         let timer = 0;
+        /** When following last started or moved playback: the audio takes a moment to start */
+        let movedAt = -Infinity;
         const reconcile = () => {
             const following = getFollowing();
             if (following === null) return;
@@ -186,9 +190,12 @@ function useFollowTimeline(
                 case "play":
                     if (timeline.isolation) timeline.exitIsolation();
                     startTimelinePlayOn(setIsPlaying, step.beat);
+                    movedAt = performance.now();
                     break;
                 case "jump":
+                    if (performance.now() - movedAt < FOLLOW_SETTLE_MS) break;
                     if (clock) jumpTimelinePlayback(clock, step.beat);
+                    movedAt = performance.now();
                     break;
                 case "stop":
                     pauseTimelinePlayback(setIsPlaying);

@@ -70,7 +70,8 @@ const inPresenceUi = (target: EventTarget | null) =>
  *
  * - a press anywhere (a click, a scrub, a selection, an edit), except on the presence controls;
  * - a wheel over the field or the timeline (a pan, a zoom, a scroll through time);
- * - a key, except a modifier on its own (Esc, Space to play, an arrow, a shortcut that edits).
+ * - a key, except a modifier on its own (Esc, Space to play, an arrow, a shortcut that edits);
+ *   on the presence controls only Esc (Enter and Space there press the avatar).
  *
  * Synthetic events (`isTrusted` false: following's own moves, tests' scripted input) never do.
  */
@@ -78,6 +79,8 @@ export function endsFollowing(
     event: Pick<Event, "type" | "target" | "isTrusted"> & { key?: string },
 ): boolean {
     if (!event.isTrusted) return false;
+    // Esc always: after a click on an avatar the keys go to the avatar, in the presence controls
+    if (event.type === "keydown" && event.key === "Escape") return true;
     if (inPresenceUi(event.target)) return false;
     switch (event.type) {
         case "pointerdown":

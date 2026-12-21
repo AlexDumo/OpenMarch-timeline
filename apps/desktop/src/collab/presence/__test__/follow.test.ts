@@ -88,6 +88,11 @@ describe("endsFollowing", () => {
         );
     });
 
+    it("ends on Esc even with the focus on an avatar, where other keys press it", () => {
+        expect(endsFollowing(event("keydown", stop, "Escape"))).toBe(true);
+        expect(endsFollowing(event("keydown", stop, "Enter"))).toBe(false);
+    });
+
     it("never ends on input the app made itself", () => {
         expect(
             endsFollowing({
