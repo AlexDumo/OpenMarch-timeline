@@ -261,6 +261,14 @@ preset seating breaks ties by x, then y, then id; drill-number sorts in cue labe
 collation; a shape placement that used to make two undo steps (move, then recipe) makes one;
 `writeStep`'s revision check runs for agents only (a person's edit never used it).
 
+**Found after the first pass (architecture council, 2026-12-21):** a session command names time in
+beat counts (`sessionParams.ts`, `when.ts`). If someone inserts counts before it is replayed, it
+lands on the old beats: an edit meant for page 5 (beats 33–41, now 37–45) landed on 33–41 and
+reported success. The convergence tests didn't catch it because they check that clients agree with
+each other, not that an edit landed where its sender meant. The council's write-ups and verdict
+are in `/mnt/ssd/collab-research/council-2/` (verdict: send each edit's row changes, accepted only
+when made on the newest state, with the sender re-running its edit when it loses the race).
+
 **Fragile parts**
 
 - `replace`: heavy (whole show up, everyone reloads) and collides. Fine for a demo, not for a
