@@ -122,13 +122,16 @@ here rather than fixed:
 - **Resolver agreement.** The incremental resolver and a cold build are fuzz-tested to agree
   (`test:fuzz`), not proven. A client that just loaded a snapshot reads a cold build. A collaboration test
   should replay the same entries on both and compare `positionsAt` bit for bit.
-- **Two transactions in one entry.** `writePlacementIn` (place, edit and ungroup shape) can open a
-  second `transactionWithHistory` (`editShapeRecipe`) after the move write, when nobody moved and
-  no move here holds the shape. In a session that is a `TwoStepsError`: every client fails the same
-  way, reloads, fails again and leaves the session. It needs folding into one transaction.
+- **Two transactions in one entry (folded).** `writePlacementIn` saved the edited recipe in a
+  second `transactionWithHistory` (`editShapeRecipe`) when the move write saved it in no move. It
+  now saves it inside the move's own transaction (`moveMarchersInTarget`'s `finishWrite`); the
+  separate transaction is left only for an edit that opens none (nobody to write). The convergence
+  harness never reached the old path (editShape's recipe-only edit already wrote one step).
 - **Reads without `ORDER BY`.** The audit found the ones feeding the pit preset (fixed here). The
-  rest of the db-functions' multi-row reads weren't checked one by one; most feed sets or sort
-  afterwards. The convergence harness's `PRAGMA reverse_unordered_selects` run is the check.
+  convergence fuzz found `getMarcherRowsIncludingItems` (place a shape by section seated members in
+  read order); it now reads by id. The rest of the db-functions' multi-row reads weren't checked
+  one by one; most feed sets or sort afterwards. The convergence harness's
+  `PRAGMA reverse_unordered_selects` client (`apps/desktop/src/collab/__test__`) is the check.
 - **Stored text in one language.** In a session the cue label's count fallback is English, and new
   pit equipment is named in the sender's language. A later change could store no label for the
   count and word it when drawing.
