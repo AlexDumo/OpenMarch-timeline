@@ -17,6 +17,16 @@ export const CATCH_UP_PAGE = 200;
 export const CHECKPOINT_EVERY = 50;
 /** The referee asks for a snapshot after this many entries (ADR 0026 §7) */
 export const SNAPSHOT_EVERY = 200;
+/** Idle delay after last entry before requesting a snapshot if enough entries accumulated (ADR 0026 §7) */
+export const SNAPSHOT_IDLE_MS = 30_000;
+/** Minimum entries since newest snapshot for the idle snapshot trigger (ADR 0026 §7) */
+export const SNAPSHOT_IDLE_MIN_ENTRIES = 20;
+/** Minimum retention hold after a snapshot is named in welcome or catchUpFromSnapshot (ADR 0026 §7) */
+export const SNAPSHOT_HOLD_MS = 5 * 60_000;
+/** Time before unreferenced replace uploads are deleted (ADR 0026 §2) */
+export const UPLOAD_TTL_MS = 10 * 60_000;
+/** Maximum chunk size when storing snapshot/upload bytes (ADR 0026 §12) */
+export const MAX_CHUNK_BYTES = 1024 * 1024;
 /** How often the referee sends `head` (ADR 0026 §2) */
 export const HEAD_INTERVAL_MS = 10_000;
 
@@ -142,6 +152,7 @@ export type ServerMessage =
     | { type: "head"; head: number }
     | { type: "snapshotRequest"; seq: number }
     | { type: "reload"; reason: "diverged"; seq: number }
+    | { type: "replaceRequest"; seq: number; reason: "diverged" }
     | { type: "members"; members: Member[] }
     | { type: "presence"; clientId: string; state: unknown }
     | {
