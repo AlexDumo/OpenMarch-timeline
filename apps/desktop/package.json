@@ -72,6 +72,7 @@
         "@modelcontextprotocol/server": "2.4.0",
         "@openmarch/core": "workspace:*",
         "@openmarch/drill-interop": "workspace:*",
+        "@openmarch/collab": "workspace:*",
         "@openmarch/metronome": "workspace:*",
         "@openmarch/musicxml-parser": "workspace:*",
         "@openmarch/schema": "0.6.0",

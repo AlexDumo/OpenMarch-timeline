@@ -205,6 +205,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
+      '@openmarch/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@openmarch/core':
         specifier: workspace:*
         version: link:../../packages/core
