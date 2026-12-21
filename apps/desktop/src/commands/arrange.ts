@@ -4,7 +4,6 @@ import tolgee from "@/global/singletons/Tolgee";
 import { queryClient } from "@/global/queryClient";
 import { idSchema } from "@/agents/agentIds";
 import { nearestLine } from "@/field/editor/linePull";
-import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { allItemsQueryOptions } from "@/hooks/queries/useItems";
 import { getSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
@@ -16,7 +15,8 @@ import {
     type PositionRecord,
 } from "./positionEdit";
 import { refuse } from "./runCommand";
-import { whenSchema } from "./when";
+import { fieldPropertiesFor } from "./sessionReads";
+import { SESSION_ONLY, whenSchema } from "./when";
 import type { CommandDefinition } from "./types";
 
 /**
@@ -27,10 +27,6 @@ import type { CommandDefinition } from "./types";
  * Positions an agent gives or reads are in steps from the field's center front: `x_steps` toward
  * side 2, `y_steps` toward the back, as `get_page_positions` reads them.
  */
-
-async function fieldProperties(): Promise<FieldProperties> {
-    return queryClient.fetchQuery(fieldPropertiesQueryOptions());
-}
 
 /** The selection without locked items, which stay where they are (props epic, fork #1239) */
 function unlockedSelection(): number[] {
@@ -81,6 +77,43 @@ export const ARRANGE_OPS = [
 ] as const;
 export type ArrangeOp = (typeof ARRANGE_OPS)[number];
 
+/**
+ * Round to grid's Coordinate rounding settings, written into a session entry by its sender (ADR
+ * 0026 §13: no settings read inside `run`). Left out, `round_to_grid` reads the window's settings
+ * as it always has, except on the session surface. Never offered to agents.
+ */
+const roundingSchema = z
+    .object({
+        /** The step to round X to (`nearestXSteps`); 0 doesn't round X to steps */
+        x_steps: z.number().min(0),
+        y_steps: z.number().min(0),
+        /** Round X onto the field's lines instead (`toLinesX`) */
+        x_to_lines: z.boolean(),
+        y_to_lines: z.boolean(),
+        /** Leave X where it is (`lockX`) */
+        lock_x: z.boolean(),
+        lock_y: z.boolean(),
+    })
+    .strict()
+    .optional()
+    .meta(SESSION_ONLY);
+
+export type Rounding = NonNullable<z.infer<typeof roundingSchema>>;
+
+/** The window's Coordinate rounding settings, as `rounding` */
+export function roundingFromSettings(): Rounding {
+    const { uiSettings } = useUiSettingsStore.getState();
+    const rounding = uiSettings.coordinateRounding;
+    return {
+        x_steps: rounding?.nearestXSteps ?? 0,
+        y_steps: rounding?.nearestYSteps ?? 0,
+        x_to_lines: rounding?.toLinesX ?? false,
+        y_to_lines: rounding?.toLinesY ?? false,
+        lock_x: uiSettings.lockX,
+        lock_y: uiSettings.lockY,
+    };
+}
+
 const arrangeParams = z
     .object({
         performers,
@@ -89,6 +122,7 @@ const arrangeParams = z
             .describe(
                 "line_side_to_side: everyone the same distance from the front (the app's Align vertically). line_front_to_back: everyone at the same side-to-side spot (Align horizontally). space_side_to_side / space_front_to_back: even spacing between the outermost two (Distribute horizontally / vertically). mirror_side_to_side / mirror_front_to_back: flipped about their center or `pivot` (Flip horizontal / vertical). round_to_grid: onto the nearest grid step, by the person's Coordinate rounding settings.",
             ),
+        rounding: roundingSchema,
         pivot: z
             .object({ x_steps: z.number(), y_steps: z.number() })
             .strict()
@@ -102,23 +136,36 @@ const arrangeParams = z
 
 export type ArrangeParams = z.infer<typeof arrangeParams>;
 
+/** What the ops that don't round take: nothing is rounded */
+const NO_ROUNDING: Rounding = {
+    x_steps: 0,
+    y_steps: 0,
+    x_to_lines: false,
+    y_to_lines: false,
+    lock_x: true,
+    lock_y: true,
+};
+
 /** The positions rounded as the person's Round to grid does (Coordinate rounding settings) */
 function roundedToGrid(
     records: CoordinateRecord[],
     field: FieldProperties,
+    rounding: Rounding,
 ): NewPosition[] {
-    const { uiSettings } = useUiSettingsStore.getState();
-    const rounding = uiSettings.coordinateRounding;
-    const denominator = (steps: number | undefined) =>
-        steps === 0 || steps === undefined ? 0 : 1 / steps;
-    const { toLinesX, toLinesY } = rounding ?? {};
+    const denominator = (steps: number) => (steps === 0 ? 0 : 1 / steps);
+    const {
+        x_to_lines: toLinesX,
+        y_to_lines: toLinesY,
+        lock_x: lockX,
+        lock_y: lockY,
+    } = rounding;
     const rounded = CoordinateActions.getRoundCoordinates({
         marcherPages: records,
         fieldProperties: field,
-        denominatorX: toLinesX ? 0 : denominator(rounding?.nearestXSteps),
-        denominatorY: toLinesY ? 0 : denominator(rounding?.nearestYSteps),
-        xAxis: !uiSettings.lockX,
-        yAxis: !uiSettings.lockY,
+        denominatorX: toLinesX ? 0 : denominator(rounding.x_steps),
+        denominatorY: toLinesY ? 0 : denominator(rounding.y_steps),
+        xAxis: !lockX,
+        yAxis: !lockY,
     });
     // An axis rounded to the field's lines: each marcher onto the nearest one
     const lines =
@@ -128,13 +175,13 @@ function roundedToGrid(
             ? rounded.map((change) => ({
                   ...change,
                   x:
-                      toLinesX && !uiSettings.lockX
+                      toLinesX && !lockX
                           ? CoordinateActions.roundToThousandths(
                                 nearestLine(change.x, lines.x),
                             )
                           : change.x,
                   y:
-                      toLinesY && !uiSettings.lockY
+                      toLinesY && !lockY
                           ? CoordinateActions.roundToThousandths(
                                 nearestLine(change.y, lines.y),
                             )
@@ -159,6 +206,7 @@ function arranged(
     records: CoordinateRecord[],
     field: FieldProperties,
     pivot: { x: number; y: number } | undefined,
+    rounding: Rounding,
 ): NewPosition[] {
     switch (op) {
         case "line_side_to_side":
@@ -190,7 +238,7 @@ function arranged(
         case "mirror_front_to_back":
             return positionsOf(CoordinateActions.flipVertical(records, pivot));
         case "round_to_grid":
-            return roundedToGrid(records, field);
+            return roundedToGrid(records, field, rounding);
     }
 }
 
@@ -207,9 +255,27 @@ export const arrangePerformersCommand: CommandDefinition<ArrangeParams> = {
         required: ["when"],
     },
     fromSelection: () => ({ performers: unlockedSelection() }),
+    // The sender's Coordinate rounding goes with the entry
+    forSession: (params) =>
+        params.op === "round_to_grid" && params.rounding === undefined
+            ? { ...params, rounding: roundingFromSettings() }
+            : params,
     stepPage: ({ when }) => (when && "page" in when ? when.page : null),
-    run: async ({ performers: ids, op, pivot, when }, ctx) => {
-        const field = await fieldProperties();
+    run: async ({ performers: ids, op, pivot, when, rounding }, ctx) => {
+        // A session entry names its rounding; it never reads this window's settings
+        if (
+            op === "round_to_grid" &&
+            rounding === undefined &&
+            ctx.surface === "session"
+        )
+            return refuse(
+                "invalid_params",
+                tolgee.t("commands.refusals.invalidParams", {
+                    param: "rounding",
+                }),
+                { param: "rounding" },
+            );
+        const field = await fieldPropertiesFor(ctx);
         const count = ids.length;
         return runPositionEdit(
             {
@@ -237,6 +303,10 @@ export const arrangePerformersCommand: CommandDefinition<ArrangeParams> = {
                         asRecords(records),
                         field,
                         pivot ? pixelsOf(field, pivot) : undefined,
+                        rounding ??
+                            (op === "round_to_grid"
+                                ? roundingFromSettings()
+                                : NO_ROUNDING),
                     );
                 },
                 param: "performers",
@@ -295,7 +365,7 @@ export const movePerformersCommand: CommandDefinition<MoveParams> = {
     },
     stepPage: ({ when }) => (when && "page" in when ? when.page : null),
     run: async ({ performers: ids, toward, steps, when }, ctx) => {
-        const field = await fieldProperties();
+        const field = await fieldPropertiesFor(ctx);
         const distance = steps * field.pixelsPerStep;
         // Pixels grow toward side 2 (x) and toward the front (y)
         const [dx, dy] =
@@ -386,7 +456,7 @@ export const placePerformersCommand: CommandDefinition<PlaceParams> = {
     },
     stepPage: ({ when }) => (when && "page" in when ? when.page : null),
     run: async ({ positions, when }, ctx) => {
-        const field = await fieldProperties();
+        const field = await fieldPropertiesFor(ctx);
         const spots = new Map(
             positions.map((p) => [p.performer, pixelsOf(field, p)]),
         );

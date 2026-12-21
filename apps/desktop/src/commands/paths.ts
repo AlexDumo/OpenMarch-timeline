@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { FieldProperties, Resolver } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
-import { queryClient } from "@/global/queryClient";
 import { idSchema } from "@/agents/agentIds";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
@@ -22,7 +21,6 @@ import {
     removeTrailInTransaction,
 } from "@/db-functions/timelineTrails";
 import type { DbTransaction } from "@/db-functions/types";
-import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { SMOOTH } from "@/shapes/line/lineGeometry";
 import { boxesAt } from "@/shapes/placed/placedBox";
 import type { XY } from "@/shapes/types";
@@ -45,6 +43,8 @@ import type { TimelineText } from "@/timeline/timelineText";
 import { warningFor } from "./positionEdit";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
+import { isBasicFor } from "./mode";
+import { fieldPropertiesFor, isolationFor } from "./sessionReads";
 import {
     resolveWhen,
     targetOf,
@@ -116,8 +116,11 @@ export const performerIds = (min: number, describe: string) =>
         })
         .describe(describe);
 
-export async function fieldProperties(): Promise<FieldProperties> {
-    return queryClient.fetchQuery(fieldPropertiesQueryOptions());
+/** The field, as `fieldPropertiesFor` reads it on `ctx`'s surface */
+export async function fieldProperties(
+    ctx: Pick<CommandContext, "surface" | "db" | "basic">,
+): Promise<FieldProperties> {
+    return fieldPropertiesFor(ctx);
 }
 
 /** Points in steps as the pen stores them: field units, smooth ones with a double-click's roundness */
@@ -178,9 +181,9 @@ export async function resolvePathWhen(
     when: When,
     ctx: CommandContext,
 ): Promise<PathWhen | { refusal: CommandRefusal }> {
-    const resolved = await resolveWhen(when, ctx.db);
+    const resolved = await resolveWhen(when, ctx.db, ctx.surface);
     if ("refusal" in resolved) return resolved;
-    const plan = planCanvasEdit(resolved.state);
+    const plan = planCanvasEdit(resolved.state, isBasicFor(ctx));
     if (!plan.ok) return { refusal: timelineRefusal(plan.error) };
     return { resolved, beat: plan.beat, target: targetOf(resolved) };
 }
@@ -430,7 +433,12 @@ export async function formsPlacedShape(
             beat,
             positionOf: (id) => {
                 try {
-                    const [x, y] = editingPositionAt(resolver, id, beat);
+                    const [x, y] = editingPositionAt(
+                        resolver,
+                        id,
+                        beat,
+                        isolationFor(ctx),
+                    );
                     return { x, y };
                 } catch {
                     return undefined;
@@ -556,7 +564,7 @@ async function runSetPath(
     const { beat, target: at } = where;
     const named = await performersRefusal(ids, ctx);
     if (named) return named;
-    const stored = pointsInField(points, await fieldProperties());
+    const stored = pointsInField(points, await fieldProperties(ctx));
     const settled = await settledResolver();
     if ("refusal" in settled) return settled.refusal;
     const { resolver } = settled;

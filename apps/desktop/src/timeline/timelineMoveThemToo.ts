@@ -38,13 +38,17 @@ import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
 import { showLeftBoxToast } from "@/shapes/placed/leftBoxToast";
 import { showDroppedAtFlagToast } from "@/shapes/placed/leftOutToast";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
-import { editingPositionAt } from "./timelineIsolationPlan";
+import { editingPositionAt, type IsolationPlan } from "./timelineIsolationPlan";
 import {
     resolverSpans,
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "./timelineStore";
-import { toastLockedMarchers, withoutLockedMarchers } from "./basicLocks";
+import {
+    toastLockedMarchers,
+    withoutLockedMarchers,
+    type BasicLocks,
+} from "./basicLocks";
 import { basicLockedRefusal } from "./timelineEditRefusals";
 
 /**
@@ -309,6 +313,8 @@ export async function moveMarchersAndOfferFollowUp({
     setAll = false,
     quiet = false,
     beforeWrite,
+    basicLocks,
+    isolation,
 }: {
     database?: DbConnection;
     target: TimelineEditTarget;
@@ -349,12 +355,22 @@ export async function moveMarchersAndOfferFollowUp({
      * the positions they computed from.
      */
     beforeWrite?: () => void;
+    /**
+     * Basic's locks to leave marchers out by: a session entry's, read from its own database
+     * (ADR 0026 §13); the window's Basic locks store when left out
+     */
+    basicLocks?: BasicLocks;
+    /**
+     * The isolated move's plan placed boxes read positions through: none for a session entry
+     * (ADR 0026 §13); the window's own when left out
+     */
+    isolation?: IsolationPlan | null;
 }): Promise<TimelineMoveResult> {
     let start: EditStart | null = null;
     let owned: Set<number> = new Set();
     // UI-19: Basic leaves the marchers it can't edit on this page alone (V-203); with nobody left
     // the edit is refused, and the refusal's toast offers Switch to Expert
-    const editable = withoutLockedMarchers(target, requested);
+    const editable = withoutLockedMarchers(target, requested, basicLocks);
     if (editable.moves.length === 0 && editable.locked.length > 0)
         throw basicLockedRefusal(editable.locked);
     const moves = editable.moves;
@@ -367,7 +383,9 @@ export async function moveMarchersAndOfferFollowUp({
             }));
     const marcherIds = moves.map((m) => m.marcherId);
     // Placed boxes follow the edit: moved together, or left with holes (07-placed-boxes.md)
-    const membership = writesShapes ? null : membershipFor(target, moves);
+    const membership = writesShapes
+        ? null
+        : membershipFor(target, moves, isolation);
     const result = await moveMarchersInTarget({
         db: database,
         target,
@@ -457,6 +475,7 @@ function beatOfTarget(target: TimelineEditTarget): number | undefined {
 function membershipFor(
     target: TimelineEditTarget,
     moves: readonly TimelineMarcherMove[],
+    isolation: IsolationPlan | null | undefined,
 ) {
     const beat = beatOfTarget(target);
     if (beat === undefined) return null;
@@ -469,7 +488,7 @@ function membershipFor(
             if (!resolver) return undefined;
             // A marcher the resolver doesn't know isn't on a spot: never fail the edit over it
             try {
-                const [x, y] = editingPositionAt(resolver, id, beat);
+                const [x, y] = editingPositionAt(resolver, id, beat, isolation);
                 return { x, y };
             } catch {
                 return undefined;

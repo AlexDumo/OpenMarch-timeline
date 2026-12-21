@@ -59,21 +59,38 @@ interface BasicLocksState {
 
 const NONE: ReadonlyMap<number, ReadonlyMap<number, Reason>> = new Map();
 
+/** Basic's locks as `withoutLockedMarchers` reads them */
+export type BasicLocks = Pick<
+    BasicLocksState,
+    "boxes" | "locked" | "heldLocks"
+>;
+
+/**
+ * Basic's locks from the show's rows: what the store keeps, worked out from rows the caller read
+ * (the store's from React Query; a session entry's from its own database, `basicLocksIn`)
+ */
+export function basicLocksOf(
+    rows: readonly BasicRow[] | null,
+    boxes: readonly PageBox[],
+    holds: readonly BasicHold[] = [],
+): BasicLocks {
+    return {
+        boxes,
+        locked:
+            rows && boxes.length > 0
+                ? lockedMarchersByPage(rows, boxes, holds)
+                : NONE,
+        heldLocks: rows ? lockedHolds(rows, boxes, holds) : [],
+    };
+}
+
 export const useBasicLocksStore = create<BasicLocksState>((set) => ({
     rows: null,
     boxes: [],
     locked: NONE,
     heldLocks: [],
     set: (rows, boxes, holds = []) =>
-        set({
-            rows,
-            boxes,
-            locked:
-                rows && boxes.length > 0
-                    ? lockedMarchersByPage(rows, boxes, holds)
-                    : NONE,
-            heldLocks: rows ? lockedHolds(rows, boxes, holds) : [],
-        }),
+        set({ rows, ...basicLocksOf(rows, boxes, holds) }),
 }));
 
 /** The holds of `holds` Basic can't edit inside (`heldArrivalLock`), with why */

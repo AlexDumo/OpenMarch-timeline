@@ -6,7 +6,7 @@ import type {
     TimelineMarcherMove,
 } from "@/db-functions/timelineMoves";
 import type { DbTransaction } from "@/db-functions/types";
-import { withoutLockedMarchers } from "@/timeline/basicLocks";
+import { withoutLockedMarchers, type BasicLocks } from "@/timeline/basicLocks";
 import {
     planCanvasEdit,
     snapIsolatedPlayheadToEnd,
@@ -18,6 +18,8 @@ import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
+import { isBasicFor } from "./mode";
+import { basicLocksFor, isolationFor } from "./sessionReads";
 import { resolveWhen, targetOf, type When } from "./when";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext } from "./types";
@@ -100,6 +102,8 @@ interface PlannedEdit {
     readonly moved: number[];
     readonly warnings: CommandWarning[];
     readonly revision: number;
+    /** Basic's locks the plan left marchers out by: a session entry's own (`basicLocksFor`) */
+    readonly basicLocks: BasicLocks | undefined;
 }
 
 async function planEdit(
@@ -112,10 +116,10 @@ async function planEdit(
     let target: ReturnType<typeof targetOf> | undefined;
     let plan;
     if (spec.when) {
-        const resolved = await resolveWhen(spec.when, ctx.db);
+        const resolved = await resolveWhen(spec.when, ctx.db, ctx.surface);
         if ("refusal" in resolved) return resolved;
         target = targetOf(resolved);
-        plan = planCanvasEdit(resolved.state);
+        plan = planCanvasEdit(resolved.state, isBasicFor(ctx));
     } else plan = planCanvasEdit();
     if (!plan.ok) return { refusal: timelineRefusal(plan.error) };
     // From before the command read anything, so a change while it read is caught (an edit, or the
@@ -125,7 +129,12 @@ async function planEdit(
     await timelineResolverSettled();
     let records;
     try {
-        records = timelineCoordinateRecords(plan.beat, spec.marchers);
+        records = timelineCoordinateRecords(
+            plan.beat,
+            spec.marchers,
+            0,
+            isolationFor(ctx),
+        );
     } catch (error) {
         return { refusal: timelineRefusal(error) };
     }
@@ -158,7 +167,12 @@ async function planEdit(
         computed.map((p) => ({ ...p, page_id: 0, notes: null })),
     );
     // Basic leaves a marcher it can't edit on this page where it is (V-203), with its toast
-    const basicLocked = withoutLockedMarchers(plan.target, moves).locked;
+    const basicLocks = await basicLocksFor(ctx);
+    const basicLocked = withoutLockedMarchers(
+        plan.target,
+        moves,
+        basicLocks,
+    ).locked;
     if (moves.length > 0 && basicLocked.length === moves.length)
         return {
             refusal: {
@@ -179,6 +193,7 @@ async function planEdit(
                 basicLocked,
             ),
             revision,
+            basicLocks,
         },
         target,
     };
@@ -189,8 +204,9 @@ export async function runPositionEdit(
     spec: PositionEditSpec,
     ctx: CommandContext,
 ): Promise<CommandResult> {
-    // An agent always says where (ADR 0022 §3: never the person's timeline by itself)
-    if (ctx.surface === "agent" && !spec.when)
+    // An agent always says where (ADR 0022 §3: never the person's timeline by itself), and so does
+    // a session entry, which every client runs on its own timeline (ADR 0026 §5.1)
+    if (ctx.surface !== "person" && !spec.when)
         return refuse(
             "invalid_params",
             tolgee.t("commands.refusals.invalidParams", { param: "when" }),
@@ -215,7 +231,11 @@ export async function runPositionEdit(
             database: ctx.db,
             target: plan.target,
             moves: plan.moves,
-            quiet: ctx.surface === "agent",
+            basicLocks: plan.basicLocks,
+            isolation: isolationFor(ctx),
+            // Only the person's own edit toasts and offers follow-ups: an agent's result says
+            // what happened, and a session entry's follow-ups would be writes nobody shares
+            quiet: ctx.surface !== "person",
             // An agent's positions were computed from a read: nothing may have changed since
             ...(ctx.surface === "agent"
                 ? {

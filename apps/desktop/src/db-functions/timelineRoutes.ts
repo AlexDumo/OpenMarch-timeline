@@ -388,18 +388,49 @@ export const samePoint = (
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
+/** A 53-bit string hash (a public-domain MurmurHash-style mix), the same on every engine (integer math only) */
+function hash53(text: string): number {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+    h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+    h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
 /**
- * A fresh point id (spec 5.2): random, so an id that has left a route never comes back to it.
+ * A fresh point id (spec 5.2), 8 characters of `ID_ALPHABET`. Worked out from what the write
+ * knows, never at random, so every client that runs the same edit on the same show writes the
+ * same ids (ADR 0026 §13): a hash of the route's ids so far (`taken`) and `salt` (the new point,
+ * its place and its spot), retried with a counter while it collides. An id that has left a route
+ * comes back only for a point drawn at the same place and spot among the same other points.
  * Exported for tests.
  */
-export function freshPointId(taken: ReadonlySet<string>): string {
-    for (;;) {
+export function freshPointId(
+    taken: ReadonlySet<string>,
+    salt: string = "",
+): string {
+    const seed = `${[...taken].sort().join(",")}|${salt}`;
+    for (let attempt = 0; ; attempt++) {
+        let n = hash53(`${seed}|${attempt}`);
         let id = "";
-        for (let i = 0; i < 8; i++)
-            id += ID_ALPHABET[Math.floor(Math.random() * ID_ALPHABET.length)];
+        for (let i = 0; i < 8; i++) {
+            id += ID_ALPHABET[n % ID_ALPHABET.length];
+            n = Math.floor(n / ID_ALPHABET.length);
+        }
         if (!taken.has(id)) return id;
     }
 }
+
+/** What a new point's id is salted with (`freshPointId`): its place in the list and its spot */
+export const pointSalt = (index: number, at: readonly [number, number]) =>
+    `${index}:${at[0]},${at[1]}`;
 
 /** Writes the lane-model file version (11) with a file's first path (ADR 0017 §9). */
 export const markRouteModelInTransaction = markLaneModelInTransaction;
@@ -495,8 +526,8 @@ export async function drawRouteInTransaction({
     for (const p of points)
         if (p.id !== undefined && !currentIds.has(p.id))
             refuse(`point ${p.id} is not a point of this route`);
-    const routePoints: RoutePoint[] = points.map((p) => {
-        const id = p.id ?? freshPointId(taken);
+    const routePoints: RoutePoint[] = points.map((p, i) => {
+        const id = p.id ?? freshPointId(taken, pointSalt(i, p.at));
         taken.add(id);
         return storedPoint(id, p.at, p.tension, p.bulge);
     });

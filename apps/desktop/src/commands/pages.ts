@@ -6,10 +6,10 @@ import { transactionWithHistory } from "@/db-functions/history";
 import { addPageFlagInTransaction } from "@/db-functions/pageFlags";
 import { measureKeys } from "@/hooks/queries/useMeasures";
 import { invalidatePageQueries } from "@/hooks/queries/usePages";
-import { isBasicMode } from "@/stores/EditorModeStore";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { idSchema } from "@/agents/agentIds";
+import { isBasicFor } from "./mode";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import type { CommandRefusal, CommandResult } from "./result";
@@ -207,7 +207,7 @@ export const splitPageCommand: CommandDefinition<SplitPageParams> = {
                             tx,
                             beat: now.beat,
                             // Basic splits each move at the new flag, as its + does
-                            splitMoves: isBasicMode(),
+                            splitMoves: isBasicFor(ctx),
                         })
                     ).page.id;
                 },
