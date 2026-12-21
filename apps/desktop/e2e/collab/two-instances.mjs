@@ -10,7 +10,8 @@
 //   REFEREE    memory (node packages/collab/dist/cli.js) or wrangler (`wrangler dev`, local only)
 //   REFEREE_RUNNING=1  don't start a referee; one is already on 127.0.0.1:8787
 //   DOTS       the show A opens (default the desktop's blank migration show)
-//   STEPS      which steps to run: "all" (default), or "short" (settings, make, join, A edits, B edits)
+//   STEPS      which steps to run: "all" (default), "short" (settings, make, join, A edits, B
+//              edits), or "comments" (short, then comments with a drawing, a reply, the list, resolve)
 //   WIN        one window's size, default 1280x880; the screen must be two windows wide
 //   RECORD=1   record the whole screen (both windows side by side) to OUT/screen.mp4
 //   OM_GPU=1   render with ANGLE on Vulkan (the NVIDIA GPU passed into the container)
@@ -615,6 +616,122 @@ async function chipLive(who) {
 
 // ---------------------------------------------------------------------------------------------
 
+// ---- Comments (council-3 comments track) ----
+async function commentSteps(a, b) {
+    const pin = (who) => who.page.getByTestId("collab-comment-pin");
+    await step(
+        "C1 Alex: Comment, a press on the field, two lines drawn and words; Sam sees the pin and the drawing",
+        async () => {
+            await goToPage(a, 2);
+            await goToPage(b, 2);
+            await emptyClick(a);
+            await a.page.getByTestId("collab-comment-tool").click();
+            await a.page.mouse.click(560, 470);
+            await a.page.getByTestId("collab-comment-text").waitFor();
+            await a.page
+                .getByTestId("collab-comment-text")
+                .fill("Move this set 2 steps back");
+            await a.page.getByTestId("collab-comment-pen").click();
+            // An arrow drawn by hand: the shaft, then the head
+            await drag(a, 300, 510, 520, 510);
+            await drag(a, 500, 495, 522, 510);
+            await drag(a, 522, 510, 500, 525);
+            // A circle round the end of the row
+            const cx = 230;
+            const cy = 553;
+            await a.page.mouse.move(cx + 40, cy);
+            await a.page.mouse.down();
+            for (let i = 1; i <= 24; i++) {
+                const t = (i / 24) * Math.PI * 2;
+                await a.page.mouse.move(
+                    cx + 40 * Math.cos(t),
+                    cy + 22 * Math.sin(t),
+                );
+            }
+            await a.page.mouse.up();
+            await shot("comment-composing", a);
+            await a.page.getByTestId("collab-comment-submit").click();
+            await pin(b).first().waitFor({ timeout: 15000 });
+            await until(
+                "Sam's window to draw the strokes",
+                async () =>
+                    (await b.page
+                        .getByTestId("collab-comment-stroke")
+                        .count()) >= 4,
+            );
+            await sleep(600);
+            await shot("comment-pin-and-drawing");
+            return {
+                strokesInB: await b.page
+                    .getByTestId("collab-comment-stroke")
+                    .count(),
+            };
+        },
+    );
+    await step(
+        "C2 Sam opens the pin's thread and replies; Alex's open thread shows the reply",
+        async () => {
+            await pin(b).first().click();
+            await b.page.getByTestId("collab-comment-thread").waitFor();
+            await b.page.getByTestId("collab-comment-reply").fill("On it");
+            await b.page.getByTestId("collab-comment-send-reply").click();
+            await until("the reply in Alex's thread", async () =>
+                (
+                    await a.page
+                        .getByTestId("collab-comment-thread")
+                        .innerText()
+                        .catch(() => "")
+                ).includes("On it"),
+            );
+            await sleep(500);
+            await shot("comment-thread");
+        },
+    );
+    await step(
+        "C3 Comments list: Alex moves to page 4, picks the comment in the list and lands on page 2 with it open",
+        async () => {
+            await a.page.keyboard.press("Escape");
+            await goToPage(a, 4);
+            await a.page.getByTestId("collab-comments-list-button").click();
+            await a.page.getByTestId("collab-comments-list").waitFor();
+            await b.page.keyboard.press("Escape");
+            await b.page.getByTestId("collab-comments-list-button").click();
+            await sleep(400);
+            await shot("comments-list");
+            await a.page.getByTestId("collab-comments-row").first().click();
+            await a.page.getByTestId("collab-comment-thread").waitFor();
+            await b.page.keyboard.press("Escape");
+            await sleep(500);
+            await shot("comments-list-jumped", a);
+        },
+    );
+    await step(
+        "C4 Sam resolves it from the pin; the pin leaves both fields; the list's Resolved tab has it",
+        async () => {
+            await a.page.keyboard.press("Escape");
+            await pin(b).first().click();
+            await b.page.getByTestId("collab-comment-resolve").click();
+            await until(
+                "the pin gone from Alex's field",
+                async () => (await pin(a).count()) === 0,
+            );
+            await b.page.keyboard.press("Escape");
+            await until(
+                "the pin gone from Sam's field",
+                async () => (await pin(b).count()) === 0,
+            );
+            await a.page.getByTestId("collab-comments-list-button").click();
+            await a.page.getByTestId("collab-comments-filter-resolved").click();
+            await sleep(400);
+            await shot("comment-resolved");
+            await a.page.getByTestId("collab-comments-row").first().click();
+            await a.page.getByTestId("collab-comment-reopen").waitFor();
+            await sleep(400);
+            await shot("comment-resolved-thread", a);
+        },
+    );
+}
+
 async function main() {
     await startReferee();
     const dots =
@@ -761,6 +878,8 @@ async function main() {
                 };
             },
         );
+
+        if (STEPS === "comments") await commentSteps(a, b);
 
         if (STEPS === "all") {
             await step(
