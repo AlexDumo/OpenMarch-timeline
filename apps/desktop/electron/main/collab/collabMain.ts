@@ -129,6 +129,7 @@ const info = (s: Session): CollabSessionInfo => ({
     appVersion: s.appVersion,
     fileVersion: s.fileVersion,
     madeHere: s.madeHere,
+    ...(s.watchOnly ? { watchOnly: true } : {}),
 });
 
 const failed = (error: unknown): CollabFlowError => {
@@ -323,7 +324,9 @@ async function makeAbort(): Promise<number> {
 async function join(request: unknown): Promise<CollabFlowResult> {
     const d = need();
     if (session) return { ok: false, kind: "alreadyInSession" };
-    const { joinUrl, userName } = (request ?? {}) as Partial<CollabJoinRequest>;
+    const { joinUrl, userName, watchOnly } = (request ??
+        {}) as Partial<CollabJoinRequest>;
+    const watch = watchOnly === true;
     const link = typeof joinUrl === "string" ? parseJoinLink(joinUrl) : null;
     if (!link) return { ok: false, kind: "badLink" };
     const name = cleanUserName(userName);
@@ -334,6 +337,7 @@ async function join(request: unknown): Promise<CollabFlowResult> {
             link,
             clientId,
             userName: name,
+            ...(watch ? { watchOnly: true } : {}),
             appVersion: d.appVersion,
             maxFileVersion: MAX_SUPPORTED_USER_VERSION,
             minFileVersion: MIN_SUPPORTED_USER_VERSION,
@@ -405,6 +409,7 @@ async function join(request: unknown): Promise<CollabFlowResult> {
                 appVersion: d.appVersion,
                 fileVersion,
                 madeHere: false,
+                ...(watch ? { watchOnly: true } : {}),
                 dir,
                 link,
                 sourcePath: null,

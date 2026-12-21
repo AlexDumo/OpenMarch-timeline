@@ -234,7 +234,11 @@ export class Harness {
      * command is refused in its app, except the harness's own `harnessReplace` writes, which go to
      * the session as a replace (ADR 0026 §9).
      */
-    async join(name: string, host: HeadlessHost): Promise<Client> {
+    async join(
+        name: string,
+        host: HeadlessHost,
+        { role }: { role?: "edit" | "watch" } = {},
+    ): Promise<Client> {
         const up = new Valve();
         const down = new Valve();
         const notices: CollabNotice[] = [];
@@ -245,6 +249,7 @@ export class Harness {
             host,
             clientId: name,
             user: { name },
+            ...(role ? { role } : {}),
             appVersion: "test",
             fileVersion: "test",
             reconnectDelaysMs: [5],

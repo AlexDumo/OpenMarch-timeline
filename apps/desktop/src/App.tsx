@@ -50,6 +50,7 @@ import Toaster from "./components/ui/Toaster";
 import SvgPreviewHandler from "./utilities/SvgPreviewHandler";
 import { useIsPreviewMode } from "./stores/PreviewModeStore";
 import { PreviewModeHost } from "./components/preview/PreviewMode";
+import { WatchGuard } from "./collab/ui/WatchGuard";
 import { useEditorModeStore } from "./stores/EditorModeStore";
 import { useIsFieldEditMode } from "./field/editMode/fieldEditModeStore";
 import ErrorBoundary from "./ErrorBoundary";
@@ -460,8 +461,10 @@ function App() {
                                                                         recordMode
                                                                     }
                                                                 >
-                                                                    <Sidebar />
-                                                                    <SidebarModal />
+                                                                    <WatchGuard>
+                                                                        <Sidebar />
+                                                                        <SidebarModal />
+                                                                    </WatchGuard>
                                                                 </div>
                                                             )}
                                                             <Suspense>
@@ -509,7 +512,9 @@ function App() {
                                                                 recordMode
                                                             }
                                                         >
-                                                            <Inspector />
+                                                            <WatchGuard>
+                                                                <Inspector />
+                                                            </WatchGuard>
                                                         </InspectorDock>
                                                     )}
                                                 </div>

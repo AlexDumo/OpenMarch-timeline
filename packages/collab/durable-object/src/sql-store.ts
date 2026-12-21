@@ -73,9 +73,17 @@ export class DurableObjectSessionStore implements SessionStore {
                 joined_at INTEGER NOT NULL,
                 last_client_seq INTEGER NOT NULL,
                 last_seq INTEGER NOT NULL,
-                left_flag INTEGER NOT NULL DEFAULT 0
+                left_flag INTEGER NOT NULL DEFAULT 0,
+                role TEXT
             )
         `);
+        // Sessions made before watch-only seats have no role column: add it (absent = edit)
+        const clientColumns = this.sql
+            .exec("PRAGMA table_info(clients)")
+            .toArray()
+            .map((row) => String(row.name));
+        if (!clientColumns.includes("role"))
+            this.sql.exec("ALTER TABLE clients ADD COLUMN role TEXT");
         this.sql.exec(`
             CREATE TABLE IF NOT EXISTS log_entries (
                 seq INTEGER PRIMARY KEY,
@@ -234,15 +242,16 @@ export class DurableObjectSessionStore implements SessionStore {
     putClient(client: StoredClient): void {
         this.sql.exec(
             `INSERT INTO clients (
-                client_id, name, color, joined_at, last_client_seq, last_seq, left_flag
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                client_id, name, color, joined_at, last_client_seq, last_seq, left_flag, role
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(client_id) DO UPDATE SET
                 name = excluded.name,
                 color = excluded.color,
                 joined_at = excluded.joined_at,
                 last_client_seq = excluded.last_client_seq,
                 last_seq = excluded.last_seq,
-                left_flag = excluded.left_flag`,
+                left_flag = excluded.left_flag,
+                role = excluded.role`,
             client.clientId,
             client.name,
             client.color,
@@ -250,6 +259,7 @@ export class DurableObjectSessionStore implements SessionStore {
             client.lastClientSeq,
             client.lastSeq,
             client.left ? 1 : 0,
+            client.role ?? null,
         );
     }
 
@@ -599,6 +609,7 @@ export class DurableObjectSessionStore implements SessionStore {
             lastClientSeq: Number(row.last_client_seq),
             lastSeq: Number(row.last_seq),
             left: Number(row.left_flag) !== 0,
+            ...(row.role === "watch" ? { role: "watch" as const } : {}),
         };
     }
 

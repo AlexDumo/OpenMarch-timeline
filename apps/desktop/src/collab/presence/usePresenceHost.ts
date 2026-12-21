@@ -29,6 +29,7 @@ import {
     useFollowStore,
 } from "./follow";
 import { remotePlayheadBeat } from "./remotePlayhead";
+import { useWatchFollow } from "./watchFollow";
 import type { PresenceEngine, PresenceRoster } from "./presenceRoster";
 
 /** How often following checks your timeline against theirs, besides on every change */
@@ -54,6 +55,8 @@ export function usePresenceHost(
     usePublishPresence(engine, clockRef, pagesRef, changedRef);
     useFollowEnding(roster);
     useFollowTimeline(roster, clockRef);
+    // A watcher follows the main writer by default
+    useWatchFollow(roster);
 
     // A new tempo map or page list can change the page you're on
     useEffect(() => {

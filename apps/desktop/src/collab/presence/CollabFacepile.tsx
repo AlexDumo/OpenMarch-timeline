@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { useTranslate } from "@tolgee/react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { PlayIcon } from "@phosphor-icons/react";
+import { EyeIcon, PlayIcon } from "@phosphor-icons/react";
 import clsx from "clsx";
 import { Tip } from "@/components/ui/Tip";
 import {
@@ -50,6 +50,7 @@ const facepileKey = (people: readonly PresencePerson[]) =>
                 p.name,
                 p.colorIndex,
                 p.connected,
+                p.role,
                 p.presence?.activity,
                 p.presence?.playing,
                 p.presence?.time.pageId,
@@ -102,15 +103,13 @@ export function FacepileView({
 }) {
     const { t } = useTranslate();
     if (people.length === 0) return null;
-    // Connected people first, so "+N" holds the ones who dropped out
-    const ordered = [...people].sort(
-        (a, b) => Number(b.connected) - Number(a.connected),
-    );
-    const shown = ordered.slice(0, FACEPILE_MAX_AVATARS);
-    const rest = ordered.slice(shown.length);
+    // Editors, then watchers (with an eye) after a gap: who can change the show comes first
+    const editors = people.filter((p) => p.role !== "watch");
+    const watchers = people.filter((p) => p.role === "watch");
     const describe = (person: PresencePerson) => {
         const p = person.presence;
         const parts: string[] = [];
+        if (person.role === "watch") parts.push(t("collab.watch.watcher"));
         if (!person.connected) parts.push(t("collab.presence.disconnected"));
         else {
             const page =
@@ -134,6 +133,61 @@ export function FacepileView({
         following === person.clientId
             ? t("collab.presence.stopFollowing", { name: person.name })
             : t("collab.presence.follow", { name: person.name });
+    const group = (list: readonly PresencePerson[]) => {
+        if (list.length === 0) return null;
+        // Connected people first, so "+N" holds the ones who dropped out
+        const ordered = [...list].sort(
+            (a, b) => Number(b.connected) - Number(a.connected),
+        );
+        const shown = ordered.slice(0, FACEPILE_MAX_AVATARS);
+        const rest = ordered.slice(shown.length);
+        return (
+            <>
+                {shown.map((person) => (
+                    <Tip
+                        key={person.clientId}
+                        label={person.name}
+                        hint={
+                            [
+                                describe(person),
+                                canFollow(person) ? actionOf(person) : "",
+                            ]
+                                .filter(Boolean)
+                                .join(" · ") || undefined
+                        }
+                        side="bottom"
+                    >
+                        <button
+                            type="button"
+                            data-testid="collab-avatar"
+                            data-client-id={person.clientId}
+                            aria-label={actionOf(person)}
+                            aria-pressed={following === person.clientId}
+                            // Not `disabled`: its tooltip still says why (they dropped out)
+                            aria-disabled={!canFollow(person) || undefined}
+                            onClick={() => {
+                                if (canFollow(person)) onToggleFollow(person);
+                            }}
+                            className="focus-visible:ring-accent touch:size-44 flex size-28 cursor-pointer items-center justify-center rounded-full outline-hidden focus-visible:ring-2 aria-disabled:cursor-default"
+                        >
+                            <Avatar
+                                person={person}
+                                followed={following === person.clientId}
+                            />
+                        </button>
+                    </Tip>
+                ))}
+                {rest.length > 0 && (
+                    <MoreMenu
+                        people={rest}
+                        following={following}
+                        describe={describe}
+                        onToggleFollow={onToggleFollow}
+                    />
+                )}
+            </>
+        );
+    };
     return (
         <div
             role="group"
@@ -142,47 +196,23 @@ export function FacepileView({
             {...{ [PRESENCE_UI_ATTRIBUTE]: "" }}
             className="titlebar-button flex items-center gap-4"
         >
-            {shown.map((person) => (
-                <Tip
-                    key={person.clientId}
-                    label={person.name}
-                    hint={
-                        [
-                            describe(person),
-                            canFollow(person) ? actionOf(person) : "",
-                        ]
-                            .filter(Boolean)
-                            .join(" · ") || undefined
-                    }
-                    side="bottom"
+            {group(editors)}
+            {watchers.length > 0 && (
+                <span
+                    data-testid="collab-facepile-watchers"
+                    className="flex items-center gap-4"
+                    aria-label={t("collab.watch.watchers", {
+                        count: watchers.length,
+                    })}
                 >
-                    <button
-                        type="button"
-                        data-testid="collab-avatar"
-                        data-client-id={person.clientId}
-                        aria-label={actionOf(person)}
-                        aria-pressed={following === person.clientId}
-                        // Not `disabled`: its tooltip still says why (they dropped out)
-                        aria-disabled={!canFollow(person) || undefined}
-                        onClick={() => {
-                            if (canFollow(person)) onToggleFollow(person);
-                        }}
-                        className="focus-visible:ring-accent touch:size-44 flex size-28 cursor-pointer items-center justify-center rounded-full outline-hidden focus-visible:ring-2 aria-disabled:cursor-default"
-                    >
-                        <Avatar
-                            person={person}
-                            followed={following === person.clientId}
+                    {editors.length > 0 && (
+                        <span
+                            className="bg-stroke mx-2 h-16 w-px"
+                            aria-hidden
                         />
-                    </button>
-                </Tip>
-            ))}
-            {rest.length > 0 && (
-                <MoreMenu
-                    people={rest}
-                    following={following}
-                    describe={describe}
-                    onToggleFollow={onToggleFollow}
-                />
+                    )}
+                    {group(watchers)}
+                </span>
             )}
         </div>
     );
@@ -214,6 +244,15 @@ function Avatar({
             }}
         >
             {person.initials}
+            {person.role === "watch" && (
+                <span
+                    data-testid="collab-avatar-watching"
+                    className="bg-fg-1 text-text absolute -bottom-4 -left-4 flex size-12 items-center justify-center rounded-full"
+                    style={{ boxShadow: `0 0 0 1px ${person.color}` }}
+                >
+                    <EyeIcon size={8} weight="bold" aria-hidden />
+                </span>
+            )}
             {p?.playing && person.connected && (
                 <span
                     data-testid="collab-avatar-playing"

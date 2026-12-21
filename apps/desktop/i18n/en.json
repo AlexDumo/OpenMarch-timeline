@@ -562,7 +562,12 @@
             "link": "Invite link",
             "submit": "Join",
             "working": "Joining…",
-            "badLink": "That isn't an invite link. Invite links look like http://…/s/…#…"
+            "badLink": "That isn't an invite link. Invite links look like http://…/s/…#…",
+            "roleLabel": "Join to",
+            "roleEdit": "Edit",
+            "roleEditHint": "Change the show with the others.",
+            "roleWatch": "Watch only",
+            "roleWatchHint": "Follow the show's writer. You can't change anything."
         },
         "cancel": "Cancel",
         "invite": {
@@ -625,6 +630,14 @@
             "ended": "The session has ended. Use Save a copy… to keep the show.",
             "tooLarge": "This change is too large to share in the session.",
             "failed": "This change couldn't be made in the session."
+        },
+        "watch": {
+            "watching": "Watching",
+            "notFollowing": "Not following",
+            "refusal": "You're watching. Ask {name} to let you edit.",
+            "refusalNoWriter": "You're watching. Ask the show's writer to let you edit.",
+            "watcher": "Watching only",
+            "watchers": "{count} watching"
         }
     },
     "colorPicker": {

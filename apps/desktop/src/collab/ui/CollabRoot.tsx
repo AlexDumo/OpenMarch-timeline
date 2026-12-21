@@ -6,6 +6,7 @@ import { usePaletteSource } from "@/shortcuts/palette/sources";
 import { useCollabStore } from "../session/collabStore";
 import { noticeText } from "../session/notices";
 import { startSessionRuntime } from "../session/sessionRuntime";
+import { watchingRefusalText } from "../session/watchMode";
 import {
     InviteDialog,
     JoinSessionDialog,
@@ -54,7 +55,8 @@ function useSessionRuntime(databaseIsReady: boolean): boolean {
                 ipc: window.electron.collab,
                 notify: (notice) => showNotice(notice),
                 refuse: () => refusalToast(),
-                t: (key) => appT(key),
+                t: (key, params) => appT(key, params),
+                watching: () => watchingToast(),
             });
             // Made here: the invite link shows once, right after the window reloads into it
             const shownKey = `openmarch.collab.inviteShown.${info.sessionId}`;
@@ -83,6 +85,11 @@ function showNotice(notice: Parameters<typeof noticeText>[0]) {
 
 function refusalToast() {
     toast.warning(appT("collab.notAvailable"));
+}
+
+/** One toast however many refusals come at once (a drag, a held key) */
+function watchingToast() {
+    toast.warning(watchingRefusalText(appT), { id: "collab-watching" });
 }
 
 function CollabActive({

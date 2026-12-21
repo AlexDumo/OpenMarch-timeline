@@ -1,3 +1,4 @@
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
 import { isPlaywrightSession } from "@/utilities/playwrightSession";
 import { openShowChecksum } from "./appHost";
 import { useCollabStore } from "./collabStore";
@@ -27,6 +28,8 @@ declare global {
             checksum: () => Promise<{ confirmed: number; checksum: string }>;
             /** Every notice the engine gave this window (rejections, reloads, refusals) */
             notices: () => unknown[];
+            /** Whether this window's show is playing (a watcher plays along with the writer) */
+            playing: () => boolean;
         };
     }
 }
@@ -73,5 +76,6 @@ if (typeof window !== "undefined" && isPlaywrightSession()) {
             return engine ? engine.withLock(take) : take();
         },
         notices: () => [...notices],
+        playing: () => useIsPlayingStore.getState().isPlaying,
     };
 }

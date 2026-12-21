@@ -52,6 +52,11 @@ export interface CollabEngineOptions {
     /** Random, once per app run and session; kept across reconnects (ADR 0026 §1) */
     readonly clientId: string;
     readonly user: { readonly name: string };
+    /**
+     * `watch` joins a watch-only seat: every local edit is refused here (`watching`) before it is
+     * run or sent, and the referee refuses any that slips through (`watch_only`). Default `edit`
+     */
+    readonly role?: "edit" | "watch";
     readonly appVersion: string;
     readonly fileVersion: string;
     readonly clock?: EngineClock;
@@ -65,6 +70,7 @@ export interface CollabEngineOptions {
 /** Why the person can't edit right now (`submitCommand`/`submitReplace` answer `blocked`) */
 export type BlockedReason =
     | "ended"
+    | "watching"
     | "offline"
     | "joining"
     | "reloading"
@@ -411,6 +417,7 @@ export class CollabEngine implements CollabEngineApi {
             color: member.color,
             connected: member.connected,
             isMe: member.clientId === this.options.clientId,
+            ...(member.role === "watch" ? { role: "watch" as const } : {}),
             ...(this.presenceBy.has(member.clientId)
                 ? { presence: this.presenceBy.get(member.clientId) }
                 : {}),
@@ -479,6 +486,9 @@ export class CollabEngine implements CollabEngineApi {
             appVersion: this.options.appVersion,
             fileVersion: this.options.fileVersion,
             user: { name: this.options.user.name },
+            ...(this.options.role === "watch"
+                ? { role: "watch" as const }
+                : {}),
         });
         this.changed();
     }
@@ -1202,6 +1212,7 @@ export class CollabEngine implements CollabEngineApi {
 
     private blockedReason(): BlockedReason | null {
         if (this.ended) return "ended";
+        if (this.options.role === "watch") return "watching";
         if (!this.socketOpen) return "offline";
         if (!this.loaded || this.catchingUp) return "joining";
         if (this.reloadingNow || this.pending.some((p) => p.sentBeforeReload))

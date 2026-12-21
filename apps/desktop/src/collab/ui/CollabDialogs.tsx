@@ -8,7 +8,17 @@ import {
     DialogTitle,
     Input,
 } from "@openmarch/ui";
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
+import * as RadioGroup from "@radix-ui/react-radio-group";
+import clsx from "clsx";
+import {
+    CheckCircleIcon,
+    CheckIcon,
+    CircleIcon,
+    CopyIcon,
+    EyeIcon,
+    PencilSimpleIcon,
+} from "@phosphor-icons/react";
+import { choiceCardClass } from "@/components/ui/choiceCardClass";
 import { useCollabStore } from "../session/collabStore";
 import { flowErrorText } from "../session/notices";
 import { openShowChecksum } from "../session/appHost";
@@ -199,6 +209,7 @@ export function JoinSessionDialog() {
     const open = useCollabStore((state) => state.dialog === "join");
     const [name, setName] = useDefaultName(open);
     const [link, setLink] = useState("");
+    const [role, setRole] = useState<"edit" | "watch">("edit");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -223,6 +234,7 @@ export function JoinSessionDialog() {
             const result = await window.electron.collab.join({
                 joinUrl: link.trim(),
                 userName,
+                ...(role === "watch" ? { watchOnly: true } : {}),
             });
             if (result.ok) {
                 close();
@@ -270,6 +282,7 @@ export function JoinSessionDialog() {
                         value={name}
                         onChange={setName}
                     />
+                    <JoinRoleCards value={role} onChange={setRole} />
                     <ErrorText text={error} />
                     <div className="flex justify-end gap-8">
                         <Button
@@ -355,5 +368,86 @@ export function InviteDialog() {
                 </div>
             </DialogContent>
         </Dialog>
+    );
+}
+
+/** Edit or Watch only, as two choice cards (a radio group: arrow keys move between them) */
+function JoinRoleCards({
+    value,
+    onChange,
+}: {
+    value: "edit" | "watch";
+    onChange: (role: "edit" | "watch") => void;
+}) {
+    const { t } = useTranslate();
+    const roles = [
+        {
+            role: "edit",
+            Icon: PencilSimpleIcon,
+            title: t("collab.join.roleEdit"),
+            hint: t("collab.join.roleEditHint"),
+        },
+        {
+            role: "watch",
+            Icon: EyeIcon,
+            title: t("collab.join.roleWatch"),
+            hint: t("collab.join.roleWatchHint"),
+        },
+    ] as const;
+    return (
+        <div className="flex flex-col gap-4">
+            <span id="collab-join-role" className="text-body text-text">
+                {t("collab.join.roleLabel")}
+            </span>
+            <RadioGroup.Root
+                aria-labelledby="collab-join-role"
+                value={value}
+                onValueChange={(next) => {
+                    if (next === "edit" || next === "watch") onChange(next);
+                }}
+                className="grid grid-cols-2 gap-8"
+                data-testid="collab-join-role"
+            >
+                {roles.map(({ role, Icon, title, hint }) => {
+                    const checked = value === role;
+                    return (
+                        <RadioGroup.Item
+                            key={role}
+                            value={role}
+                            data-testid={`collab-join-role-${role}`}
+                            aria-label={title}
+                            aria-describedby={`collab-join-role-${role}-hint`}
+                            className={clsx(
+                                choiceCardClass(checked),
+                                "flex min-w-0 flex-col items-stretch gap-4 p-8 text-left",
+                            )}
+                        >
+                            <span className="text-body text-text flex items-center gap-6 font-medium">
+                                {checked ? (
+                                    <CheckCircleIcon
+                                        size={16}
+                                        weight="fill"
+                                        className="text-accent shrink-0"
+                                    />
+                                ) : (
+                                    <CircleIcon
+                                        size={16}
+                                        className="text-text-subtitle shrink-0"
+                                    />
+                                )}
+                                <Icon size={16} aria-hidden />
+                                {title}
+                            </span>
+                            <span
+                                id={`collab-join-role-${role}-hint`}
+                                className="text-sub text-text-subtitle"
+                            >
+                                {hint}
+                            </span>
+                        </RadioGroup.Item>
+                    );
+                })}
+            </RadioGroup.Root>
+        </div>
     );
 }

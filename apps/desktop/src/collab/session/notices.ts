@@ -1,5 +1,6 @@
 import type { CollabNotice } from "../engine/contract";
 import type { CollabFlowError } from "./ipc";
+import { watchingRefusalText } from "./watchMode";
 import type { Translate } from "@/shortcuts/labels";
 
 /**
@@ -89,7 +90,9 @@ export function noticeText(
                 text:
                     notice.code === "stale_base"
                         ? t("collab.notice.staleBase")
-                        : t("collab.notice.rejected"),
+                        : notice.code === "watch_only"
+                          ? watchingRefusalText(t)
+                          : t("collab.notice.rejected"),
                 warning: true,
             };
         case "refused":

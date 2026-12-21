@@ -14,6 +14,7 @@ import {
     UPLOAD_TTL_MS,
     type ClientMessage,
     type Member,
+    type MemberRole,
     type OrderedEntry,
     type RefusalCode,
     type RejectionCode,
@@ -708,7 +709,10 @@ export class Session {
             typeof msg.appVersion !== "string" ||
             typeof msg.fileVersion !== "string" ||
             !isPlainRecord(msg.user) ||
-            typeof msg.user.name !== "string"
+            typeof msg.user.name !== "string" ||
+            (msg.role !== undefined &&
+                msg.role !== "edit" &&
+                msg.role !== "watch")
         ) {
             record.conn.send({
                 type: "error",
@@ -720,6 +724,8 @@ export class Session {
 
         const clientId = msg.clientId;
         const userName = msg.user.name;
+        // A watch-only seat, as the client reports it; no role is an editor
+        const role: MemberRole = msg.role === "watch" ? "watch" : "edit";
 
         // Exact version check (ADR 0026 §11)
         if (
@@ -767,6 +773,7 @@ export class Session {
                     ...stored,
                     name: userName,
                     left: false,
+                    role,
                 };
             } else {
                 const color = this.allocateLowestFreeColor();
@@ -778,6 +785,7 @@ export class Session {
                     lastClientSeq: 0,
                     lastSeq: 0,
                     left: false,
+                    role,
                 };
             }
             this.store.putClient(stored);
@@ -828,6 +836,7 @@ export class Session {
             name: userName,
             color: client.color,
             head: meta.head,
+            role,
         });
 
         // Notify other connected clients of updated membership
@@ -887,6 +896,16 @@ export class Session {
                     kind: "rejected",
                     code: "malformed",
                     message: "Unknown session or client",
+                };
+            }
+
+            // A watcher edits nothing: any entry of its own is refused, and nothing is numbered
+            if (client.role === "watch") {
+                return {
+                    kind: "rejected",
+                    code: "watch_only",
+                    message:
+                        "This client joined to watch; its edits are refused",
                 };
             }
 
@@ -1238,7 +1257,11 @@ export class Session {
         });
 
         if (action.kind === "replaceRequest") {
-            const leader = this.getFirstJoinedConnectedClient();
+            // A watcher's replace would be refused: ask the first editor present
+            const leader =
+                this.getConnectedClientsByJoinOrder().find(
+                    (c) => this.store.getClient(c.clientId)?.role !== "watch",
+                ) ?? null;
             if (leader) {
                 leader.conn.send({
                     type: "replaceRequest",
@@ -1642,6 +1665,7 @@ export class Session {
             color: c.color,
             joinedAt: c.joinedAt,
             connected: this.connectionByClientId.has(c.clientId),
+            ...(c.role === "watch" ? { role: "watch" as const } : {}),
         }));
     }
 

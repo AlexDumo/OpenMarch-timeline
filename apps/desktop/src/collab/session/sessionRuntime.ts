@@ -1,5 +1,6 @@
 import { refuse } from "@/commands/runCommand";
 import type { CommandResult } from "@/commands/result";
+import type { SessionWritePolicy } from "@/db-functions/history";
 import { setSessionHistoryPerformer } from "@/shortcuts/handlers/historyQueue";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { useIsolationPlanStore } from "@/timeline/timelineIsolationPlan";
@@ -14,6 +15,13 @@ import {
     setCollabSessionActive,
     setSessionRefusalNotifier,
 } from "./sessionGuard";
+import {
+    mainWriterOf,
+    refuseWhileWatching,
+    setWatchedWriter,
+    startWatchMode,
+    watchingRefusalText,
+} from "./watchMode";
 import { collabWritePolicy } from "./writePolicy";
 import { createEngineTransport, type CollabSocketIpc } from "./wsTransport";
 
@@ -25,7 +33,10 @@ import { createEngineTransport, type CollabSocketIpc } from "./wsTransport";
  * into it); stopped when the window leaves the show.
  */
 
-type Translate = (key: string) => string;
+type Translate = (
+    key: string,
+    params?: Record<string, string | number>,
+) => string;
 
 export interface SessionRuntimeOptions {
     readonly ipc: CollabSocketIpc & AppHostIpc;
@@ -35,6 +46,8 @@ export interface SessionRuntimeOptions {
     readonly refuse: (what: string) => void;
     /** The app language, for refusals a command's caller shows */
     readonly t: Translate;
+    /** Says an edit was refused because this window only watches ("You're watching…") */
+    readonly watching?: () => void;
 }
 
 /** Why the session couldn't take or run a command, as a refusal the person's surface shows */
@@ -42,6 +55,8 @@ export function sessionRefusal(reason: string, t: Translate): CommandResult {
     switch (reason) {
         case "ended":
             return refuse("not_ready", t("collab.refusal.ended"));
+        case "watching":
+            return refuse("edit_refused", watchingRefusalText(t));
         case "not_shareable":
             return refuse("edit_refused", t("collab.notAvailable"));
         case "too_large":
@@ -60,6 +75,22 @@ export function sessionRefusal(reason: string, t: Translate): CommandResult {
     }
 }
 
+/**
+ * What the session gate does with a write that isn't a command (ADR 0026 §9): a watcher's is
+ * refused, saying "You're watching…"; anyone else's is replaced or blocked by the write policy,
+ * and a blocked one says so where it was tried (`refused`).
+ */
+export function sessionWritePolicy(
+    refused: (what: string) => void,
+): SessionWritePolicy {
+    return (funcName) => {
+        if (refuseWhileWatching(funcName)) return "block";
+        const policy = collabWritePolicy(funcName);
+        if (policy === "block") refused(funcName);
+        return policy;
+    };
+}
+
 /** An isolated move's edits read a plan only this window has: isolation ends as a session starts */
 function endIsolation(): void {
     const timeline = useTimelineSelectionStore.getState();
@@ -71,9 +102,12 @@ function endIsolation(): void {
 /** Starts the session for `info`; returns the stop */
 export function startSessionRuntime(
     info: CollabSessionInfo,
-    { ipc, notify, refuse: refused, t }: SessionRuntimeOptions,
+    { ipc, notify, refuse: refused, t, watching }: SessionRuntimeOptions,
 ): () => void {
     const stops: (() => void)[] = [];
+    const watchOnly = info.watchOnly === true;
+    // A watch-only seat: every edit is refused here first, and says so (the referee refuses too)
+    if (watchOnly) stops.push(startWatchMode(watching ?? (() => {})));
     setCollabSessionActive(true);
     stops.push(() => setCollabSessionActive(false));
     stops.push(setSessionRefusalNotifier(refused));
@@ -84,6 +118,7 @@ export function startSessionRuntime(
         connect: () => createEngineTransport(ipc),
         clientId: info.clientId,
         user: { name: info.userName },
+        ...(watchOnly ? { role: "watch" as const } : {}),
         appVersion: info.appVersion,
         fileVersion: info.fileVersion,
         log: (message, detail) =>
@@ -98,25 +133,28 @@ export function startSessionRuntime(
     // (docs/collaboration/write-policy.md). A blocked one says so where it was tried
     stops.push(
         startSessionHooks(engine, {
-            policy: (funcName) => {
-                const policy = collabWritePolicy(funcName);
-                if (policy === "block") refused(funcName);
-                return policy;
+            policy: sessionWritePolicy(refused),
+            refusal: (reason) => {
+                if (reason === "watching") refuseWhileWatching("command");
+                return sessionRefusal(reason, t);
             },
-            refusal: (reason) => sessionRefusal(reason, t),
         }),
     );
 
-    const publish = () =>
-        useCollabStore
-            .getState()
-            .setEngineState(engine.status(), engine.members());
+    const publish = () => {
+        const members = engine.members();
+        useCollabStore.getState().setEngineState(engine.status(), members);
+        // The name a watcher's refusals and banner use
+        if (watchOnly) setWatchedWriter(mainWriterOf(members)?.name ?? null);
+    };
     stops.push(engine.subscribe(publish));
     stops.push(engine.onNotice(notify));
     // Undo and redo are the session's (ADR 0026 §6): only your own newest change, while it is
     // still on top; the engine sends them as entries
     stops.push(
         setSessionHistoryPerformer(async (direction) => {
+            // A watcher's ⌘Z is refused out loud, never a silent dead key
+            if (refuseWhileWatching(direction)) return true;
             const status = engine.status();
             if (direction === "undo" ? !status.canUndo : !status.canRedo)
                 return false;
