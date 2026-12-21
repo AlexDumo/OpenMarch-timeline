@@ -8,10 +8,19 @@ import { Tip } from "@/components/ui/Tip";
 import { POPOVER_CLASS, MENU_BUTTON_CLASS } from "@/components/ui/popupClasses";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
-import { pageFlags, type PageFlag } from "@/timeline/timelinePlayhead";
+import {
+    pageFlags,
+    selectionOfPage,
+    type PageFlag,
+} from "@/timeline/timelinePlayhead";
 import { presenceColor } from "../presence/presenceColors";
 import { commentPlace } from "./commentPlace";
-import { commentActions, readAnchor, useCommentsStore } from "./commentsStore";
+import {
+    commentActions,
+    readAnchor,
+    useCommentsStore,
+    type CommentAnchor,
+} from "./commentsStore";
 
 /**
  * The title bar's comment controls in a session (council-3 comments track): **Comment** (the
@@ -98,13 +107,20 @@ function LiveCommentsButtons() {
 type Filter = "open" | "resolved";
 
 /**
- * Puts the playhead on a comment's page and count. An isolated move holds the playhead inside its
- * range, so isolation ends first (as it does when a session starts).
+ * Puts the playhead on a comment's page, as a click on its page box does, then on its count when
+ * it was made inside the page. An isolated move holds the playhead inside its range, so isolation
+ * ends first (as it does when a session starts).
  */
-function jumpTo(beat: number) {
+function jumpTo(anchor: CommentAnchor, flags: readonly PageFlag[]) {
+    const flag = flags.find((f) => f.page.id === anchor.pageId);
+    if (!flag) return;
     const timeline = useTimelineSelectionStore.getState();
     if (timeline.isolation) timeline.exitIsolation();
-    useTimelineSelectionStore.getState().seek(beat);
+    const selection = selectionOfPage(flag);
+    if (selection.kind === "home") timeline.selectHome();
+    else timeline.selectRange(selection.start, selection.end);
+    if (anchor.beat !== flag.flag)
+        useTimelineSelectionStore.getState().seek(anchor.beat);
 }
 
 /** The list itself, from plain data (for tests) */
@@ -208,7 +224,7 @@ function ListRow({
             disabled={!place?.pageName}
             title={place?.pageName ? undefined : t("collab.comments.pageGone")}
             onClick={() => {
-                if (anchor) jumpTo(anchor.beat);
+                if (anchor) jumpTo(anchor, flags);
                 commentActions.setListOpen(false);
                 commentActions.open(comment.id);
             }}
