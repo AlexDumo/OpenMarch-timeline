@@ -306,6 +306,21 @@ export async function writePlacementIn(
                 : [];
         });
     let leftOut: number[] = [];
+    /** The edited recipe saved over the one shown, in its own move */
+    const saveShown = async (
+        tx: Parameters<typeof saveShapeRecipeInTransaction>[0]["tx"],
+    ) => {
+        if (!replaces) return;
+        saved = true;
+        recipeId = await saveShapeRecipeInTransaction({
+            tx,
+            timelineId: replaces.timelineId,
+            recipe: placement.recipe,
+            members,
+            replaces: replaces.id,
+        });
+        await saveAlongside(tx, replaces.timelineId);
+    };
     if (placement.plain) {
         // Plain marchers moved to their spots: no recipe, and nobody set who doesn't move
         await transformMarchersInSelection({
@@ -380,24 +395,26 @@ export async function writePlacementIn(
                     marcherIds.filter((id) => !lockedSet.has(id)),
                 );
         },
+        // No move written holds the shape's members (a change without `setAll`): the change goes
+        // to the recipe shown, in its own move, in the same edit (one command, one transaction).
+        // Not when the edit left members alone (a hold growing out of a follow-the-leader move):
+        // their shape didn't change
+        finishWrite: async (tx, written) => {
+            if (saved || !replaces || written.skipped !== undefined)
+                return false;
+            await saveShown(tx);
+            return true;
+        },
     });
-    // Nobody moved and no move here holds the shape's members (a change without `setAll`):
-    // the change goes to the recipe shown, in its own move. Not when the edit left members
-    // alone (a hold growing out of a follow-the-leader move): their shape didn't change
+    // The edit opened no transaction (nobody to write): the change to the recipe shown is the
+    // whole edit
     if (!saved && replaces && !skippedSome) {
         await transactionWithHistory(
             database,
             "editShapeRecipe",
             async (tx) => {
                 beforeWrite?.();
-                recipeId = await saveShapeRecipeInTransaction({
-                    tx,
-                    timelineId: replaces.timelineId,
-                    recipe: placement.recipe,
-                    members,
-                    replaces: replaces.id,
-                });
-                await saveAlongside(tx, replaces.timelineId);
+                await saveShown(tx);
             },
         );
         invalidatePlacedBoxes();

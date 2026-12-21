@@ -1104,6 +1104,15 @@ export type TimelineAfterWrite = (
     marcherIds: readonly number[],
 ) => Promise<void | boolean>;
 
+/**
+ * App data written once inside an edit, after every `TimelineAfterWrite` call, given what the edit
+ * wrote (`moveMarchersInTarget`'s `finishWrite`). `true` when it wrote some.
+ */
+export type TimelineFinishWrite = (
+    tx: DbTransaction,
+    result: TimelineMoveResult,
+) => Promise<boolean>;
+
 /** Thrown inside an edit that turned out to write nothing, so it rolls back instead of failing. */
 class NothingWritten extends Error {
     constructor(readonly result: TimelineMoveResult) {
@@ -1296,6 +1305,7 @@ export const moveMarchersInTarget = async ({
     keepUnchanged = false,
     onStart,
     afterWrite,
+    finishWrite,
 }: {
     db: DbConnection;
     target: TimelineEditTarget;
@@ -1329,6 +1339,13 @@ export const moveMarchersInTarget = async ({
      * changed no positions either is still no undo step.
      */
     afterWrite?: TimelineAfterWrite;
+    /**
+     * Called once inside the edit after every `afterWrite`, with what it wrote, for app data that
+     * goes beside the edit as a whole (a shape recipe no move written holds). Resolving to `true`
+     * says it wrote some, so the edit commits even if no position changed: one command, one
+     * transaction (ADR 0022 §4.5, ADR 0026 §5)
+     */
+    finishWrite?: TimelineFinishWrite;
 }): Promise<TimelineMoveResult> => {
     if (allMoves.length === 0) return emptyMoveResult();
     try {
@@ -1336,7 +1353,11 @@ export const moveMarchersInTarget = async ({
             onStart?.();
             // Locked items aren't edited: only an unlock lets them move (props epic step 2)
             const moves = await withoutLockedMovesInTransaction(tx, allMoves);
-            if (moves.length === 0) throw new NothingWritten(emptyMoveResult());
+            if (moves.length === 0) {
+                const empty = emptyMoveResult();
+                if (finishWrite && (await finishWrite(tx, empty))) return empty;
+                throw new NothingWritten(empty);
+            }
             return await editInTarget(tx, moves);
         });
     } catch (e) {
@@ -1366,6 +1387,7 @@ export const moveMarchersInTarget = async ({
                 target.timelineId,
                 moves.map((m) => m.marcherId),
             );
+            await finishWrite?.(tx, result);
             return result;
         }
         if (target.kind === "range" || target.kind === "point") {
@@ -1542,6 +1564,8 @@ export const moveMarchersInTarget = async ({
             for (const [timelineId, ids] of merged)
                 if ((await afterWrite!(tx, timelineId, ids)) !== false)
                     wroteAppData = true;
+            if (finishWrite && (await finishWrite(tx, result)))
+                wroteAppData = true;
             // An edit that writes nothing (and no app data beside it) can't be an undo step
             if (!wroteAppData && !wroteSomething(result))
                 throw new NothingWritten(result);
@@ -1563,11 +1587,13 @@ export const moveMarchersInTarget = async ({
                 null,
                 moves.map((m) => m.marcherId),
             );
-        return {
+        const homesResult: TimelineMoveResult = {
             homes: moves.map((m) => m.marcherId),
             slots: [],
             convertedTransitionIds: [],
         };
+        await finishWrite?.(tx, homesResult);
+        return homesResult;
     }
 };
 
