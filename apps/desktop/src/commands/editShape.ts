@@ -1,13 +1,11 @@
 import { z } from "zod";
 import type { FieldProperties } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
-import { queryClient } from "@/global/queryClient";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import { saveShapeRecipeInTransaction } from "@/db-functions/shapeRecipes";
 import type { DbTransaction } from "@/db-functions/types";
-import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { withoutLockedMarchers } from "@/timeline/basicLocks";
 import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
@@ -106,6 +104,12 @@ import {
     type StepPoint,
 } from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
+import { isBasicFor } from "./mode";
+import {
+    basicLocksFor,
+    fieldPropertiesFor,
+    isolationFor,
+} from "./sessionReads";
 import { resolveWhen, targetOf, whenSchema } from "./when";
 import { N_TO_5_HINT } from "./spacing";
 import { writeStep } from "./writeStep";
@@ -1445,10 +1449,11 @@ async function runEditShape(
     input: EditShapeParams,
     ctx: CommandContext,
 ): Promise<CommandResult> {
-    const resolved = await resolveWhen(input.when, ctx.db);
+    const resolved = await resolveWhen(input.when, ctx.db, ctx.surface);
     if ("refusal" in resolved) return resolved.refusal;
     const target = targetOf(resolved);
-    const plan = planCanvasEdit(resolved.state);
+    const plan = planCanvasEdit(resolved.state, isBasicFor(ctx));
+    const isolation = isolationFor(ctx);
     if (!plan.ok) return timelineRefusal(plan.error);
 
     const revision = ctx.revisionAtStart ?? showRevision();
@@ -1456,7 +1461,12 @@ async function runEditShape(
     const resolver = useTimelineResolverStore.getState().resolver;
     if (!resolver) return timelineRefusal(new TimelineNotReadyError());
 
-    const boxes = await readPlacedShapesAt(ctx.db, plan.beat, resolver);
+    const boxes = await readPlacedShapesAt(
+        ctx.db,
+        plan.beat,
+        resolver,
+        isolation,
+    );
     const box = boxes.find((b) => b.recipe.id === input.shape);
     if (!box)
         return refuse(
@@ -1465,7 +1475,7 @@ async function runEditShape(
             { param: "shape", ids: [input.shape] },
         );
 
-    const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
+    const field = await fieldPropertiesFor(ctx);
     const edited = applyEdits(box, input, field);
     if ("refusal" in edited) return edited.refusal;
 
@@ -1509,7 +1519,12 @@ async function runEditShape(
 
     const atNow = (id: number): XY | undefined => {
         try {
-            const [x, y] = editingPositionAt(resolver, id, plan.beat);
+            const [x, y] = editingPositionAt(
+                resolver,
+                id,
+                plan.beat,
+                isolation,
+            );
             return { x, y };
         } catch {
             return undefined;
@@ -1537,9 +1552,11 @@ async function runEditShape(
             idsKind: "m",
         });
 
+    const basicLocks = await basicLocksFor(ctx);
     const basicLocked = withoutLockedMarchers(
         plan.target,
         memberIds.map((marcherId) => ({ marcherId })),
+        basicLocks,
     ).locked;
     if (basicLocked.length === memberIds.length)
         return shapeMemberRefusal(
@@ -1568,6 +1585,7 @@ async function runEditShape(
                           resolver,
                           t.marcherId,
                           start,
+                          isolation,
                       );
                       return { x: fx, y: fy };
                   })()
@@ -1683,6 +1701,8 @@ async function runEditShape(
             plan,
             keepPlayhead: true,
             quiet: true,
+            basicLocks,
+            isolation,
             beforeWrite: () => {
                 if (showRevision() !== revision) throw new ChangedSinceRead();
             },

@@ -26,6 +26,8 @@ import {
     shapeMemberRefusal,
 } from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
+import { isBasicFor } from "./mode";
+import { basicLocksFor, isolationFor } from "./sessionReads";
 import { resolveWhen, targetOf, whenSchema } from "./when";
 import { writeStep } from "./writeStep";
 import type { CommandResult } from "./result";
@@ -61,10 +63,11 @@ async function runUngroupShape(
     { shape, when }: UngroupShapeParams,
     ctx: CommandContext,
 ): Promise<CommandResult> {
-    const resolved = await resolveWhen(when, ctx.db);
+    const resolved = await resolveWhen(when, ctx.db, ctx.surface);
     if ("refusal" in resolved) return resolved.refusal;
     const target = targetOf(resolved);
-    const plan = planCanvasEdit(resolved.state);
+    const plan = planCanvasEdit(resolved.state, isBasicFor(ctx));
+    const isolation = isolationFor(ctx);
     if (!plan.ok) return timelineRefusal(plan.error);
 
     const revision = ctx.revisionAtStart ?? showRevision();
@@ -72,7 +75,12 @@ async function runUngroupShape(
     const resolver = useTimelineResolverStore.getState().resolver;
     if (!resolver) return timelineRefusal(new TimelineNotReadyError());
 
-    const boxes = await readPlacedShapesAt(ctx.db, plan.beat, resolver);
+    const boxes = await readPlacedShapesAt(
+        ctx.db,
+        plan.beat,
+        resolver,
+        isolation,
+    );
     const box = boxes.find((b) => b.recipe.id === shape);
     if (!box)
         return refuse(
@@ -82,11 +90,13 @@ async function runUngroupShape(
         );
 
     const carried = carriedOnto(plan, box);
+    const basicLocks = carried ? await basicLocksFor(ctx) : undefined;
     if (carried) {
         const memberIds = box.recipe.members.map((m) => m.marcherId);
         const basicLocked = withoutLockedMarchers(
             plan.target,
             memberIds.map((marcherId) => ({ marcherId })),
+            basicLocks,
         ).locked;
         if (basicLocked.length > 0)
             return shapeMemberRefusal(
@@ -128,6 +138,8 @@ async function runUngroupShape(
                     plan,
                     keepPlayhead: true,
                     quiet: true,
+                    basicLocks,
+                    isolation,
                     beforeWrite: () => {
                         if (showRevision() !== revision)
                             throw new ChangedSinceRead();

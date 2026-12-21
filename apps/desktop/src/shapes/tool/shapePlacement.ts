@@ -20,7 +20,8 @@ import {
     transformMarchersInSelection,
     type CanvasEditPlan,
 } from "@/timeline/timelineCoordinateWrites";
-import { withoutLockedMarchers } from "@/timeline/basicLocks";
+import { withoutLockedMarchers, type BasicLocks } from "@/timeline/basicLocks";
+import type { IsolationPlan } from "@/timeline/timelineIsolationPlan";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
 import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
@@ -259,12 +260,20 @@ export async function writePlacementIn(
         keepPlayhead = plan !== null,
         quiet = false,
         beforeWrite,
+        basicLocks,
+        isolation,
     }: {
         database?: DbConnection;
         plan?: CanvasEditPlan | null;
         keepPlayhead?: boolean;
         quiet?: boolean;
         beforeWrite?: () => void;
+        /**
+         * A session entry's Basic locks and isolation (none), so it reads nothing of this window
+         * (ADR 0026 §13); the window's own when left out
+         */
+        basicLocks?: BasicLocks;
+        isolation?: IsolationPlan | null;
     } = {},
 ): Promise<PlacementWritten> {
     const { members, replaces, alongside = [] } = placement;
@@ -307,6 +316,8 @@ export async function writePlacementIn(
             keepPlayhead,
             quiet,
             beforeWrite,
+            basicLocks,
+            isolation,
             onWritten: (written) => {
                 result = written;
             },
@@ -320,6 +331,7 @@ export async function writePlacementIn(
         ? withoutLockedMarchers(
               edit.target,
               marcherIds.map((marcherId) => ({ marcherId })),
+              basicLocks,
           ).locked
         : [];
     const lockedSet = new Set(locked);
@@ -337,6 +349,8 @@ export async function writePlacementIn(
         setAll: placement.setAll,
         quiet,
         beforeWrite,
+        basicLocks,
+        isolation,
         onWritten: (written) => {
             result = written;
             skippedSome = written.skipped !== undefined;

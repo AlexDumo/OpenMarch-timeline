@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { FieldProperties, Resolver } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
-import { queryClient } from "@/global/queryClient";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
@@ -10,7 +9,6 @@ import { readShapeRecipesOf } from "@/db-functions/shapeRecipes";
 import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import type { DbTransaction } from "@/db-functions/types";
-import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { fieldReferenceLines } from "@/field/fieldPlan";
 import { withoutLockedMarchers } from "@/timeline/basicLocks";
 import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
@@ -64,6 +62,12 @@ import {
     toFieldPoint,
 } from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
+import { isBasicFor } from "./mode";
+import {
+    basicLocksFor,
+    fieldPropertiesFor,
+    isolationFor,
+} from "./sessionReads";
 import { resolveWhen, targetOf, whenSchema } from "./when";
 import { N_TO_5_HINT } from "./spacing";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
@@ -618,7 +622,12 @@ async function placesNothingFor(
 ): Promise<boolean> {
     const at = (id: number): XY | undefined => {
         try {
-            const [x, y] = editingPositionAt(resolver, id, beat);
+            const [x, y] = editingPositionAt(
+                resolver,
+                id,
+                beat,
+                isolationFor(ctx),
+            );
             return { x, y };
         } catch {
             return undefined;
@@ -661,16 +670,16 @@ async function runPlaceShape(
     { performers, when, shape }: PlaceShapeParams,
     ctx: CommandContext,
 ): Promise<CommandResult> {
-    const resolved = await resolveWhen(when, ctx.db);
+    const resolved = await resolveWhen(when, ctx.db, ctx.surface);
     if ("refusal" in resolved) return resolved.refusal;
     const target = targetOf(resolved);
-    const plan = planCanvasEdit(resolved.state);
+    const plan = planCanvasEdit(resolved.state, isBasicFor(ctx));
     if (!plan.ok) return timelineRefusal(plan.error);
     const who = await performersOf(performers, ctx);
     if ("refusal" in who) return who.refusal;
     const { ids, rows } = who;
 
-    const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
+    const field = await fieldPropertiesFor(ctx);
     const made = shapeOf(shape, ids.length, field);
     if ("refusal" in made) return made.refusal;
 
@@ -683,14 +692,15 @@ async function runPlaceShape(
     const { selection } = resolved.state;
     const start = selection.kind === "range" ? selection.start : null;
     const showing = new Set(resolver.marcherIds());
+    const isolation = isolationFor(ctx);
     const at = new Map<number, XY>();
     const from = new Map<number, XY>();
     for (const id of ids) {
         if (!showing.has(id)) continue;
-        const [x, y] = editingPositionAt(resolver, id, plan.beat);
+        const [x, y] = editingPositionAt(resolver, id, plan.beat, isolation);
         at.set(id, { x, y });
         if (start !== null) {
-            const [fx, fy] = editingPositionAt(resolver, id, start);
+            const [fx, fy] = editingPositionAt(resolver, id, start, isolation);
             from.set(id, { x: fx, y: fy });
         }
     }
@@ -704,7 +714,7 @@ async function runPlaceShape(
     // An ordered kind (a Line or Arc) reads placed Lines from ctx.db, so marchers already in one
     // keep their order along it just as the person's Line and Arc tools do
     const lines = made.kind.ordered
-        ? await readPlacedShapesAt(ctx.db, plan.beat, resolver)
+        ? await readPlacedShapesAt(ctx.db, plan.beat, resolver, isolation)
         : [];
     const marchers = assignMarchersOf({
         ids,
@@ -729,9 +739,11 @@ async function runPlaceShape(
         );
 
     // Basic leaves a marcher it can't edit on this page where it is (V-203)
+    const basicLocks = await basicLocksFor(ctx);
     const basicLocked = withoutLockedMarchers(
         plan.target,
         ids.map((marcherId) => ({ marcherId })),
+        basicLocks,
     ).locked;
     if (basicLocked.length === ids.length)
         return {
@@ -798,6 +810,8 @@ async function runPlaceShape(
             // The person's playhead stays where they left it
             keepPlayhead: true,
             quiet: true,
+            basicLocks,
+            isolation,
             beforeWrite: () => {
                 if (showRevision() !== revision) throw new ChangedSinceRead();
             },

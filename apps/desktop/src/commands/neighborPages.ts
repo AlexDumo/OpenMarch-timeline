@@ -19,6 +19,8 @@ import { timelineResolverSettled } from "@/timeline/timelineStore";
 import { warningFor } from "./positionEdit";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
+import { isBasicFor } from "./mode";
+import { basicLocksFor } from "./sessionReads";
 import { resolveWhen, targetOf } from "./when";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
@@ -101,7 +103,7 @@ async function resolvePage(
 ): Promise<
     { target: ReturnType<typeof targetOf> } | { refusal: CommandRefusal }
 > {
-    const where = await resolveWhen({ page: pageId }, ctx.db);
+    const where = await resolveWhen({ page: pageId }, ctx.db, ctx.surface);
     if (!("refusal" in where)) return { target: targetOf(where) };
     const { code, reason } = where.refusal;
     if (code === "not_found")
@@ -164,7 +166,7 @@ async function runNeighborPage(
             source: neighbor,
             marcherIds,
         });
-        editTarget = neighborPageTarget(selectedPage);
+        editTarget = neighborPageTarget(selectedPage, isBasicFor(ctx));
     } catch (error) {
         return timelineRefusal(error);
     }
@@ -196,7 +198,12 @@ async function runNeighborPage(
     const clearPage = direction === "previous" && editTarget.kind !== "home";
     const moves = clearPage ? copy.targets : copy.moves;
     // Basic leaves a marcher it can't edit on this page where it is (V-203)
-    const basicLocked = withoutLockedMarchers(editTarget, moves).locked;
+    const basicLocks = await basicLocksFor(ctx);
+    const basicLocked = withoutLockedMarchers(
+        editTarget,
+        moves,
+        basicLocks,
+    ).locked;
     if (moves.length > 0 && basicLocked.length === moves.length)
         return {
             ...timelineRefusal(basicLockedRefusal(basicLocked)),
@@ -232,7 +239,9 @@ async function runNeighborPage(
             moves,
             clearPage,
             ...(clearPage ? { keepLaterPages: !followBack } : {}),
-            quiet: ctx.surface === "agent",
+            basicLocks,
+            // A session entry's follow-ups would be writes nobody shares (ADR 0026 §5.1)
+            quiet: ctx.surface !== "person",
             // The spots were read from the show: nothing may have changed since
             beforeWrite: () => {
                 if (showRevision() !== revision) throw new ChangedSinceRead();

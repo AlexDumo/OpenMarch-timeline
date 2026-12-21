@@ -27,7 +27,6 @@ import {
 } from "@/db-functions/timelineSetAsShown";
 import { unsetMarchersAtInTransaction } from "@/db-functions/timelineUnset";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
-import { isBasicMode } from "@/stores/EditorModeStore";
 import { lockedMarchersByPage } from "@/timeline/basicSimple";
 import { TimelineNotReadyError } from "@/timeline/timelineCoordinateWrites";
 import { holdEntryIds } from "@/timeline/holdMenuState";
@@ -43,6 +42,7 @@ import {
 } from "@/timeline/timelineStore";
 import { planUnset } from "@/timeline/timelineUnset";
 import { keepPagesOf } from "@/timeline/useKeepLaterPages";
+import { isBasicFor } from "./mode";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import {
@@ -531,7 +531,7 @@ const setHoldParams = z
     .object({
         performers,
         when: spanWhen(
-            ["page", "pages", "counts", "beats", "context"],
+            ["page", "pages", "counts", "beats", "context", "selection"],
             "Where they hold. `page` or `pages`: each whole page (Basic or Expert). `page` with `counts`, or `start_beat`/`end_beat`: only those counts (Expert only). `context`: the person's time selection as you read it, a page or, in Expert, counts.",
         ),
         style: styleSchema.optional(),
@@ -556,13 +556,13 @@ export const setHoldCommand: CommandDefinition<SetHoldParams> = {
     stepLabel: ({ when }) => holdLabel(asksForWindow(when)),
     stepPage: ({ when }) => ("page" in when ? when.page : null),
     run: async ({ performers: who, when, style }, ctx) => {
-        const span = await resolveSpan(when, ctx.db);
+        const span = await resolveSpan(when, ctx.db, { surface: ctx.surface });
         if ("refusal" in span) return span.refusal;
         if (span.kind === "beat") throw new Error("set_hold takes no count");
-        if (spanFormOf(when) === "context")
+        if (spanFormOf(when) === "context" || spanFormOf(when) === "selection")
             setStepLabel(ctx.db, holdLabel(span.kind === "window"));
         // A context's selection that isn't a whole page holds over counts, which needs Expert
-        if (span.kind === "window" && isBasicMode())
+        if (span.kind === "window" && isBasicFor(ctx))
             return expertOnlyRefusal("commands.setHold.title");
         const ids = await performerIds(ctx.db, who);
         if ("refusal" in ids) return ids.refusal;
@@ -625,7 +625,7 @@ const setHoldStyleParams = z
     .object({
         performers,
         when: spanWhen(
-            ["page", "count", "context"],
+            ["page", "count", "context", "selection"],
             "Which hold: the one each marcher is in at that count. `page`: at the page's last count. `page` with `count`: at that count of the page. `context`: at the end of the person's time selection (the paused playhead), as you read it.",
         ),
         style: styleSchema,
@@ -656,7 +656,10 @@ export const setHoldStyleCommand: CommandDefinition<SetHoldStyleParams> = {
         ),
     stepPage: ({ when }) => ("page" in when ? when.page : null),
     run: async ({ performers: who, when, style }, ctx) => {
-        const span = await resolveSpan(when, ctx.db, { atOneCount: true });
+        const span = await resolveSpan(when, ctx.db, {
+            atOneCount: true,
+            surface: ctx.surface,
+        });
         if ("refusal" in span) return span.refusal;
         if (span.kind !== "beat")
             throw new Error("a hold style acts at a count");
@@ -722,7 +725,7 @@ const defineParams = z
     .object({
         performers,
         when: spanWhen(
-            ["page", "pages", "context"],
+            ["page", "pages", "context", "selection"],
             "The page or pages, by id, or the person's time selection as you read it (a whole page).",
         ),
     })
@@ -744,7 +747,7 @@ export const defineAsShownCommand: CommandDefinition<DefineAsShownParams> = {
     stepLabel: () => tolgee.t("actions.batchEdit.defineAsShown", holdTerms()),
     stepPage: ({ when }) => ("page" in when ? when.page : null),
     run: async ({ performers: who, when }, ctx) => {
-        const span = await resolveSpan(when, ctx.db);
+        const span = await resolveSpan(when, ctx.db, { surface: ctx.surface });
         if ("refusal" in span) return span.refusal;
         if (span.kind !== "pages")
             return refuse(
@@ -809,8 +812,9 @@ export const defineAsShownCommand: CommandDefinition<DefineAsShownParams> = {
 async function basicLockedAt(
     db: DbConnection | DbTransaction,
     beat: number,
+    basic: boolean,
 ): Promise<Set<number>> {
-    if (!isBasicMode()) return new Set();
+    if (!basic) return new Set();
     const { pages } = await readShowTiming(db);
     const boxes = pageFlags(pages).flatMap((f) => (f.range ? [f.range] : []));
     const index = boxes.findIndex((b) => b.start < beat && beat <= b.end);
@@ -841,7 +845,7 @@ const unsetParams = z
     .object({
         performers,
         when: spanWhen(
-            ["page", "count", "context"],
+            ["page", "count", "context", "selection"],
             "Which count. `page`: the page's last count, where its positions are. `page` with `count`: that count of the page (a keyframe inside it). `context`: the end of the person's time selection (the paused playhead), as you read it.",
         ),
         later_pages: z
@@ -875,7 +879,10 @@ export const unsetKeyframesCommand: CommandDefinition<UnsetKeyframesParams> = {
         ),
     stepPage: ({ when }) => ("page" in when ? when.page : null),
     run: async ({ performers: who, when, later_pages }, ctx) => {
-        const span = await resolveSpan(when, ctx.db, { atOneCount: true });
+        const span = await resolveSpan(when, ctx.db, {
+            atOneCount: true,
+            surface: ctx.surface,
+        });
         if ("refusal" in span) return span.refusal;
         if (span.kind !== "beat") throw new Error("an unset acts at a count");
         const ids = await performerIds(ctx.db, who);
@@ -890,7 +897,7 @@ export const unsetKeyframesCommand: CommandDefinition<UnsetKeyframesParams> = {
             resolver,
             marcherIds: ids,
             beat: span.beat,
-            locked: await basicLockedAt(ctx.db, span.beat),
+            locked: await basicLockedAt(ctx.db, span.beat, isBasicFor(ctx)),
         });
         const planned = plannedSkips(ids, plan);
         // Everyone with a keyframe there is locked: Basic won't take it (as positionEdit refuses)
@@ -906,7 +913,7 @@ export const unsetKeyframesCommand: CommandDefinition<UnsetKeyframesParams> = {
                 "commands.unsetKeyframes.summaryDryRun",
                 plan.targets,
             );
-        const basic = isBasicMode();
+        const basic = isBasicFor(ctx);
         const written = await writeOnce(ctx, "unsetKeyframes", async (tx) => {
             const result = await unsetMarchersAtInTransaction({
                 tx,

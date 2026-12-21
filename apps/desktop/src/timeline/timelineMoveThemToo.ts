@@ -44,7 +44,11 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "./timelineStore";
-import { toastLockedMarchers, withoutLockedMarchers } from "./basicLocks";
+import {
+    toastLockedMarchers,
+    withoutLockedMarchers,
+    type BasicLocks,
+} from "./basicLocks";
 import { basicLockedRefusal } from "./timelineEditRefusals";
 
 /**
@@ -309,6 +313,7 @@ export async function moveMarchersAndOfferFollowUp({
     setAll = false,
     quiet = false,
     beforeWrite,
+    basicLocks,
 }: {
     database?: DbConnection;
     target: TimelineEditTarget;
@@ -349,12 +354,17 @@ export async function moveMarchersAndOfferFollowUp({
      * the positions they computed from.
      */
     beforeWrite?: () => void;
+    /**
+     * Basic's locks to leave marchers out by: a session entry's, read from its own database
+     * (ADR 0026 §13); the window's Basic locks store when left out
+     */
+    basicLocks?: BasicLocks;
 }): Promise<TimelineMoveResult> {
     let start: EditStart | null = null;
     let owned: Set<number> = new Set();
     // UI-19: Basic leaves the marchers it can't edit on this page alone (V-203); with nobody left
     // the edit is refused, and the refusal's toast offers Switch to Expert
-    const editable = withoutLockedMarchers(target, requested);
+    const editable = withoutLockedMarchers(target, requested, basicLocks);
     if (editable.moves.length === 0 && editable.locked.length > 0)
         throw basicLockedRefusal(editable.locked);
     const moves = editable.moves;

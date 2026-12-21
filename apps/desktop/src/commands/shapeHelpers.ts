@@ -274,6 +274,8 @@ export async function readPlacedShapesAt(
     db: DbConnection | DbTransaction,
     beat: number,
     resolver: Pick<Resolver, "positionAt">,
+    /** As `placedShapesFromSnapshot`; a session entry's is none (`isolationFor`) */
+    isolation?: IsolationPlan | null,
 ): Promise<PlacedBox[]> {
     const recipes = await readAllShapeRecipes(db);
     if (recipes.length === 0) return [];
@@ -281,7 +283,7 @@ export async function readPlacedShapesAt(
         db,
         recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
     );
-    return placedShapesFromSnapshot(recipes, ends, beat, resolver);
+    return placedShapesFromSnapshot(recipes, ends, beat, resolver, isolation);
 }
 
 /** Rows metadata in steps for a Line or Arc that has rows, or undefined for a single line */
