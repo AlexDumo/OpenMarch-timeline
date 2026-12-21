@@ -1,7 +1,12 @@
 import type { z } from "zod";
 import type { ActionId } from "@/shortcuts/definitions";
 import type { DbConnection } from "@/db-functions/types";
-import type { CommandResult, CommandSuccess, CommandWarning } from "./result";
+import type {
+    CommandRefusal,
+    CommandResult,
+    CommandSuccess,
+    CommandWarning,
+} from "./result";
 
 /**
  * Where a command was started. `person`: a key, the palette, a button or a panel in the editor.
@@ -110,6 +115,19 @@ export interface CommandDefinition<P extends Record<string, unknown>> {
      * so a selection changed while an agent works can't redirect its call (ADR 0022 §3).
      */
     readonly fromSelection?: () => Partial<P>;
+    /**
+     * On the sender of a collaborative session entry (ADR 0026 §5.1, §13), after its parameters
+     * are filled and parsed: writes into them what `run` would otherwise read from the sender's
+     * window (a setting, the app's language, the timeline), so every client runs the same thing.
+     * `paramsForSession` calls it after its own step for `when`. A refusal means the edit can't be
+     * shared as it stands. Left out when the parameters already say everything.
+     */
+    readonly forSession?: (
+        params: P,
+    ) =>
+        | P
+        | { refusal: CommandRefusal }
+        | Promise<P | { refusal: CommandRefusal }>;
     /**
      * Does the work: its own checks (ids exist, the edit is allowed here), then at most one
      * `transactionWithHistory` on `ctx.db`, then the result. A refusal before the write returns

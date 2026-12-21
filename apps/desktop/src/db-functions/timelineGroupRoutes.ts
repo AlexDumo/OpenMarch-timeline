@@ -34,6 +34,7 @@ import { assertValid, mapDbErrors, refuse } from "./timelineErrors";
 import {
     destinationOf,
     freshPointId,
+    pointSalt,
     marcherName,
     moveNameOf,
     refuseSharedSpot,
@@ -260,8 +261,8 @@ export function pointsToStore(
     for (const p of points)
         if (p.id !== undefined && !currentIds.has(p.id))
             refuse(`point ${p.id} is not a point of this route`);
-    return points.map((p) => {
-        const id = p.id ?? freshPointId(taken);
+    return points.map((p, i) => {
+        const id = p.id ?? freshPointId(taken, pointSalt(i, p.at));
         taken.add(id);
         return storedPoint(id, p.at, p.tension, p.bulge);
     });

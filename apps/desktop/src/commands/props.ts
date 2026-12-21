@@ -48,10 +48,13 @@ import { rotationOfFacing } from "@/items/propTurns";
 import { libraryModels, type LibraryModel } from "@/showAssets/libraryModels";
 import { pitPresetApplyArgs } from "@/components/frontEnsemble/pitPresetArgs";
 import {
+    PIT_FAMILIES,
     PIT_MODEL_IDS,
     pitFamily,
     pitVariant,
+    type PitFamilyId,
 } from "@/view3d/core/pit/catalog";
+import { agentText } from "@/agents/agentText";
 import {
     PIT_PRESET_SIZES,
     type PitPresetSize,
@@ -71,9 +74,14 @@ import {
     toFieldPoint,
 } from "./shapeHelpers";
 import { refuse, succeed } from "./runCommand";
+import { SESSION_ONLY } from "./when";
 import { RefusedInWrite, writeStep } from "./writeStep";
 import type { CommandRefusal, CommandResult } from "./result";
-import type { CommandContext, CommandDefinition } from "./types";
+import type {
+    CommandContext,
+    CommandDefinition,
+    CommandSurface,
+} from "./types";
 
 /**
  * **Add props**, **Add pit equipment**, **Apply pit preset**, and **Remove props** (fork #1505 / #357):
@@ -719,8 +727,47 @@ const addEquipmentEntrySchema = z
     })
     .strict();
 
+/**
+ * Each pit family's name in the sender's language ("Marimba"), that new equipment is numbered
+ * after ("Marimba 2"): written into a session entry by its sender (ADR 0026 §13: no text from the
+ * app's language written into the show by the receiving clients). Left out, the window's language
+ * names them, except on the session surface, where English does. Never offered to agents.
+ */
+const pitBaseNamesSchema = z
+    .record(z.string(), z.string().min(1).max(200))
+    .optional()
+    .meta(SESSION_ONLY);
+
+/** Every pit family's name in the app's language, for `base_names` */
+function pitBaseNamesInLanguage(): Record<string, string> {
+    return Object.fromEntries(
+        PIT_FAMILIES.map((family) => [family.id, tolgee.t(family.labelKey)]),
+    );
+}
+
+/** The name new equipment of `family` is numbered after (`pitBaseNamesSchema`) */
+function pitBaseName(
+    family: PitFamilyId,
+    baseNames: Readonly<Record<string, string>> | undefined,
+    surface: CommandSurface,
+): string {
+    const given = baseNames?.[family];
+    if (given !== undefined) return given;
+    const key = `pit.family.${family}`;
+    return surface === "session" ? agentText(key) : tolgee.t(key);
+}
+
+/** The sender's family names, written into a session entry (`forSession`) */
+const withPitBaseNames = <P extends { base_names?: Record<string, string> }>(
+    params: P,
+): P =>
+    params.base_names === undefined
+        ? { ...params, base_names: pitBaseNamesInLanguage() }
+        : params;
+
 const addPitEquipmentParams = z
     .object({
+        base_names: pitBaseNamesSchema,
         equipment: z
             .array(addEquipmentEntrySchema)
             .min(1)
@@ -741,6 +788,7 @@ export type AddPitEquipmentParams = z.infer<typeof addPitEquipmentParams>;
 async function planAddPitEquipment(
     p: AddPitEquipmentParams,
     conn: DbConnection | DbTransaction,
+    surface: CommandSurface,
 ): Promise<PlannedItems> {
     const fieldRes = await requireField(conn);
     if ("refusal" in fieldRes) return fieldRes;
@@ -764,7 +812,10 @@ async function planAddPitEquipment(
             equipmentRotationAt(variant, center, field);
         const name =
             optionalText(entry.name) ??
-            nextEquipmentName(tolgee.t(family.labelKey), names);
+            nextEquipmentName(
+                pitBaseName(family.id, p.base_names, surface),
+                names,
+            );
         names.push(name);
         const base = newEquipment({
             variant,
@@ -794,11 +845,12 @@ export const addPitEquipmentCommand: CommandDefinition<AddPitEquipmentParams> =
             tolgee.t("commands.addPitEquipment.step", {
                 count: equipment.length,
             }),
+        forSession: withPitBaseNames,
         run: (p, ctx) =>
             runCreateItems(
                 ctx,
                 "addPitEquipment",
-                (conn) => planAddPitEquipment(p, conn),
+                (conn) => planAddPitEquipment(p, conn, ctx.surface),
                 {
                     summary: "commands.addPitEquipment.summary",
                     summaryDryRun: "commands.addPitEquipment.summaryDryRun",
@@ -917,7 +969,10 @@ export const pitPresetExpectedSchema = z
 export type PitPresetExpectedSnapshot = z.infer<typeof pitPresetExpectedSchema>;
 
 const applyPitPresetParams = applyPitPresetInputSchema
-    .extend({ expected: pitPresetExpectedSchema.optional() })
+    .extend({
+        expected: pitPresetExpectedSchema.optional(),
+        base_names: pitBaseNamesSchema,
+    })
     .strict();
 
 export type ApplyPitPresetParams = z.infer<typeof applyPitPresetParams>;
@@ -927,13 +982,14 @@ function buildPitPresetArgs(
     field: FieldProperties,
     beatId: number,
     addPerformers: boolean,
+    familyName: (family: PitFamilyId) => string,
 ) {
     return pitPresetApplyArgs({
         size,
         field,
         beatId,
         addPerformers,
-        familyName: (family) => tolgee.t(`pit.family.${family}`),
+        familyName,
     });
 }
 
@@ -941,7 +997,7 @@ const compareDrill = (
     a: { drill_prefix: string; drill_order: number },
     b: { drill_prefix: string; drill_order: number },
 ) =>
-    a.drill_prefix.localeCompare(b.drill_prefix) ||
+    a.drill_prefix.localeCompare(b.drill_prefix, "en") ||
     a.drill_order - b.drill_order;
 
 const compareSectionOrder = (
@@ -987,8 +1043,13 @@ async function readPresetContext(conn: DbConnection | DbTransaction): Promise<
  * and computes the sorted equipment and performers that would be removed or moved.
  */
 export async function planPitPresetForCommand(
-    p: { size: PitPresetSize; add_performers?: boolean },
+    p: {
+        size: PitPresetSize;
+        add_performers?: boolean;
+        base_names?: Record<string, string>;
+    },
     conn: DbConnection | DbTransaction,
+    surface: CommandSurface = "person",
 ): Promise<
     | {
           target: OutlineTarget;
@@ -1004,6 +1065,7 @@ export async function planPitPresetForCommand(
         ready.field,
         ready.firstBeatId,
         p.add_performers ?? true,
+        (family) => pitBaseName(family, p.base_names, surface),
     );
     const raw = await planPitPresetImpact(conn, args);
     return {
@@ -1151,8 +1213,9 @@ export const applyPitPresetCommand: CommandDefinition<ApplyPitPresetParams> = {
         tolgee.t("commands.applyPitPreset.step", {
             size: tolgee.t(`frontEnsemble.presets.${size}`),
         }),
+    forSession: withPitBaseNames,
     run: async (p, ctx): Promise<CommandResult> => {
-        const planned = await planPitPresetForCommand(p, ctx.db);
+        const planned = await planPitPresetForCommand(p, ctx.db, ctx.surface);
         if ("refusal" in planned) return planned.refusal;
         if (p.expected) {
             const mismatch = verifyPresetExpected(planned.impact, p.expected);
@@ -1161,7 +1224,7 @@ export const applyPitPresetCommand: CommandDefinition<ApplyPitPresetParams> = {
         if (ctx.dryRun) return presetDryRunResult(planned);
 
         const written = await writeStep(ctx, "applyPitPreset", async (tx) => {
-            const now = await planPitPresetForCommand(p, tx);
+            const now = await planPitPresetForCommand(p, tx, ctx.surface);
             if ("refusal" in now) throw new RefusedInWrite(now.refusal);
             if (p.expected) {
                 const mismatch = verifyPresetExpected(now.impact, p.expected);

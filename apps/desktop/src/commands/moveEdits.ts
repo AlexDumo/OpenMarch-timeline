@@ -20,7 +20,7 @@ import { isolationRefusal } from "./when";
 import { refuse, succeed } from "./runCommand";
 import { RefusedInWrite, writeStep } from "./writeStep";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
-import type { CommandDefinition } from "./types";
+import type { CommandDefinition, CommandSurface } from "./types";
 
 /**
  * The Expert move edits for agents (council plan 2026-12-11, Structure and checks): **Split at
@@ -214,8 +214,10 @@ async function checked(
     db: DbConnection | DbTransaction,
     performer: number,
     at: { page: number; count: number },
+    surface: CommandSurface,
 ): Promise<{ show: Show; beat: number } | { refusal: CommandRefusal }> {
-    const isolated = isolationRefusal();
+    // A session entry (ADR 0026 §5.1) doesn't read this window's timeline
+    const isolated = surface === "session" ? undefined : isolationRefusal();
     if (isolated) return { refusal: { ...isolated, param: "at" } };
     const missing = await performerRefusal(db, performer);
     if (missing) return { refusal: missing };
@@ -264,8 +266,9 @@ export type SplitMoveParams = z.infer<typeof splitParams>;
 async function splitPlan(
     db: DbConnection | DbTransaction,
     { performer, at }: SplitMoveParams,
+    surface: CommandSurface,
 ) {
-    const base = await checked(db, performer, at);
+    const base = await checked(db, performer, at, surface);
     if ("refusal" in base) return base;
     const move = moveOf(
         base.show,
@@ -294,7 +297,7 @@ export const splitMoveCommand: CommandDefinition<SplitMoveParams> = {
         tolgee.t("commands.splitMove.step", { count: at.count }),
     stepPage: ({ at }) => at.page,
     run: async (params, ctx): Promise<CommandResult> => {
-        const planned = await splitPlan(ctx.db, params);
+        const planned = await splitPlan(ctx.db, params, ctx.surface);
         if ("refusal" in planned) return planned.refusal;
         const target = {
             page: params.at.page,
@@ -312,7 +315,7 @@ export const splitMoveCommand: CommandDefinition<SplitMoveParams> = {
             "splitMove",
             async (tx) => {
                 // Again inside the write: a change while it waited for the lock could have moved it
-                const now = await splitPlan(tx, params);
+                const now = await splitPlan(tx, params, ctx.surface);
                 if ("refusal" in now) throw new RefusedInWrite(now.refusal);
                 const split = await splitTimelineAtBeatInTransaction({
                     tx,
@@ -370,8 +373,9 @@ export type MergeMoveParams = z.infer<typeof mergeParams>;
 async function mergePlan(
     db: DbConnection | DbTransaction,
     { performer, at }: MergeMoveParams,
+    surface: CommandSurface,
 ) {
-    const base = await checked(db, performer, at);
+    const base = await checked(db, performer, at, surface);
     if ("refusal" in base) return base;
     const { show, beat } = base;
     const move = moveOf(
@@ -434,7 +438,7 @@ export const mergeMoveCommand: CommandDefinition<MergeMoveParams> = {
     stepLabel: () => tolgee.t("commands.mergeMove.step"),
     stepPage: ({ at }) => at.page,
     run: async (params, ctx): Promise<CommandResult> => {
-        const planned = await mergePlan(ctx.db, params);
+        const planned = await mergePlan(ctx.db, params, ctx.surface);
         if ("refusal" in planned) return planned.refusal;
         const fits = mergeFits(planned.move, planned.into);
         const summaryOf = (dryRun: boolean) =>
@@ -459,7 +463,7 @@ export const mergeMoveCommand: CommandDefinition<MergeMoveParams> = {
             ctx,
             "mergeMoveIntoPage",
             async (tx) => {
-                const now = await mergePlan(tx, params);
+                const now = await mergePlan(tx, params, ctx.surface);
                 if ("refusal" in now) throw new RefusedInWrite(now.refusal);
                 return await mergeMovesInTransaction({
                     tx,

@@ -1,4 +1,9 @@
 words:
+  # collaborative sessions (ADR 0026): the collab package, engine and harness
+  - collab
+  - resends
+  - macrotask
+  - ungated
   # the uniform pack file's extension (.omasset), used across code, docs and test names
   - omasset
   - autocheckpoint

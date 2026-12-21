@@ -53,14 +53,19 @@ export async function writeStep<R>(
     | { result: R; committed: false }
     | { refusal: CommandRefusal }
 > {
-    // From when the call arrived (`runCommand`), before the command read anything
-    const revision = ctx.revisionAtStart ?? showRevision();
+    // From when the call arrived (`runCommand`), before the command read anything. Only an
+    // agent's write checks it: a session's entry runs under the session lock, which covers its
+    // reads and its write (ADR 0026 §5.1), and reads nothing of this window's UI
+    const revision =
+        ctx.surface === "agent"
+            ? (ctx.revisionAtStart ?? showRevision())
+            : undefined;
     try {
         const result = await transactionWithHistory(
             ctx.db,
             name,
             async (tx) => {
-                if (ctx.surface === "agent" && showRevision() !== revision)
+                if (revision !== undefined && showRevision() !== revision)
                     throw new ChangedSinceCall();
                 return await write(tx);
             },

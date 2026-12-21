@@ -3,6 +3,7 @@ import { db as appDb } from "@/global/database/db";
 import tolgee from "@/global/singletons/Tolgee";
 import {
     afterHistoryCommit,
+    markSessionConnection,
     setStepDefaults,
     withTimelineWriteLock,
 } from "@/db-functions/history";
@@ -24,6 +25,7 @@ import {
     type CommandWarning,
     type RefusalCode,
 } from "./result";
+import { paramsForSession } from "./sessionParams";
 import type {
     CommandContext,
     CommandDefinition,
@@ -174,7 +176,10 @@ function expectedOf(issue: ParamIssue): string | undefined {
     }
 }
 
-/** A command opened a second transaction: a second undo step (ADR 0022 §4.5). Tests only */
+/**
+ * A command opened a second transaction: a second undo step (ADR 0022 §4.5). Thrown in tests, and
+ * in a collaborative session, where it counts as a failure (ADR 0026 §5.1)
+ */
 export class TwoStepsError extends Error {
     constructor() {
         super(
@@ -207,7 +212,11 @@ class DryRunWriteError extends Error {
  */
 function watchCommits(
     db: DbConnection,
-    { onCommit, dryRun }: { onCommit: () => void; dryRun: boolean },
+    {
+        onCommit,
+        dryRun,
+        session,
+    }: { onCommit: () => void; dryRun: boolean; session: boolean },
 ): { db: DbConnection; close: () => void } {
     let transactions = 0;
     let open = true;
@@ -224,7 +233,7 @@ function watchCommits(
                     if (transactions > 1) {
                         // Tests fail on it (`runCommand` rethrows it), so a command that would
                         // make two steps can't land
-                        if (import.meta.env.VITEST)
+                        if (import.meta.env.VITEST || session)
                             return Promise.reject(new TwoStepsError());
                         console.error(new TwoStepsError().message);
                     }
@@ -474,6 +483,7 @@ function stepPageOf<P extends Record<string, unknown>>(
  * match the schema) is a `check_failed` warning. An unexpected error's message never reaches the
  * result.
  */
+// eslint-disable-next-line max-lines-per-function
 export async function runCommand<P extends Record<string, unknown>>(
     command: CommandDefinition<P>,
     params: unknown,
@@ -483,6 +493,7 @@ export async function runCommand<P extends Record<string, unknown>>(
         signal,
         agent,
         db = appDb,
+        basic = false,
     }: {
         surface: CommandSurface;
         dryRun?: boolean;
@@ -490,6 +501,11 @@ export async function runCommand<P extends Record<string, unknown>>(
         /** The agent's name as the app shows it (agent surface); its step is marked with it */
         agent?: string;
         db?: DbConnection;
+        /**
+         * Surface `session` only: the sender's Basic mode, from the entry's `command.context`
+         * (ADR 0026 §5.1). Every client runs the entry as if in that mode.
+         */
+        basic?: boolean;
     },
 ): Promise<CommandOutcome> {
     let committed = false;
@@ -509,22 +525,46 @@ export async function runCommand<P extends Record<string, unknown>>(
         return outcome(
             refuse("cancelled", tolgee.t("commands.refusals.cancelled")),
         );
-    const before = refusalBeforeRun(
-        command as unknown as CommandDefinition<never>,
-        surface,
-    );
-    if (before) return outcome(before);
+    // A session's entry was checked by its sender, in the sender's mode (ADR 0026 §5.1)
+    const session = surface === "session";
+    if (!session) {
+        const before = refusalBeforeRun(
+            command as unknown as CommandDefinition<never>,
+            surface,
+        );
+        if (before) return outcome(before);
+    }
     const parsed = parseParams(command, params, surface);
     if ("refusal" in parsed) return outcome(parsed.refusal);
-    const formRefusal = expertFormRefusal(command, parsed.data);
-    if (formRefusal) return outcome(formRefusal);
+    if (!session) {
+        const formRefusal = expertFormRefusal(command, parsed.data);
+        if (formRefusal) return outcome(formRefusal);
+        // In a session, the person's (or an agent's) edit goes to the session, which runs it as
+        // surface `session` and sends it (ADR 0026 §5.1), with what this window decided for it
+        // written into its parameters (`paramsForSession`)
+        if (sessionRouter !== null && command.writes && !dryRun) {
+            const shared = await paramsForSession(command, parsed.data);
+            if ("refusal" in shared) return outcome(shared.refusal);
+            return await sessionRouter(
+                {
+                    id: command.id,
+                    params: shared.params,
+                    context: { basic: isBasicMode() },
+                },
+                { surface, ...(agent === undefined ? {} : { agent }) },
+            );
+        }
+    }
 
     const watched = watchCommits(db, {
         onCommit: () => {
             committed = true;
         },
         dryRun,
+        session,
     });
+    // Its write is the session's own: it passes the session's write gate
+    if (session) markSessionConnection(watched.db);
     // Its one write is one named undo step, the agent's when an agent called (ADR 0022 §5)
     setStepDefaults(watched.db, {
         step: {
@@ -550,6 +590,7 @@ export async function runCommand<P extends Record<string, unknown>>(
         agent,
         committed: () => committed,
         revisionAtStart,
+        ...(session ? { basic } : {}),
     };
     try {
         let result: CommandResult;
@@ -625,5 +666,90 @@ export function checkFailedWarning(): CommandWarning {
     return {
         code: CHECK_FAILED,
         message: tolgee.t("commands.warnings.checkFailed"),
+    };
+}
+
+/** A command on its way to a collaborative session: parsed parameters, JSON-safe (ADR 0026 §5.1) */
+export interface SessionCommand {
+    readonly id: string;
+    /** The parameters after the selection filled them and the schema parsed them */
+    readonly params: Record<string, unknown>;
+    /** What the sender's state decided that the command can't take as a parameter yet */
+    readonly context: { readonly basic: boolean };
+}
+
+/**
+ * Where a person's or an agent's writing command goes while a session is active: the session
+ * runs it as surface `session` and sends it, and says what came of it as `runCommand` would.
+ */
+export type CommandSessionRouter = (
+    command: SessionCommand,
+    caller: { readonly surface: CommandSurface; readonly agent?: string },
+) => Promise<CommandOutcome>;
+
+let sessionRouter: CommandSessionRouter | null = null;
+
+/**
+ * Starts (a router) or stops (null) sending writing commands to a collaborative session. With
+ * none, `runCommand` runs every command here, as it always has. The caller's mode checks, the
+ * selection's parameters and the schema run first, on the caller's surface; a dry run and a
+ * read-only command never go to the session.
+ */
+export function setCommandSessionRouter(
+    router: CommandSessionRouter | null,
+): void {
+    sessionRouter = router;
+}
+
+/** A command's definition by its id, for running a session's entries */
+export type CommandLookup = (
+    id: string,
+) => CommandDefinition<never> | undefined;
+
+/**
+ * Runs a session entry's command as surface `session` (ADR 0026 §5.1) and says what it did:
+ * `applied` with the undo group it made, `noop` when it refused or changed nothing (every client
+ * refuses it the same way), `failed` for anything else (a throw, `internal_error`, two
+ * transactions). `outcome` is `runCommand`'s own, for the sender's surface.
+ */
+export async function runSessionCommand(
+    command: { id: string; params: unknown; context?: unknown },
+    {
+        db,
+        lookup,
+        undoTop,
+    }: {
+        db: DbConnection;
+        lookup: CommandLookup;
+        /** The undo stack's top group, read after the run (the group the write made) */
+        undoTop: () => Promise<number | null>;
+    },
+): Promise<
+    | { kind: "applied"; group: number | null; outcome: CommandOutcome }
+    | { kind: "noop"; reason: string; outcome: CommandOutcome }
+    | { kind: "failed"; error: unknown; outcome?: CommandOutcome }
+> {
+    const definition = lookup(command.id);
+    if (!definition)
+        return { kind: "failed", error: new Error(`No command ${command.id}`) };
+    const context = command.context as { basic?: unknown } | undefined;
+    let outcome: CommandOutcome;
+    try {
+        outcome = await runCommand(
+            definition as unknown as CommandDefinition<Record<string, unknown>>,
+            command.params,
+            { surface: "session", db, basic: context?.basic === true },
+        );
+    } catch (error) {
+        return { kind: "failed", error };
+    }
+    if (outcome.committed)
+        return { kind: "applied", group: await undoTop(), outcome };
+    if (!outcome.result.ok && outcome.result.code === "internal_error")
+        return { kind: "failed", error: outcome.detail, outcome };
+    return {
+        kind: "noop",
+        reason: outcome.result.ok ? "nothing_changed" : outcome.result.code,
+        outcome,
     };
 }

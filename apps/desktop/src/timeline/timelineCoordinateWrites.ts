@@ -14,7 +14,9 @@ import {
 import {
     editingPositionAt,
     useIsolationPlanStore,
+    type IsolationPlan,
 } from "./timelineIsolationPlan";
+import type { BasicLocks } from "./basicLocks";
 import type { CoordinateRecord } from "@/utilities/CoordinateActions";
 import { pageEndBeat } from "./timelineCanvas";
 import { TimelineEditRefusedError } from "./timelineEditRefusals";
@@ -216,6 +218,8 @@ export function atIsolatedEnd<A extends MarcherXY>(changes: readonly A[]): A[] {
 export function withTimelinePositions<T extends MarcherXY>(
     beat: number,
     coordinates: readonly T[],
+    /** The isolated move's plan to read through; this window's when left out (`editingPositionAt`) */
+    isolation?: IsolationPlan | null,
 ): T[] {
     const resolver = useTimelineResolverStore.getState().resolver;
     if (!resolver) throw new TimelineNotReadyError();
@@ -223,7 +227,12 @@ export function withTimelinePositions<T extends MarcherXY>(
     return coordinates
         .filter((c) => known.has(c.marcher_id))
         .map((c) => {
-            const [x, y] = editingPositionAt(resolver, c.marcher_id, beat);
+            const [x, y] = editingPositionAt(
+                resolver,
+                c.marcher_id,
+                beat,
+                isolation,
+            );
             return { ...c, x, y };
         });
 }
@@ -239,6 +248,8 @@ export function timelineCoordinateRecords(
     beat: number,
     marcherIds: readonly number[],
     pageId = 0,
+    /** As `withTimelinePositions` */
+    isolation?: IsolationPlan | null,
 ): CoordinateRecord[] {
     return withTimelinePositions(
         beat,
@@ -251,6 +262,7 @@ export function timelineCoordinateRecords(
                 notes: null,
             }),
         ),
+        isolation,
     );
 }
 
@@ -277,6 +289,8 @@ export async function transformMarchersInSelection<R extends MarcherXY>({
     onWritten,
     quiet = false,
     beforeWrite,
+    basicLocks,
+    isolation,
 }: {
     db: DbConnection;
     marcherIds: readonly number[];
@@ -305,10 +319,19 @@ export async function transformMarchersInSelection<R extends MarcherXY>({
     quiet?: boolean;
     /** Called inside the edit, under the history lock, before it writes; a throw rolls it back */
     beforeWrite?: () => void;
+    /** Basic's locks to leave marchers out by; the window's store when left out (`moveMarchersAndOfferFollowUp`) */
+    basicLocks?: BasicLocks;
+    /** The isolated move's plan positions are read through; the window's when left out */
+    isolation?: IsolationPlan | null;
 }): Promise<R[]> {
     if (!plan.ok) throw plan.error;
     if (!keepPlayhead) snapIsolatedPlayheadToEnd();
-    const current = timelineCoordinateRecords(plan.beat, marcherIds);
+    const current = timelineCoordinateRecords(
+        plan.beat,
+        marcherIds,
+        0,
+        isolation,
+    );
     const next = transform(current);
     const moves = toTimelineMoves(next);
     // Basic's locked marchers are dropped there (UI-19)
@@ -320,6 +343,8 @@ export async function transformMarchersInSelection<R extends MarcherXY>({
         writesShapes,
         quiet,
         beforeWrite,
+        basicLocks,
+        isolation,
         ...(setUnmoved && {
             setUnmovedFrom: new Map(current.map((c) => [c.marcher_id, c])),
             setAll,

@@ -120,6 +120,7 @@ async function readPresetItemRows(conn: DbConnection | DbTransaction) {
             eq(schema.items.marcher_id, schema.marchers.id),
         )
         .where(eq(schema.items.from_preset, true))
+        .orderBy(asc(schema.marchers.id))
         .all();
 }
 
@@ -219,12 +220,19 @@ export function reseatPlayers<T extends PitPresetPerformerArgs>(
     const moves: { id: number; home: XY }[] = [];
     const leftovers: number[] = [];
     for (const section of new Set(players.map((p) => p.section))) {
+        // Left to right; players or spots side by side front to back, then by id, so every
+        // client that runs it pairs them the same way (ADR 0026 §13)
         const ofSection = players
             .filter((p) => p.section === section)
-            .sort((a, b) => a.home[0] - b.home[0]);
+            .sort(
+                (a, b) =>
+                    a.home[0] - b.home[0] ||
+                    a.home[1] - b.home[1] ||
+                    a.id - b.id,
+            );
         const spots = planned
             .filter((p) => p.section === section)
-            .sort((a, b) => a.home[0] - b.home[0]);
+            .sort((a, b) => a.home[0] - b.home[0] || a.home[1] - b.home[1]);
         ofSection.forEach((player, i) => {
             if (i < spots.length)
                 moves.push({ id: player.id, home: spots[i].home });
@@ -286,6 +294,7 @@ async function showPerformersInTransaction(conn: DbConnection | DbTransaction) {
             .select()
             .from(schema.marchers)
             .where(eq(schema.marchers.type, "marcher"))
+            .orderBy(schema.marchers.id)
             .all()
     ).map((m) => ({
         id: m.id,
