@@ -5,6 +5,10 @@
 - Scope: desktop app, behind the **Collaboration (experimental)** setting, off by default. First
   pass only: [docs/collaboration/first-pass-findings.md](../collaboration/first-pass-findings.md)
   records what was built and what was decided without the owner.
+- Second pass (2026-12-21): [docs/collaboration/second-pass-findings.md](../collaboration/second-pass-findings.md)
+  sends a person's edits as row changes (the loser re-runs), adds a watch-only role, comments
+  stored by the referee, and soft claims and a count-change pause in presence. Its section "What
+  this changes in ADR 0026" lists the sections affected; they are not rewritten here yet.
 - Builds on: [0022](0022-mcp-server-in-desktop-app.md) (registry commands, one undo step per
   command, undo of your own newest step), [0018](0018-working-copy-saves.md) (working copies in the
   app's user data), [0010](0010-3d-view.md) amendment "reads as one snapshot" (a resolver never
