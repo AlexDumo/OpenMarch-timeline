@@ -14,6 +14,8 @@ import {
 } from "./CollabDialogs";
 import { copyInviteLink, leaveSession, saveSessionCopy } from "./SessionChip";
 import { useCollabSettings } from "./useCollabSettings";
+// Scenario reads under Playwright only (window.openmarchCollab)
+import "../session/scenarioHooks";
 import type { Translate } from "@/shortcuts/labels";
 
 /**

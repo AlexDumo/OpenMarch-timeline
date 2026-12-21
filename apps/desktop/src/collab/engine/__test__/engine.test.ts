@@ -607,7 +607,8 @@ describe("CollabEngine", () => {
             code: "stale_base",
             label: "replace",
         });
-        expect(notices).toContainEqual({
+        // One message for one refused change: nobody replaced the whole show
+        expect(notices).not.toContainEqual({
             kind: "reloaded",
             because: "replace",
         });
@@ -630,6 +631,37 @@ describe("CollabEngine", () => {
         );
         await settle();
         expect(host.show).toEqual(theirs);
+    });
+
+    it("their replace ordered before my replace: one message, the rejection's", async () => {
+        const { host, t, engine, files, notices, settle } = await setUp();
+        await engine.submitReplace(async () => {
+            host.show.ops.push("my drag");
+        });
+        const theirs: ShowState = {
+            ops: ["their drag"],
+            undo: [{ group: 1, op: "their drag" }],
+            redo: [],
+        };
+        files.set(1, fileOf(theirs));
+        t().say(
+            ordered(1, OTHER, 1, {
+                kind: "replace",
+                byteHash: byteHash(fileOf(theirs)),
+                checksum: JSON.stringify(theirs),
+            }),
+        );
+        t().say({
+            type: "rejected",
+            clientSeq: 1,
+            code: "stale_base",
+            message: "",
+        });
+        await settle();
+        expect(host.show).toEqual(theirs);
+        expect(notices).toEqual([
+            { kind: "rejected", code: "stale_base", label: "replace" },
+        ]);
     });
 
     it("undo is offered only with no pending submit and my own step on top, and runs when ordered", async () => {

@@ -38,9 +38,15 @@ files). `DATA_ROOT`, `DEV_PORT`, `REFEREE_HOST` and `REFEREE_PORT` change the fo
    session.
 
 Undo in a session undoes only your own newest change, and only while nobody has edited after it;
-otherwise Undo is greyed out with that reason. Show settings, music, flags, imported models and
-3D View cameras say "Not available in a collaborative session yet" (see
-[write-policy.md](write-policy.md)).
+otherwise Undo is greyed out with that reason, and Ctrl+Z says it in a toast. Show settings,
+music, flags, imported models and 3D View cameras say "Not available in a collaborative session
+yet" (see [write-policy.md](write-policy.md)).
+
+## Scripted, with recordings
+
+`apps/desktop/e2e/collab/two-instances.mjs` does all of the above in two built app windows side by
+side, against the in-memory referee or `wrangler dev`, checks after each edit that both windows
+hold the same show, and records it. See [its README](../../apps/desktop/e2e/collab/README.md).
 
 ## How it works
 
