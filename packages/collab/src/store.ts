@@ -1,4 +1,8 @@
-import { MAX_CHUNK_BYTES, type OrderedEntry } from "./protocol";
+import {
+    MAX_CHUNK_BYTES,
+    type OrderedEntry,
+    type SessionComment,
+} from "./protocol";
 
 export interface PendingSnapshotRequest {
     seq: number;
@@ -123,6 +127,12 @@ export interface SessionStore {
     putChecksum(record: StoredChecksum): void;
     deleteChecksum(seq: number): void;
     deleteChecksumsUpTo(maxSeq: number): void;
+
+    // Comments: session data beside the log, never ordered or in a checksum
+    listComments(): SessionComment[];
+    getComment(id: string): SessionComment | null;
+    putComment(comment: SessionComment): void;
+    deleteComment(id: string): void;
 }
 
 /** Splits a byte buffer into chunks of at most `maxChunkBytes` (default 1 MiB). */
@@ -193,6 +203,7 @@ export class InMemorySessionStore implements SessionStore {
         { meta: StoredUpload; chunks: Uint8Array[] }
     >();
     private readonly checksums = new Map<number, StoredChecksum>();
+    private readonly comments = new Map<string, SessionComment>();
 
     private static stagedKey(seq: number, clientId: string): string {
         return `${seq}\0${clientId}`;
@@ -428,5 +439,24 @@ export class InMemorySessionStore implements SessionStore {
                 this.checksums.delete(seq);
             }
         }
+    }
+
+    listComments(): SessionComment[] {
+        return Array.from(this.comments.values(), (c) =>
+            structuredClone(c),
+        ).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    }
+
+    getComment(id: string): SessionComment | null {
+        const comment = this.comments.get(id);
+        return comment ? structuredClone(comment) : null;
+    }
+
+    putComment(comment: SessionComment): void {
+        this.comments.set(comment.id, structuredClone(comment));
+    }
+
+    deleteComment(id: string): void {
+        this.comments.delete(id);
     }
 }
