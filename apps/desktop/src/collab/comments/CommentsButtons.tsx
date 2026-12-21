@@ -97,6 +97,16 @@ function LiveCommentsButtons() {
 
 type Filter = "open" | "resolved";
 
+/**
+ * Puts the playhead on a comment's page and count. An isolated move holds the playhead inside its
+ * range, so isolation ends first (as it does when a session starts).
+ */
+function jumpTo(beat: number) {
+    const timeline = useTimelineSelectionStore.getState();
+    if (timeline.isolation) timeline.exitIsolation();
+    useTimelineSelectionStore.getState().seek(beat);
+}
+
 /** The list itself, from plain data (for tests) */
 export function CommentsList({
     comments,
@@ -198,8 +208,7 @@ function ListRow({
             disabled={!place?.pageName}
             title={place?.pageName ? undefined : t("collab.comments.pageGone")}
             onClick={() => {
-                if (anchor)
-                    useTimelineSelectionStore.getState().seek(anchor.beat);
+                if (anchor) jumpTo(anchor.beat);
                 commentActions.setListOpen(false);
                 commentActions.open(comment.id);
             }}
