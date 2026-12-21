@@ -20,7 +20,7 @@ import { warningFor } from "./positionEdit";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import { isBasicFor } from "./mode";
-import { basicLocksFor } from "./sessionReads";
+import { basicLocksFor, isolationFor } from "./sessionReads";
 import { resolveWhen, targetOf } from "./when";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
@@ -240,6 +240,7 @@ async function runNeighborPage(
             clearPage,
             ...(clearPage ? { keepLaterPages: !followBack } : {}),
             basicLocks,
+            isolation: isolationFor(ctx),
             // A session entry's follow-ups would be writes nobody shares (ADR 0026 §5.1)
             quiet: ctx.surface !== "person",
             // The spots were read from the show: nothing may have changed since

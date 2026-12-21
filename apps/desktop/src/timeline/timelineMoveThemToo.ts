@@ -38,7 +38,7 @@ import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
 import { showLeftBoxToast } from "@/shapes/placed/leftBoxToast";
 import { showDroppedAtFlagToast } from "@/shapes/placed/leftOutToast";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
-import { editingPositionAt } from "./timelineIsolationPlan";
+import { editingPositionAt, type IsolationPlan } from "./timelineIsolationPlan";
 import {
     resolverSpans,
     timelineResolverSettled,
@@ -314,6 +314,7 @@ export async function moveMarchersAndOfferFollowUp({
     quiet = false,
     beforeWrite,
     basicLocks,
+    isolation,
 }: {
     database?: DbConnection;
     target: TimelineEditTarget;
@@ -359,6 +360,11 @@ export async function moveMarchersAndOfferFollowUp({
      * (ADR 0026 §13); the window's Basic locks store when left out
      */
     basicLocks?: BasicLocks;
+    /**
+     * The isolated move's plan placed boxes read positions through: none for a session entry
+     * (ADR 0026 §13); the window's own when left out
+     */
+    isolation?: IsolationPlan | null;
 }): Promise<TimelineMoveResult> {
     let start: EditStart | null = null;
     let owned: Set<number> = new Set();
@@ -377,7 +383,9 @@ export async function moveMarchersAndOfferFollowUp({
             }));
     const marcherIds = moves.map((m) => m.marcherId);
     // Placed boxes follow the edit: moved together, or left with holes (07-placed-boxes.md)
-    const membership = writesShapes ? null : membershipFor(target, moves);
+    const membership = writesShapes
+        ? null
+        : membershipFor(target, moves, isolation);
     const result = await moveMarchersInTarget({
         db: database,
         target,
@@ -467,6 +475,7 @@ function beatOfTarget(target: TimelineEditTarget): number | undefined {
 function membershipFor(
     target: TimelineEditTarget,
     moves: readonly TimelineMarcherMove[],
+    isolation: IsolationPlan | null | undefined,
 ) {
     const beat = beatOfTarget(target);
     if (beat === undefined) return null;
@@ -479,7 +488,7 @@ function membershipFor(
             if (!resolver) return undefined;
             // A marcher the resolver doesn't know isn't on a spot: never fail the edit over it
             try {
-                const [x, y] = editingPositionAt(resolver, id, beat);
+                const [x, y] = editingPositionAt(resolver, id, beat, isolation);
                 return { x, y };
             } catch {
                 return undefined;

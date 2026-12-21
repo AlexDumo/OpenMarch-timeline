@@ -344,6 +344,7 @@ export async function transformMarchersInSelection<R extends MarcherXY>({
         quiet,
         beforeWrite,
         basicLocks,
+        isolation,
         ...(setUnmoved && {
             setUnmovedFrom: new Map(current.map((c) => [c.marcher_id, c])),
             setAll,

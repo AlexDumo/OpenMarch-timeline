@@ -40,7 +40,11 @@ import { ungroupShapeCommand } from "./ungroupShape";
 import { removePathCommand, setPathCommand } from "./paths";
 import { setFollowCommand } from "./follow";
 import { setMarcherOrderCommand } from "./marcherOrder";
+import { SESSION_ONLY } from "./when";
 import type { AnyCommand } from "./types";
+
+/** The key `SESSION_ONLY` marks a schema with */
+const SESSION_ONLY_KEY = Object.keys(SESSION_ONLY)[0]!;
 
 /**
  * Every command (fork #1503). A command flagged `forAgents` is an agent tool (ADR 0022 §3); a
@@ -194,14 +198,53 @@ export function agentToolOf(command: AnyCommand): AgentTool | undefined {
     };
 }
 
+/**
+ * `schema` without the forms and parameters only a collaborative session sends (`SESSION_ONLY`:
+ * a written-out `when`, settings the sender fills in), so agents' tools stay as they were
+ */
+export function withoutSessionForms(schema: JsonSchema): JsonSchema {
+    const sessionOnly = (node: unknown) =>
+        typeof node === "object" &&
+        node !== null &&
+        (node as Record<string, unknown>)[SESSION_ONLY_KEY] === true;
+    const walk = (node: unknown): unknown => {
+        if (Array.isArray(node)) return node.map(walk);
+        if (typeof node !== "object" || node === null) return node;
+        const out: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(node)) {
+            if (key === "anyOf" && Array.isArray(value)) {
+                out[key] = value.filter((v) => !sessionOnly(v)).map(walk);
+            } else if (
+                key === "properties" &&
+                typeof value === "object" &&
+                value !== null
+            ) {
+                out[key] = Object.fromEntries(
+                    Object.entries(value)
+                        .filter(([, v]) => !sessionOnly(v))
+                        .map(([k, v]) => [k, walk(v)]),
+                );
+            } else out[key] = walk(value);
+        }
+        if (Array.isArray(out.required) && out.properties)
+            out.required = (out.required as string[]).filter(
+                (name) => name in (out.properties as object),
+            );
+        return out;
+    };
+    return walk(schema) as JsonSchema;
+}
+
 /** A command's parameters as an agent tool takes them: a write also takes `show` */
 function inputSchemaOf(command: AnyCommand): JsonSchema {
-    const schema = z.toJSONSchema(command.params, {
-        ...SCHEMA_TARGET,
-        io: "input",
-        // Ids as agents give them: `m_41`, `pg_31` (agents/agentIds.ts)
-        override: agentIdOverride,
-    }) as JsonSchema;
+    const schema = withoutSessionForms(
+        z.toJSONSchema(command.params, {
+            ...SCHEMA_TARGET,
+            io: "input",
+            // Ids as agents give them: `m_41`, `pg_31` (agents/agentIds.ts)
+            override: agentIdOverride,
+        }) as JsonSchema,
+    );
     // Parameters the person's surfaces may leave out but an agent must give (`when`)
     const agentRequired = command.forAgents?.required ?? [];
     if (agentRequired.length > 0) {

@@ -26,7 +26,7 @@ export interface LabelHolders {
 const MAX_NAMED = 3;
 
 const byDrill = (a: LabelMarcher, b: LabelMarcher) =>
-    a.drill_prefix.localeCompare(b.drill_prefix) ||
+    a.drill_prefix.localeCompare(b.drill_prefix, "en") ||
     a.drill_order - b.drill_order;
 
 /** "G1–G6" for one prefix's unbroken run of drill numbers, else null. */

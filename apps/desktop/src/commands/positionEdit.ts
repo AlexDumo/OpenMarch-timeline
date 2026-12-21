@@ -232,6 +232,7 @@ export async function runPositionEdit(
             target: plan.target,
             moves: plan.moves,
             basicLocks: plan.basicLocks,
+            isolation: isolationFor(ctx),
             // Only the person's own edit toasts and offers follow-ups: an agent's result says
             // what happened, and a session entry's follow-ups would be writes nobody shares
             quiet: ctx.surface !== "person",
