@@ -1,3 +1,4 @@
+import { blockInCollabSession } from "@/collab/session/sessionGuard";
 import { eq } from "drizzle-orm";
 import * as z from "zod";
 import { DbConnection, DbTransaction } from "./types";
@@ -42,6 +43,8 @@ export async function updateWorkspaceSettings({
     db: DbConnection;
     args: ModifiedWorkspaceSettingsArgs;
 }): Promise<DatabaseWorkspaceSettings> {
+    // Not sent in a collaborative session yet (ADR 0026 §9): no history, so no replacement
+    blockInCollabSession("show settings");
     // Under the history lock: a settings write is its own transaction, and one started while an
     // edit's transaction is open (saving a new page length as pages are added, say) would fail
     return withTimelineWriteLock(async () => {

@@ -1,3 +1,4 @@
+import { blockInCollabSession } from "@/collab/session/sessionGuard";
 import tolgee from "@/global/singletons/Tolgee";
 
 /** Max length for generated silent-audio placeholders (avoids OOM from bad beat durations). */
@@ -102,9 +103,11 @@ export default class AudioFile {
      * @param audioFileId The id of the audio file to select
      * @returns The newly selected audio file including the audio data
      */
-    public static setSelectedAudioFile(
+    public static async setSelectedAudioFile(
         audioFileId: number,
     ): Promise<AudioFile> {
+        // The chosen music is stored in the show and has no history (ADR 0026 §9)
+        blockInCollabSession("music");
         return window.electron.setSelectedAudioFile(audioFileId);
     }
 
@@ -142,6 +145,7 @@ export default class AudioFile {
     public static async deleteAudioFile(
         audioFileId: number,
     ): Promise<AudioFile | null> {
+        blockInCollabSession("music");
         const result = await window.electron.deleteAudioFile(audioFileId);
         if (result) {
             return new AudioFile({ ...result });

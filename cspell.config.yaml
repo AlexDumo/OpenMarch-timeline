@@ -409,6 +409,12 @@ words:
   - slerped
   - texel
   - texels
+  # Collaborative sessions (ADR 0026): the session code's name, base32 alphabet and protocol words
+  - collab
+  - Crockford
+  - HJKMNP
+  - resends
+  - resend
 ignorePaths:
   # Color-vision simulation script and its output: hex codes and paper names
   - docs/accessibility/assessment-2026-11/scripts/**

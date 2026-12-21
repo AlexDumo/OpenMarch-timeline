@@ -6,6 +6,7 @@
  * its own, never a long edit. It is outside undo history: the prop's `items.model` reference is
  * what an edit changes.
  */
+import { blockInCollabSession } from "@/collab/session/sessionGuard";
 import { addShowAssetInTransaction } from "@/db-functions/showAssets";
 import type { DbConnection } from "@/db-functions/types";
 import type { JsonObject } from "@/showAssets/hash";
@@ -26,6 +27,7 @@ export async function saveImportedModel({
     /** `library:<id>@<version hash>`, for `items.model` */
     modelValue: string;
 }> {
+    blockInCollabSession("imported models");
     const { ref, added } = await db.transaction(async (tx) =>
         addShowAssetInTransaction({
             tx,

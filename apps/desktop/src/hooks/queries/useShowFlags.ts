@@ -2,6 +2,7 @@
  * The show's flags (fork #985): the flag assets in the show's asset store, read through the
  * assets' query, and adding one.
  */
+import { blockInCollabSession } from "@/collab/session/sessionGuard";
 import {
     mutationOptions,
     useQuery,
@@ -54,6 +55,7 @@ export interface NewShowFlag {
 export const addShowFlagMutationOptions = (qc: QueryClient) =>
     mutationOptions({
         mutationFn: async (flag: NewShowFlag) => {
+            blockInCollabSession("flags");
             const { ref } = await db.transaction(async (tx) =>
                 addShowAssetInTransaction({
                     tx,

@@ -1,3 +1,4 @@
+import { refuseInCollabSession } from "@/collab/session/sessionGuard";
 import { toast } from "sonner";
 import { reportMilestone } from "@/analytics/usageEvents";
 import { T, useTranslate } from "@tolgee/react";
@@ -178,6 +179,8 @@ export function useFileActionHandlers() {
                     toast.error(t("fileTab.toasts.noFileOpen"));
                     return;
                 }
+                // Music has no history, so a session can't send it yet (ADR 0026 §9)
+                if (refuseInCollabSession("music")) return;
 
                 const response =
                     await window.electron.launchInsertAudioFileDialogue();
