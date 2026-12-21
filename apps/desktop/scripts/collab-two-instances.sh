@@ -19,9 +19,17 @@ DEV_PORT="${DEV_PORT:-5199}"
 DATA_ROOT="${DATA_ROOT:-${TMPDIR:-/tmp}/openmarch-collab-demo}"
 
 children=()
+# Stops a process and everything it started (pnpm, Vite, Electron and its helpers)
+kill_tree() {
+    local child
+    for child in $(pgrep -P "$1" 2>/dev/null); do
+        kill_tree "$child"
+    done
+    kill "$1" 2>/dev/null || true
+}
 cleanup() {
     for pid in "${children[@]}"; do
-        kill "$pid" 2>/dev/null || true
+        kill_tree "$pid"
     done
     wait 2>/dev/null || true
 }
@@ -62,9 +70,10 @@ if [ -z "${REFEREE_RUNNING:-}" ]; then
     children+=($!)
 fi
 
-# Instance A: the dev server and the first window
-(cd "$desktop" && OPENMARCH_USER_DATA_DIR="$DATA_ROOT/a" \
-    pnpm run dev -- --port "$DEV_PORT" --strictPort) &
+# Instance A: the dev server and the first window (what `pnpm dev` runs; `pnpm run dev -- --port`
+# doesn't reach Vite)
+(cd "$desktop" && export OPENMARCH_USER_DATA_DIR="$DATA_ROOT/a" &&
+    pnpm run apply-styles && pnpm exec vite --port "$DEV_PORT" --strictPort) &
 children+=($!)
 wait_for_url "http://localhost:$DEV_PORT/" "the dev server"
 # The main process is built once the dev server is up; give Electron's first start a moment
