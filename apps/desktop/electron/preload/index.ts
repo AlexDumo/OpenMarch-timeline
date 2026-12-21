@@ -13,6 +13,17 @@ import {
     type SaveDialogOptions,
 } from "electron";
 import * as DbServices from "@om-electron/database/database.services";
+import {
+    COLLAB_CHANNELS,
+    type CollabFlowError,
+    type CollabFlowResult,
+    type CollabJoinRequest,
+    type CollabMakePrepared,
+    type CollabMakeRequest,
+    type CollabSaveCopyResult,
+    type CollabSessionInfo,
+    type CollabSocketEvent,
+} from "@/collab/session/ipc";
 
 import type { RecentFile } from "@om-electron/main/services/recent-files-service";
 import {
@@ -330,6 +341,85 @@ const APP_API = {
         },
     },
 
+    /**
+     * Collaborative sessions (ADR 0026, `src/collab/session/ipc.ts`). Only called while Settings >
+     * Experimental > Collaboration is on; main keeps the session, the socket and the HTTP calls.
+     */
+    collab: {
+        state: () =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.state,
+            ) as Promise<CollabSessionInfo | null>,
+        defaultName: () =>
+            ipcRenderer.invoke(COLLAB_CHANNELS.defaultName) as Promise<string>,
+        makePrepare: () =>
+            ipcRenderer.invoke(COLLAB_CHANNELS.makePrepare) as Promise<
+                CollabMakePrepared | CollabFlowError
+            >,
+        makeCreate: (request: CollabMakeRequest) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.makeCreate,
+                request,
+            ) as Promise<CollabFlowResult>,
+        makeAbort: () =>
+            ipcRenderer.invoke(COLLAB_CHANNELS.makeAbort) as Promise<number>,
+        join: (request: CollabJoinRequest) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.join,
+                request,
+            ) as Promise<CollabFlowResult>,
+        loadShow: (bytes: Uint8Array) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.loadShow,
+                bytes,
+            ) as Promise<void>,
+        copyShow: () =>
+            ipcRenderer.invoke(COLLAB_CHANNELS.copyShow) as Promise<Uint8Array>,
+        saveCopy: () =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.saveCopy,
+            ) as Promise<CollabSaveCopyResult>,
+        leave: () => ipcRenderer.invoke(COLLAB_CHANNELS.leave) as Promise<void>,
+        getSnapshot: (seq: number) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.getSnapshot,
+                seq,
+            ) as Promise<Uint8Array>,
+        putSnapshot: (seq: number, bytes: Uint8Array) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.putSnapshot,
+                seq,
+                bytes,
+            ) as Promise<void>,
+        putUpload: (clientSeq: number, bytes: Uint8Array) =>
+            ipcRenderer.invoke(
+                COLLAB_CHANNELS.putUpload,
+                clientSeq,
+                bytes,
+            ) as Promise<void>,
+        socketOpen: () =>
+            ipcRenderer.invoke(COLLAB_CHANNELS.socketOpen) as Promise<number>,
+        socketSend: (id: number, text: string) =>
+            ipcRenderer.send(COLLAB_CHANNELS.socketSend, id, text),
+        socketClose: (id: number, code: number, reason: string) =>
+            ipcRenderer.send(COLLAB_CHANNELS.socketClose, id, code, reason),
+        /** Calls `listener` with each socket event; returns the unsubscribe */
+        onSocketEvent: (
+            listener: (id: number, event: CollabSocketEvent) => void,
+        ) => {
+            const wrapped = (
+                _event: IpcRendererEvent,
+                id: number,
+                event: CollabSocketEvent,
+            ) => listener(id, event);
+            ipcRenderer.on(COLLAB_CHANNELS.socketEvent, wrapped);
+            return () =>
+                ipcRenderer.removeListener(
+                    COLLAB_CHANNELS.socketEvent,
+                    wrapped,
+                );
+        },
+    },
     onSettingsChanged: (
         callback: (change: Record<string, unknown>) => void,
     ) => {

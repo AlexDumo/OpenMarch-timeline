@@ -5,6 +5,7 @@ import { app, BaseWindow, dialog, Menu, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import {
     CHECK_FOR_UPDATES_MENU_ACTION,
+    COLLAB_MENU_ACTIONS,
     FIELD_VIEW_MENU_ACTIONS,
     EDIT_MENU_ACTIONS,
     type MenuHistoryLabels,
@@ -94,7 +95,10 @@ export function buildApplicationMenu({
     history = { undo: null, redo: null },
     recentFiles = [],
     closeEnabled,
+    collab,
 }: {
+    /** Collaboration (experimental): on, and whether the open show is a session's */
+    collab?: CollabMenuState;
     basic?: boolean;
     saveNow?: boolean;
     checked?: Readonly<Record<string, boolean>>;
@@ -110,6 +114,7 @@ export function buildApplicationMenu({
             checked,
             history,
             recentFiles,
+            collab,
             developer: !app.isPackaged,
             isMacOS: process.platform === "darwin",
             isWindows: process.platform === "win32",
@@ -126,6 +131,29 @@ export function buildApplicationMenu({
             set() {},
         });
     return menu;
+}
+
+/** File ▸ Make collaborative…, Join session… and Leave session (ADR 0026) */
+export interface CollabMenuState {
+    /** Settings > Experimental > Collaboration is on */
+    readonly enabled: boolean;
+    /** The open show is a collaborative session's */
+    readonly inSession: boolean;
+}
+
+/** The collaboration items, none while the setting is off */
+function collabItems(
+    collab: CollabMenuState | undefined,
+    isMacOS: boolean,
+): MenuItemConstructorOptions[] {
+    if (!collab || (!collab.enabled && !collab.inSession)) return [];
+    const item = rendererActionItem(isMacOS);
+    return [
+        { type: "separator" },
+        ...(collab.inSession
+            ? [item(COLLAB_MENU_ACTIONS.leave)]
+            : [item(COLLAB_MENU_ACTIONS.make), item(COLLAB_MENU_ACTIONS.join)]),
+    ];
 }
 
 /** A show in File ▸ Open Recent */
@@ -185,11 +213,14 @@ export function applicationMenuTemplate({
     checked = {},
     history = { undo: null, redo: null },
     recentFiles = [],
+    collab,
     developer = false,
     isMacOS,
     isWindows = false,
 }: {
     basic: boolean;
+    /** Collaboration (experimental) items; none when left out */
+    collab?: CollabMenuState;
     /** File ▸ Open Recent's shows */
     recentFiles?: readonly MenuRecentFile[];
     /** Show View ▸ Reload, Force Reload and Toggle Developer Tools: development builds only */
@@ -277,6 +308,7 @@ export function applicationMenuTemplate({
                         void mainProcess.saveFile();
                     },
                 },
+                ...collabItems(collab, isMacOS),
                 { type: "separator" },
                 {
                     // The window in front; in the editor, the show (closing the editor quits)

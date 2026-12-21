@@ -77,6 +77,29 @@ describe("the application menu", () => {
         expect(close?.enabled).toBe(true);
     });
 
+    it("lists the collaboration items only while the setting is on (ADR 0026)", () => {
+        const collabLabels = [
+            "Make Collaborative…",
+            "Join Session…",
+            "Leave Session",
+        ];
+        const inFile = (template: Template) =>
+            labels(template, "File").filter((label) =>
+                collabLabels.includes(label as string),
+            );
+        expect(inFile(other())).toEqual([]);
+        expect(
+            inFile(other({ collab: { enabled: false, inSession: false } })),
+        ).toEqual([]);
+        expect(
+            inFile(other({ collab: { enabled: true, inSession: false } })),
+        ).toEqual(["Make Collaborative…", "Join Session…"]);
+        // Leave stays while a session is open, even with the setting turned off meanwhile
+        expect(
+            inFile(other({ collab: { enabled: false, inSession: true } })),
+        ).toEqual(["Leave Session"]);
+    });
+
     it("puts Settings in the app menu on macOS and in File elsewhere", () => {
         expect(item(mac(), "OpenMarch", "Settings…")?.accelerator).toBe(
             "CommandOrControl+,",

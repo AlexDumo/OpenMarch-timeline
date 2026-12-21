@@ -1,4 +1,8 @@
 import {
+    COLLAB_ENABLED_SETTING,
+    COLLAB_SERVER_URL_SETTING,
+} from "../../src/collab/session/settings";
+import {
     DISCORD_PRESENCE_SETTING,
     DISCORD_SHOW_NAME_SETTING,
 } from "../../src/discord/discordPresenceSettings";
@@ -54,6 +58,8 @@ export interface SettingsGateDeps<Sender> {
     readonly onAutomaticUpdatesChanged?: (enabled: boolean) => void;
     readonly onDiscordSettingsChanged?: () => void;
     readonly onAgentsSettingsChanged?: () => void | Promise<void>;
+    /** Collaboration (experimental) turned on or off, or its server changed */
+    readonly onCollabSettingsChanged?: () => void;
     readonly onRefused?: (message: string) => void;
 }
 
@@ -93,6 +99,11 @@ function runSideEffects<Sender>(
     )
         deps.onDiscordSettingsChanged?.();
     if (touchesAgentsSettings(settings)) void deps.onAgentsSettingsChanged?.();
+    if (
+        COLLAB_ENABLED_SETTING in settings ||
+        COLLAB_SERVER_URL_SETTING in settings
+    )
+        deps.onCollabSettingsChanged?.();
 }
 
 function validateAgentPayload(

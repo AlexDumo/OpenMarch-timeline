@@ -4,6 +4,10 @@ import {
     ArrowUUpRightIcon,
 } from "@phosphor-icons/react";
 import { useIsPreviewMode } from "@/stores/PreviewModeStore";
+import {
+    INITIAL_SESSION_STATUS,
+    useCollabStore,
+} from "@/collab/session/collabStore";
 import { historyActionLabel, useHistorySteps } from "@/agents/historyLabels";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -111,8 +115,14 @@ export default function FileControls() {
     // Preview edits nothing, so it has nothing to undo
     const preview = useIsPreviewMode();
     const databaseReady = useDatabaseReady();
-    const { data: canUndo } = useQuery(canUndoQueryOptions(databaseReady));
-    const { data: canRedo } = useQuery(canRedoQueryOptions(databaseReady));
+    const { data: canUndoLocal } = useQuery(canUndoQueryOptions(databaseReady));
+    const { data: canRedoLocal } = useQuery(canRedoQueryOptions(databaseReady));
+    // In a collaborative session Undo and Redo are the session's (ADR 0026 §6)
+    const sessionStatus = useCollabStore((state) =>
+        state.session ? (state.status ?? INITIAL_SESSION_STATUS) : null,
+    );
+    const canUndo = sessionStatus ? sessionStatus.canUndo : canUndoLocal;
+    const canRedo = sessionStatus ? sessionStatus.canRedo : canRedoLocal;
 
     return (
         <div className="titlebar-button touch:gap-0 flex w-fit items-center gap-8">
@@ -136,7 +146,11 @@ export default function FileControls() {
                             historyActionLabel("undo", t) ??
                             t("actions.edit.undo")
                         }
-                        reason={t("actions.edit.noUndoAvailable")}
+                        reason={
+                            sessionStatus
+                                ? t("collab.undo.onlyOwnNewest")
+                                : t("actions.edit.noUndoAvailable")
+                        }
                     >
                         <ArrowUUpLeftIcon size={18} />
                     </HistoryButton>

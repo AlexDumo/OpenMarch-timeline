@@ -1,3 +1,4 @@
+import { blockInCollabSession } from "@/collab/session/sessionGuard";
 import { eq } from "drizzle-orm";
 import { schema } from "@/global/database/db";
 import { DbConnection, DbTransaction } from "./types";
@@ -58,6 +59,8 @@ export async function updateShowCameras({
     db: DbConnection;
     cameras: unknown;
 }): Promise<ShowCameras> {
+    // Not sent in a collaborative session yet (ADR 0026 §9): no history, so no replacement
+    blockInCollabSession("3D View cameras");
     const validated = showCamerasSchema.parse(cameras);
     const json_data = JSON.stringify(validated);
     await db

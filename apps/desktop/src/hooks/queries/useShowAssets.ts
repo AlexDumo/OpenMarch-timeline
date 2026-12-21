@@ -1,3 +1,4 @@
+import { blockInCollabSession } from "@/collab/session/sessionGuard";
 import {
     mutationOptions,
     queryOptions,
@@ -100,6 +101,7 @@ export const showAssetSizesQueryOptions = () =>
 export async function removeUnusedShowAssets(
     refs: readonly ShowAssetRef[],
 ): Promise<{ readonly removed: number; readonly freedBytes: number }> {
+    blockInCollabSession("show assets");
     return await db.transaction(async (tx) => {
         const [sizesBefore, namedRefs, assets] = await Promise.all([
             getShowAssetBlobSizes({ db: tx }),
@@ -168,15 +170,17 @@ export const setShowAssetCreditsMutationOptions = (qc: QueryClient) =>
         }: {
             ref: ShowAssetRef;
             credits: JsonObject;
-        }) =>
-            await db.transaction(
+        }) => {
+            blockInCollabSession("show assets");
+            return await db.transaction(
                 async (tx) =>
                     await setShowAssetCreditsInTransaction({
                         tx,
                         ref,
                         credits,
                     }),
-            ),
+            );
+        },
         onSettled: async () => {
             await qc.invalidateQueries({ queryKey: showAssetKeys.all() });
         },

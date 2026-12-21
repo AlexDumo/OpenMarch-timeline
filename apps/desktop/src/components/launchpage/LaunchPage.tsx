@@ -12,7 +12,9 @@ import {
     PatreonLogoIcon,
     PlusIcon,
     TShirtIcon,
+    UsersThreeIcon,
 } from "@phosphor-icons/react";
+import { useCollabStore } from "@/collab/session/collabStore";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { T, useTranslate } from "@tolgee/react";
@@ -215,6 +217,7 @@ function Sidebar({
                         </span>
                     </Button>
                 </div>
+                <JoinSessionButton />
                 <div className="flex min-w-0 flex-col">
                     <Tabs.Trigger value="files">
                         <ListItem selected={selectedTab === "files"}>
@@ -327,5 +330,24 @@ function Sidebar({
                 </div>
             </section>
         </Tabs.List>
+    );
+}
+
+/** Join session… (ADR 0026), while Settings > Experimental > Collaboration is on */
+function JoinSessionButton() {
+    const enabled = useCollabStore((state) => state.enabled);
+    if (isWebBuild || !enabled) return null;
+    return (
+        <Button
+            onClick={() => useCollabStore.getState().openDialog("join")}
+            className="h-fit w-full min-w-0 px-8 leading-tight"
+            variant="secondary"
+            data-testid="launchpage-collab-join"
+        >
+            <UsersThreeIcon size={24} className="flex-shrink-0" />
+            <span className="h-fit min-w-0 leading-tight break-words">
+                <T keyName="menu.file.collabJoin" />
+            </span>
+        </Button>
     );
 }
