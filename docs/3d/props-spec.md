@@ -716,6 +716,14 @@ How it is built:
   silk goes around a pole that turns over, the sleeve first and the fly edge last. A
   swing also dies faster the faster it goes (`drag`), which holds back a snap and
   leaves a slow swing alone.
+- **In a spin** (owner, 2026-12-21: the top of the flag fell down on the performer's
+  right; momentum should fling it out). A drop spin at 120 bpm puts 4 to 5 g on the fly,
+  so its weight should hardly show. The cloth is flung out from the pole's middle
+  (`fling`) and trails its own way round (`trail`), and its swings die toward the spin,
+  not toward still (`carried`): the fly's spring alone can't keep up with a drop spin,
+  and hung back and down from it. The cloth gathers a spin over about a tenth of a second
+  (`gathers`) and is let go as soon as the pole stops, so it sails on. As the pole comes
+  up to upright its top corner is 13% of the fly down the pole, where it was 36%.
 - **At rest.** In still air the sleeve lets the cloth fall down its pole: in carry it
   hangs 55 degrees below level in soft folds. Air across the sleeve opens it, as the
   square of its speed, so a walk lifts it (42 degrees at 1.3 ft/s, 31 at 2.6, 22 marching
@@ -808,19 +816,20 @@ How it is built:
 
   | Move                 | Most turn (degrees a frame) |
   | -------------------- | --------------------------- |
-  | Into flat right      | 4.5                         |
-  | Into flat left       | 10.5                        |
-  | Into a slam          | 8.1                         |
-  | Drop spin            | 9.1                         |
-  | Double time          | 14.9                        |
-  | Cone                 | 15.1                        |
-  | Carve                | 9.3                         |
-  | Flutter              | 12.1                        |
-  | Pop                  | 10.5                        |
-  | Toss, a 1 to a 4     | 7.4 to 10.6                 |
-  | 45 and parallel toss | 15.6 and 12.2               |
+  | Into flat right      | 4.4                         |
+  | Into flat left       | 7.6                         |
+  | Into a slam          | 9.1                         |
+  | Drop spin            | 11.8                        |
+  | Double time          | 19.7                        |
+  | Cone                 | 9.3                         |
+  | Carve                | 11.5                        |
+  | Flutter              | 11.5                        |
+  | Pop                  | 10.9                        |
+  | Toss, a 1 to a 4     | 6.6 to 9.2                  |
+  | 45 and parallel toss | 16.5 and 8.4                |
 
-  Over moves and flats out of ten positions, marching twelve ways, 5,733 preps, works and
+  Measured before the spin's pull was added (2026-12-21), and not again since: over
+  moves and flats out of ten positions, marching twelve ways, 5,733 preps, works and
   catches in all, 19 are over. In ten the pole itself turns over the silk or drops it on
   the turf: out of a slam, a drop spin (34, its pole 33), a flutter (21, its pole 31) and
   the prep of a pop (20, its pole 15). The others are a 45 toss marching sideways, as its

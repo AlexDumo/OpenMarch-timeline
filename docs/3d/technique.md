@@ -550,6 +550,11 @@ per height class, loaded only for a show with percussion.
   total and that some silk lying on the ground in a flat is fine. This is
   the flag's rule only: "leave rifle and sabre flats where they are" (owner,
   2026-12-15), at the waist.
+- **A spin flings the silk out** (owner, 2026-12-21): with the flag on the
+  performer's right, "the top of the flag is falling down and the momentum
+  should apply centripetal force". In a spin the cloth stands out from the
+  pole and trails it all the way round; its weight hardly shows
+  ([props-spec.md](props-spec.md) section 7).
 - **A flag's silk has momentum** (owner, 2026-12-15): it "needs some
   movement and should have some physics". It carries on past a stop, swings
   back and settles, and it isn't to look "a bit stiff". "If it ever hits the

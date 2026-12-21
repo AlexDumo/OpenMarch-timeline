@@ -89,13 +89,14 @@ const OWN_BAR: Record<string, number> = { doubleTime: 22.5, cone: 20.5 };
 /**
  * Where the pole itself turns faster than a bar (up to 33 degrees a frame)
  * right over its own silk, and the cloth follows: what it takes there. Out
- * of a slam, marching, the silk lies back along the turf: a drop spin takes
- * its pole away from it at 33 and a flutter at 31, and a pop swings the
- * pole's tip over it at the bar itself (15.2).
+ * of a slam, marching, the silk lies back along the turf: a flutter takes
+ * its pole away from it at 32, double time at 19 with the cloth whipping off
+ * the turf after it, and a pop swings the pole's tip over it at the bar
+ * itself (15.2).
  */
 const FAST_POLE: Record<string, number> = {
-    "slam dropSpin air": 35,
-    "slam flutter air": 22,
+    "slam flutter air": 24,
+    "slam doubleTime air": 25,
     "overheadFlat pop prep": 18,
     "slam pop prep": 24,
 };
@@ -285,7 +286,7 @@ describe("a silk", () => {
         };
         const stage = stageOf({ cues: MOVES.dropSpin });
         expect(sails(stage)).toBeGreaterThan(20);
-        expect(sails(stage)).toBeLessThan(45);
+        expect(sails(stage)).toBeLessThan(50);
         const { settled } = settle(stage, 12);
         expect(settled).toBeGreaterThan(0.4);
         expect(settled).toBeLessThan(1.1);
@@ -293,6 +294,24 @@ describe("a silk", () => {
         expect(
             settle(stageOf({ cues: MOVES.flatRight }), 8).settled,
         ).toBeLessThan(1);
+    });
+
+    it("is flung out by a spin, and doesn't droop as its pole comes up over the top", () => {
+        const stage = stageOf({ cues: MOVES.dropSpin });
+        // the pole comes up on the performer's right, upright on each even count
+        for (const top of [10, 12])
+            for (let c = top - 0.1; c <= top; c += FRAME) {
+                stage.set(c);
+                const g = gridOf(stage.silk());
+                const up = g[8][0].clone().sub(g[0][0]).normalize();
+                const edge = g[8][8].clone().sub(g[8][0]);
+                const { fly } = stage.silk();
+                // the top edge stands off the pole, its corner hardly down it
+                const down = -edge.dot(up) / fly;
+                expect(down, `count ${c}`).toBeLessThan(0.25);
+                const off = edge.addScaledVector(up, down * fly).length() / fly;
+                expect(off, `count ${c}`).toBeGreaterThan(0.65);
+            }
     });
 
     it("lets a change run out from the sleeve to the fly", () => {
