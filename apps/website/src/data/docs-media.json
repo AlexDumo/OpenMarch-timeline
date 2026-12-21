@@ -39,7 +39,7 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 996,
-        "height": 1356
+        "height": 1412
     },
     "3d-front-ensemble-field": {
         "chapter": "3d-view",
@@ -51,7 +51,7 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 972,
-        "height": 1116
+        "height": 1320
     },
     "3d-front-ensemble-summary": {
         "chapter": "3d-view",
@@ -141,7 +141,7 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 996,
-        "height": 1356
+        "height": 1412
     },
     "3d-props-imported": {
         "chapter": "3d-view",
@@ -153,19 +153,19 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 996,
-        "height": 1072
+        "height": 1448
     },
     "3d-props-polygon": {
         "chapter": "3d-view",
         "kind": "clip",
         "width": 1280,
-        "height": 572,
+        "height": 1356,
         "seconds": 7.8
     },
     "3d-settings": {
         "chapter": "3d-view",
         "kind": "still",
-        "width": 768,
+        "width": 752,
         "height": 928
     },
     "3d-uniforms": {
@@ -362,14 +362,14 @@
         "chapter": "marchers",
         "kind": "clip",
         "width": 1280,
-        "height": 364,
+        "height": 350,
         "seconds": 4.5
     },
     "marchers-equipment-edge": {
         "chapter": "marchers",
         "kind": "clip",
         "width": 1280,
-        "height": 364,
+        "height": 350,
         "seconds": 6.6
     },
     "marchers-equipment-icons": {
@@ -412,7 +412,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 1468,
-        "height": 1668
+        "height": 1792
     },
     "marchers-equipment-show-flags": {
         "chapter": "marchers",
@@ -443,7 +443,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 1104,
-        "height": 1608
+        "height": 1732
     },
     "marchers-facing-move-count": {
         "chapter": "marchers",
@@ -468,7 +468,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 920,
-        "height": 796
+        "height": 868
     },
     "marchers-facing-stretch": {
         "chapter": "marchers",
@@ -540,7 +540,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 1100,
-        "height": 1328
+        "height": 1452
     },
     "marchers-select-tab": {
         "chapter": "marchers",
@@ -552,7 +552,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 808,
-        "height": 480
+        "height": 312
     },
     "marchers-space": {
         "chapter": "marchers",
@@ -681,21 +681,21 @@
     "paths-line-order": {
         "chapter": "paths",
         "kind": "still",
-        "width": 1288,
-        "height": 500
+        "width": 1148,
+        "height": 444
     },
     "paths-ripple-in": {
         "chapter": "paths",
         "kind": "clip",
         "width": 1280,
-        "height": 722,
+        "height": 724,
         "seconds": 7.6
     },
     "paths-set-order": {
         "chapter": "paths",
         "kind": "clip",
-        "width": 1280,
-        "height": 644,
+        "width": 1148,
+        "height": 576,
         "seconds": 6.6
     },
     "paths-toolbar": {
@@ -707,8 +707,8 @@
     "reference-agents-settings": {
         "chapter": "reference",
         "kind": "still",
-        "width": 1320,
-        "height": 968
+        "width": 1288,
+        "height": 852
     },
     "reference-change-shortcut": {
         "chapter": "reference",
@@ -725,7 +725,7 @@
     "shapes-arc-closed": {
         "chapter": "shapes",
         "kind": "still",
-        "width": 1464,
+        "width": 1468,
         "height": 720
     },
     "shapes-arc-editor": {
@@ -1100,7 +1100,7 @@
         "chapter": "timeline",
         "kind": "still",
         "width": 1600,
-        "height": 306
+        "height": 346
     },
     "timeline-later-pages": {
         "chapter": "timeline",
@@ -1260,12 +1260,26 @@
         "width": 1600,
         "height": 924
     },
+    "whats-new-copy": {
+        "chapter": "start",
+        "kind": "clip",
+        "width": 1280,
+        "height": 800,
+        "seconds": 6.98
+    },
     "whats-new-follow": {
         "chapter": "start",
         "kind": "clip",
         "width": 1280,
         "height": 800,
         "seconds": 10.45
+    },
+    "whats-new-mirror": {
+        "chapter": "start",
+        "kind": "clip",
+        "width": 1280,
+        "height": 800,
+        "seconds": 10.3
     },
     "window-command-palette": {
         "chapter": "workspace",
@@ -1347,19 +1361,5 @@
         "kind": "still",
         "width": 360,
         "height": 136
-    },
-    "whats-new-copy": {
-        "chapter": "start",
-        "kind": "clip",
-        "width": 1280,
-        "height": 800,
-        "seconds": 6.98
-    },
-    "whats-new-mirror": {
-        "chapter": "start",
-        "kind": "clip",
-        "width": 1280,
-        "height": 800,
-        "seconds": 10.3
     }
 }
