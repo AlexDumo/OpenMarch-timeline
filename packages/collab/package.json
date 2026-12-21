@@ -1,0 +1,36 @@
+{
+    "name": "@openmarch/collab",
+    "type": "module",
+    "types": "dist/index.d.ts",
+    "main": "dist/index.cjs",
+    "license": "Apache-2.0",
+    "version": "0.0.1",
+    "private": true,
+    "description": "Collaboration protocol and referee for OpenMarch (ADR 0026)",
+    "scripts": {
+        "build": "tsup --format esm,cjs",
+        "dev": "tsup --watch",
+        "test": "vitest run --silent",
+        "test:watch": "vitest"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js",
+            "require": "./dist/index.cjs"
+        }
+    },
+    "files": [
+        "dist/**/*"
+    ],
+    "peerDependencies": {
+        "typescript": "catalog:"
+    },
+    "devDependencies": {
+        "@openmarch/config": "workspace:*",
+        "@types/node": "^20.19.9",
+        "typescript": "catalog:",
+        "vitest": "^4.1.12",
+        "tsup": "^8.5.0"
+    }
+}
