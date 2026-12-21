@@ -141,12 +141,15 @@ export function othersClaims(
         color: string;
         isMe: boolean;
         connected: boolean;
+        role?: "watch";
         presence: PresenceStateV1 | null;
     }[],
 ): OtherClaim[] {
     const out: OtherClaim[] = [];
     for (const p of people) {
-        if (p.isMe || !p.connected || !p.presence?.claim) continue;
+        // A watcher's selection is reading, not editing: it never claims
+        if (p.isMe || !p.connected || p.role === "watch" || !p.presence?.claim)
+            continue;
         out.push({
             clientId: p.clientId,
             name: p.name,

@@ -15,6 +15,7 @@ import { pageAtPlayhead, type FlagPage } from "@/timeline/timelinePlayhead";
 import { elementToField, useFieldViewStore } from "@/field/three/fieldView";
 import { selectionForPresence, type PresenceActivity } from "@/collab/presence";
 import { localClaim, useClaimsStore } from "@/collab/claims/claimsStore";
+import { isWatchingOnly } from "@/collab/session/watchMode";
 
 /**
  * This person's own state, as the publisher sends it: read from the stores the app already has,
@@ -106,7 +107,10 @@ export function samplePresence({
     const selected = useSelectedMarchersStore
         .getState()
         .selectedMarchers.map((marcher) => marcher.id);
-    const claim = localClaim.claim(selected, activity);
+    // A watcher only reads: selecting performers to look at them claims nothing
+    const claim = isWatchingOnly()
+        ? null
+        : localClaim.claim(selected, activity);
     const busy = useClaimsStore.getState().ownBusy;
     return {
         v: 1,

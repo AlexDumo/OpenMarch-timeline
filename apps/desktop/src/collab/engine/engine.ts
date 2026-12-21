@@ -1088,6 +1088,9 @@ export class CollabEngine implements CollabEngineApi, CollabCommentsApi {
         asReload: boolean,
     ): Promise<void> {
         if (entry.entry.kind !== "replace") return;
+        // Someone else's whole show may have moved any count: an edit made before it isn't run
+        // again on top of it (council 3 review)
+        this.noteTables(entry, [...COUNT_TABLES]);
         let bytes: Uint8Array;
         try {
             bytes = await this.download(entry.seq, entry.entry.byteHash);

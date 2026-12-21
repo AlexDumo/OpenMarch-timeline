@@ -157,6 +157,11 @@ describe("others' claims", () => {
             person("gone", { ids: [4], count: 1 }, { connected: false }),
             person("idle", null),
             person("junk", { ids: ["x", -1], count: 0 }),
+            // A watcher's selection is reading, never a claim
+            {
+                ...person("dana", { ids: [5], count: 1 }),
+                role: "watch" as const,
+            },
         ]);
         expect(claims.map((c) => c.clientId)).toEqual(["sam"]);
         expect(claimsTouching(claims, [2, 9]).map((c) => c.clientId)).toEqual([
