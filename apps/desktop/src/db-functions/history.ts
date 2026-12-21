@@ -266,6 +266,27 @@ export const transactionWithHistory = async <T>(
     func: (tx: DbTransaction) => Promise<T>,
     givenOptions: TransactionWithHistoryOptions<T> = {},
 ): Promise<T> => {
+    // In a collaborative session, a write that isn't the session's own goes through its gate
+    // (ADR 0026 §9). Outside one, `sessionWriteGate` is null and nothing else changes
+    if (sessionWriteGate !== null && !sessionConnections.has(db))
+        return gatedTransactionWithHistory(
+            sessionWriteGate,
+            db,
+            funcName,
+            func,
+            givenOptions,
+        );
+    return ungatedTransactionWithHistory(db, funcName, func, givenOptions);
+};
+
+/** `transactionWithHistory` without the session gate: the gate's own replacement runs this */
+// eslint-disable-next-line max-lines-per-function
+const ungatedTransactionWithHistory = async <T>(
+    db: DbConnection,
+    funcName: string,
+    func: (tx: DbTransaction) => Promise<T>,
+    givenOptions: TransactionWithHistoryOptions<T> = {},
+): Promise<T> => {
     const options = withStepDefaults(db, givenOptions);
     // eslint-disable-next-line max-lines-per-function
     async function runLockedTransactionWithHistory(): Promise<T> {
@@ -532,6 +553,8 @@ export type HistoryResponse = {
      * timeline rows).
      */
     timelineBatch?: ChangeBatch;
+    /** The group's number on the other stack once the action committed */
+    movedTo?: number;
 };
 
 /**
@@ -836,6 +859,9 @@ function executeHistoryAction(
     db: DbConnection,
     type: HistoryType,
 ): Promise<HistoryResponse> {
+    // In a session, ⌘Z and Redo go through the engine (ADR 0026 §6), never straight to the file
+    if (sessionWriteGate !== null)
+        return Promise.resolve(notInSessionResponse(`perform ${type}`));
     // Queue with wrapped edits, so batches reach listeners in commit order and no edit runs
     // while the history triggers are switched to the other mode
     return withTransactionWithHistoryLock(() =>
@@ -847,7 +873,10 @@ function executeHistoryAction(
 async function executeHistoryActionUnlocked(
     db: DbConnection,
     type: HistoryType,
+    { sessionRun = false }: { sessionRun?: boolean } = {},
 ): Promise<HistoryResponse> {
+    if (sessionWriteGate !== null && !sessionRun)
+        return notInSessionResponse(`perform ${type}`);
     mainProcessLog(
         "info",
         `\n============ PERFORMING ${type.toUpperCase()} ============`,
@@ -1012,6 +1041,7 @@ async function executeHistoryActionUnlocked(
             tableNames,
             sqlStatements,
             timelineBatch: committedBatch,
+            movedTo,
         };
     } catch (err: any) {
         console.error(err);
@@ -1105,6 +1135,9 @@ export async function amendLatestUndoEntry<T>(
     /** Runs in the same transaction once those rows are gone, for clean-up that reads history */
     after?: (tx: DbTransaction, result: T) => Promise<void>,
 ): Promise<{ amended: true; result: T } | { amended: false }> {
+    // Changes history in place: never in a session (ADR 0026 §9). The caller makes a new step,
+    // which the session gate then handles
+    if (sessionWriteGate !== null) return { amended: false };
     return await withTransactionWithHistoryLock(async () => {
         const outcome = await db.transaction(async (tx) => {
             if ((await getLatestUndoEntryTokenInTransaction(tx)) !== token)
@@ -1246,6 +1279,9 @@ export async function flattenUndoGroupsAbove(
     db: DbConnection | DB,
     group: number,
 ) {
+    // Changes history in place: never in a session (ADR 0026 §9)
+    if (sessionWriteGate !== null)
+        throw new NotInSessionError("flattenUndoGroupsAbove");
     mainProcessLog(
         "info",
         `-------- Flattening undo groups above ${group} --------`,
@@ -1444,4 +1480,177 @@ export async function undoAgentStep(
             response: await performHistoryActionUnlocked("undo", db, options),
         } as const;
     });
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Collaborative sessions (ADR 0026). Everything below is inert until a session sets a gate.
+ * ------------------------------------------------------------------------------------------- */
+
+/** What happens to a write that isn't a session command (ADR 0026 §9), by its `funcName` */
+export type SessionWritePolicy = (funcName: string) => "replace" | "block";
+
+/** The default policy: every write that isn't a command is blocked */
+export const blockEverySessionWrite: SessionWritePolicy = () => "block";
+
+/**
+ * The session's hold on writes that bypass commands. `submitReplace` is the engine's: it runs
+ * `write` under the session lock, then copies the show and submits it as a replace.
+ */
+export interface SessionWriteGate {
+    readonly policy: SessionWritePolicy;
+    submitReplace(
+        write: () => Promise<void>,
+    ): Promise<{ kind: "sent" } | { kind: "blocked"; reason: string }>;
+}
+
+/**
+ * A write that can't run in a collaborative session (ADR 0026 §9): blocked by the policy, or a
+ * replacement the session couldn't take right now (`reason`). Nothing was written.
+ */
+export class NotInSessionError extends Error {
+    constructor(
+        readonly funcName: string,
+        readonly reason: string = "blocked",
+    ) {
+        super(
+            `${funcName} isn't available in a collaborative session (${reason})`,
+        );
+        this.name = "NotInSessionError";
+    }
+}
+
+let sessionWriteGate: SessionWriteGate | null = null;
+/** Connections whose writes are the session's own (a session command's, `runCommand`) */
+const sessionConnections = new WeakSet<object>();
+
+/** Starts (a gate) or ends (null) a session's hold on writes. The engine's owner calls it */
+export function setSessionWriteGate(gate: SessionWriteGate | null): void {
+    sessionWriteGate = gate;
+}
+
+/** Whether a collaborative session holds the show's writes now */
+export function isSessionActive(): boolean {
+    return sessionWriteGate !== null;
+}
+
+/**
+ * Marks `db` as the session's own: its `transactionWithHistory` passes the gate. For a connection
+ * made for one session run (`runCommand`'s watched connection on surface `session`), never the
+ * app's shared one, or the person's own edits would pass too.
+ */
+export function markSessionConnection(db: DbConnection): void {
+    sessionConnections.add(db);
+}
+
+async function gatedTransactionWithHistory<T>(
+    gate: SessionWriteGate,
+    db: DbConnection,
+    funcName: string,
+    func: (tx: DbTransaction) => Promise<T>,
+    options: TransactionWithHistoryOptions<T>,
+): Promise<T> {
+    if (gate.policy(funcName) !== "replace")
+        throw new NotInSessionError(funcName);
+    let result: { value: T } | undefined;
+    const sent = await gate.submitReplace(async () => {
+        result = {
+            value: await ungatedTransactionWithHistory(
+                db,
+                funcName,
+                func,
+                options,
+            ),
+        };
+    });
+    if (sent.kind === "blocked")
+        throw new NotInSessionError(funcName, sent.reason);
+    assert(result !== undefined, "A replacement was sent without its write");
+    return result.value;
+}
+
+function notInSessionResponse(what: string): HistoryResponse {
+    const error = new NotInSessionError(what);
+    return {
+        success: false,
+        tableNames: new Set(),
+        sqlStatements: [],
+        error: { message: error.message, stack: error.stack ?? "" },
+    };
+}
+
+/** What a session's undo or redo entry did (ADR 0026 §6) */
+export type SessionHistoryResult =
+    | {
+          readonly kind: "applied";
+          /** The group's number on the other stack (the redo stack after an undo) */
+          readonly group: number;
+          readonly tableNames: ReadonlySet<string>;
+          readonly timelineBatch?: ChangeBatch;
+      }
+    | { readonly kind: "noop"; readonly reason: string }
+    | { readonly kind: "failed"; readonly error: unknown };
+
+/**
+ * Undoes (redoes) the top group of the undo (redo) stack only if it is `expectGroup`, as one turn
+ * of the history lock: a session's undo or redo entry, on every client (ADR 0026 §6). Otherwise a
+ * no-op. Only the session engine's host calls it; it passes the session gate.
+ */
+export async function runHistoryIfTop(
+    db: DbConnection,
+    action: HistoryType,
+    expectGroup: number,
+): Promise<SessionHistoryResult> {
+    return withTransactionWithHistoryLock(async () => {
+        try {
+            const table =
+                action === "undo" ? schema.history_undo : schema.history_redo;
+            const top = (
+                await db
+                    .select({ group: max(table.history_group) })
+                    .from(table)
+                    .get()
+            )?.group;
+            if (top == null)
+                return { kind: "noop", reason: "nothing_to_" + action };
+            if (top !== expectGroup)
+                return { kind: "noop", reason: "not_on_top" };
+            const response = await executeHistoryActionUnlocked(db, action, {
+                sessionRun: true,
+            });
+            if (!response.success)
+                return { kind: "failed", error: response.error };
+            assert(response.movedTo !== undefined, "No group after " + action);
+            return {
+                kind: "applied",
+                group: response.movedTo,
+                tableNames: response.tableNames,
+                ...(response.timelineBatch
+                    ? { timelineBatch: response.timelineBatch }
+                    : {}),
+            };
+        } catch (error) {
+            return { kind: "failed", error };
+        }
+    });
+}
+
+/** Top group of the undo and redo stacks (null when empty), for the session's Undo and Redo */
+export async function readHistoryTops(
+    db: DbConnection | DbTransaction,
+): Promise<{ undo: number | null; redo: number | null }> {
+    const row = (await db.get(
+        sql.raw(
+            `SELECT (SELECT MAX(history_group) FROM ${Constants.UndoHistoryTableName}) AS top_undo, (SELECT MAX(history_group) FROM ${Constants.RedoHistoryTableName}) AS top_redo`,
+        ),
+    )) as unknown;
+    const [undo, redo] = Array.isArray(row)
+        ? row
+        : [
+              (row as Record<string, unknown> | undefined)?.top_undo,
+              (row as Record<string, unknown> | undefined)?.top_redo,
+          ];
+    return {
+        undo: typeof undo === "number" ? undo : null,
+        redo: typeof redo === "number" ? redo : null,
+    };
 }

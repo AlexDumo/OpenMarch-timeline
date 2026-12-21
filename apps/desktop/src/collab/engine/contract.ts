@@ -24,11 +24,26 @@ export type EntryPayload =
 /** What running one entry on this client's show did (ADR 0026 §5) */
 export type RunOutcome =
     /** It wrote one step; `group` is the undo group it made */
-    | { readonly kind: "applied"; readonly group: number | null }
+    | {
+          readonly kind: "applied";
+          readonly group: number | null;
+          readonly commandOutcome?: unknown;
+      }
     /** Its own checks refused it, or it changed nothing: a no-op on every client */
-    | { readonly kind: "noop"; readonly reason: string }
+    | {
+          readonly kind: "noop";
+          readonly reason: string;
+          readonly commandOutcome?: unknown;
+      }
     /** Anything else (a throw, internal_error, two transactions): this client may differ */
-    | { readonly kind: "failed"; readonly error: unknown };
+    | {
+          readonly kind: "failed";
+          readonly error: unknown;
+          readonly commandOutcome?: unknown;
+      };
+// `commandOutcome`: in-process only, never sent: the host's own result of a command run
+// (`runCommand`'s CommandOutcome in the app), which the engine hands back to the sender's caller
+// from `submitCommand` so the person's surface can say it as it always has.
 
 /**
  * Everything the engine needs from the show it runs on. Every method is called with the engine's
@@ -46,7 +61,13 @@ export interface CollabHost {
         action: "undo" | "redo",
         expectGroup: number,
     ): Promise<RunOutcome>;
-    /** Replaces the whole show with these bytes (a snapshot or an ordered replace) */
+    /**
+     * Replaces the whole show with these bytes (a snapshot or an ordered replace). Afterwards
+     * `checksum()` must equal the checksum of the bytes as given: no open-time writes that touch
+     * the authored tables or the undo and redo stacks (the app's open-time data moves, undo
+     * trigger setup and default rows must be skipped, or leave no trace the checksum sees). The
+     * engine checks this after every load and reports a mismatch (ADR 0026 §7).
+     */
     loadShow(bytes: Uint8Array): Promise<void>;
     /** The whole show as bytes (VACUUM INTO), for a snapshot or a replace */
     copyShow(): Promise<Uint8Array>;
