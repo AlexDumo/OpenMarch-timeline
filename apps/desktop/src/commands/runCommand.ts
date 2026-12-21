@@ -26,6 +26,7 @@ import {
     type RefusalCode,
 } from "./result";
 import { paramsForSession } from "./sessionParams";
+import { withPointIdSalt } from "@/db-functions/timelineRoutes";
 import type {
     CommandContext,
     CommandDefinition,
@@ -549,7 +550,7 @@ export async function runCommand<P extends Record<string, unknown>>(
                 {
                     id: command.id,
                     params: shared.params,
-                    context: { basic: isBasicMode() },
+                    context: { basic: isBasicMode(), idSalt: newIdSalt() },
                 },
                 { surface, ...(agent === undefined ? {} : { agent }) },
             );
@@ -674,8 +675,18 @@ export interface SessionCommand {
     readonly id: string;
     /** The parameters after the selection filled them and the schema parsed them */
     readonly params: Record<string, unknown>;
-    /** What the sender's state decided that the command can't take as a parameter yet */
-    readonly context: { readonly basic: boolean };
+    /**
+     * What the sender's state decided that the command can't take as a parameter yet: its
+     * Basic mode, and a random salt every client builds new ids from (`withPointIdSalt`)
+     */
+    readonly context: { readonly basic: boolean; readonly idSalt: string };
+}
+
+/** A random salt for one session entry's new ids (ADR 0026 §13) */
+function newIdSalt(): string {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -732,13 +743,25 @@ export async function runSessionCommand(
     const definition = lookup(command.id);
     if (!definition)
         return { kind: "failed", error: new Error(`No command ${command.id}`) };
-    const context = command.context as { basic?: unknown } | undefined;
+    const context = command.context as
+        | { basic?: unknown; idSalt?: unknown }
+        | undefined;
+    // New ids come from the entry's salt; an entry without one (an older sender, a test) still
+    // gets the same ids everywhere, from its parameters alone
+    const idSalt =
+        typeof context?.idSalt === "string"
+            ? context.idSalt
+            : JSON.stringify(command.params);
     let outcome: CommandOutcome;
     try {
-        outcome = await runCommand(
-            definition as unknown as CommandDefinition<Record<string, unknown>>,
-            command.params,
-            { surface: "session", db, basic: context?.basic === true },
+        outcome = await withPointIdSalt(idSalt, () =>
+            runCommand(
+                definition as unknown as CommandDefinition<
+                    Record<string, unknown>
+                >,
+                command.params,
+                { surface: "session", db, basic: context?.basic === true },
+            ),
         );
     } catch (error) {
         return { kind: "failed", error };

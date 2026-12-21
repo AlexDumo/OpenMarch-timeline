@@ -405,18 +405,50 @@ function hash53(text: string): number {
 }
 
 /**
- * A fresh point id (spec 5.2), 8 characters of `ID_ALPHABET`. Worked out from what the write
- * knows, never at random, so every client that runs the same edit on the same show writes the
- * same ids (ADR 0026 §13): a hash of the route's ids so far (`taken`) and `salt` (the new point,
- * its place and its spot), retried with a counter while it collides. An id that has left a route
- * comes back only for a point drawn at the same place and spot among the same other points.
- * Exported for tests.
+ * The collaborative-session entry being run, if any (ADR 0026 §13): its id salt, a random string
+ * the sender drew and every client receives. Set only around a session entry's run, under the
+ * session's lock; null otherwise.
+ */
+let entryIdSalt: string | null = null;
+
+/**
+ * Runs `fn` with new point ids worked out from `salt` instead of drawn at random, so every client
+ * that runs a session entry writes the same ids. Exported for the session's command runner.
+ */
+export async function withPointIdSalt<T>(
+    salt: string,
+    fn: () => Promise<T>,
+): Promise<T> {
+    const before = entryIdSalt;
+    entryIdSalt = salt;
+    try {
+        return await fn();
+    } finally {
+        entryIdSalt = before;
+    }
+}
+
+/**
+ * A fresh point id (spec 5.2), 8 characters of `ID_ALPHABET`: random, so an id that has left a
+ * route never comes back to it. Inside a session entry (`withPointIdSalt`) it is a hash of the
+ * entry's random salt, the route's ids so far (`taken`) and `salt` (the new point's place and
+ * spot), retried with a counter while it collides: the same on every client, and still new,
+ * because every entry has its own salt. Exported for tests.
  */
 export function freshPointId(
     taken: ReadonlySet<string>,
     salt: string = "",
 ): string {
-    const seed = `${[...taken].sort().join(",")}|${salt}`;
+    if (entryIdSalt === null) {
+        for (;;) {
+            let id = "";
+            for (let i = 0; i < 8; i++)
+                id +=
+                    ID_ALPHABET[Math.floor(Math.random() * ID_ALPHABET.length)];
+            if (!taken.has(id)) return id;
+        }
+    }
+    const seed = `${entryIdSalt}|${[...taken].sort().join(",")}|${salt}`;
     for (let attempt = 0; ; attempt++) {
         let n = hash53(`${seed}|${attempt}`);
         let id = "";

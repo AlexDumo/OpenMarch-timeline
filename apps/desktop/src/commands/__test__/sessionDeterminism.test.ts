@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it as plainIt } from "vitest";
 import { eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { issueContextToken } from "@/agents/contextToken";
-import { freshPointId } from "@/db-functions/timelineRoutes";
+import { freshPointId, withPointIdSalt } from "@/db-functions/timelineRoutes";
 import { reseatPlayers } from "@/db-functions/pitPreset";
 import { queryClient } from "@/global/queryClient";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
@@ -74,19 +74,53 @@ describe("session surface, without a show", () => {
     });
 
     plainIt(
-        "a new point id is the same on two copies of the same route",
-        () => {
+        "a new point id is the same on two copies of the same route, in one session entry",
+        async () => {
             const taken = new Set(["abcd1234", "zz99zz99"]);
-            const a = freshPointId(new Set(taken), "2:10,20");
-            const b = freshPointId(new Set([...taken].reverse()), "2:10,20");
+            const inEntry = <T>(fn: () => T) =>
+                withPointIdSalt("entry-1", async () => fn());
+            const a = await inEntry(() =>
+                freshPointId(new Set(taken), "2:10,20"),
+            );
+            const b = await inEntry(() =>
+                freshPointId(new Set([...taken].reverse()), "2:10,20"),
+            );
             expect(a).toBe(b);
             expect(a).toMatch(/^[a-z0-9]{8}$/);
             expect(taken.has(a)).toBe(false);
-            // Another point, or the same one among other points, gets another id
-            expect(freshPointId(taken, "3:10,20")).not.toBe(a);
-            expect(freshPointId(new Set(["abcd1234"]), "2:10,20")).not.toBe(a);
+            // Another point, the same one among other points, or another entry: another id
+            expect(
+                await inEntry(() => freshPointId(taken, "3:10,20")),
+            ).not.toBe(a);
+            expect(
+                await inEntry(() =>
+                    freshPointId(new Set(["abcd1234"]), "2:10,20"),
+                ),
+            ).not.toBe(a);
+            expect(
+                await withPointIdSalt("entry-2", async () =>
+                    freshPointId(taken, "2:10,20"),
+                ),
+            ).not.toBe(a);
             // It never returns a taken id
-            expect(freshPointId(new Set([a, ...taken]), "2:10,20")).not.toBe(a);
+            expect(
+                await inEntry(() =>
+                    freshPointId(new Set([a, ...taken]), "2:10,20"),
+                ),
+            ).not.toBe(a);
+        },
+    );
+
+    plainIt(
+        "outside a session entry a new point id is random, so a redrawn point never gets its old id back",
+        () => {
+            const taken = new Set(["abcd1234"]);
+            const ids = new Set(
+                Array.from({ length: 20 }, () =>
+                    freshPointId(taken, "2:10,20"),
+                ),
+            );
+            expect(ids.size).toBe(20);
         },
     );
 
