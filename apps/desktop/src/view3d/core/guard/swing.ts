@@ -242,12 +242,14 @@ function leftMirror(aim: SwingAim): HandKey {
         palm: cross(fingers, thumb),
     };
 }
+/** A left arm at rest as a move's key: its own targets, whatever the right hand does. */
+const leftAtRest = (arm: ArmTargets): HandKey => ({
+    wrist: arm.wrist,
+    fingers: arm.fingers,
+    out: sub(arm.elbow, SHOULDER.left),
+});
 /** A single flag's free left arm in its moves: as it hangs. */
-const RELAXED_LEFT_KEY: HandKey = {
-    wrist: RELAXED_LEFT.wrist,
-    fingers: RELAXED_LEFT.fingers,
-    out: sub(RELAXED_LEFT.elbow, SHOULDER.left),
-};
+const RELAXED_LEFT_KEY = leftAtRest(RELAXED_LEFT);
 
 /** A key: the right's aim at `at`, and the left's (relaxed for a single flag, the mirrored aim for a pair). */
 const swingKey = (
@@ -422,7 +424,9 @@ function swingToss(family: GuardFamilyId): GuardMove {
     // other toss's waits, it went up and back down for a one-count toss
     // and the hand turned 63 degrees in a sample on the real body)
     const left =
-        family === "doubleSwingFlag" ? leftMirror(DOWN45) : RELAXED_LEFT_KEY;
+        family === "doubleSwingFlag"
+            ? leftAtRest(DOWN45_LEFT)
+            : RELAXED_LEFT_KEY;
     return {
         id: "swing.toss",
         family,

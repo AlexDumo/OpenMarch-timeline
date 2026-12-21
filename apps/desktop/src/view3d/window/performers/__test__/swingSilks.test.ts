@@ -63,9 +63,10 @@ function poleIn(stage: SilkStage, i: number, from: number, to: number): number {
         stage.set(c);
         const s = stage.silk(i);
         const [top, bottom] = [s.point(0, 1), s.point(0, 0)];
-        // the bare pole runs on below the sleeve to the fist, 8 in and the fist's 6 cm
-        const reach = (8 * 0.0254 + 0.06) / s.header;
-        for (let v = -reach; v <= 1; v += 0.1) {
+        // Include both ends of the 52 in pole, with 8 in below the sleeve.
+        const reach = 8 / 44;
+        for (let j = 0; j <= 14; j++) {
+            const v = -reach + (j / 14) * (1 + reach);
             p.copy(bottom).lerp(top, v);
             most = Math.max(most, inBody(p, 1.75));
         }
@@ -94,16 +95,28 @@ describe("swing flags playing their circles", () => {
     for (const family of FAMILIES)
         for (const turns of [1, 2])
             it(`${family} toss, a ${turns}: both poles and silks clear of the body and the ground`, () => {
-                const stage = swing(family, [
-                    { from: 8, to: 10, value: "toss", settings: { turns } },
-                ]);
-                for (const i of silksOf(family)) {
-                    const m = measure(stage, 6, 13, { i });
-                    expect(m.lowest, `${i} lowest`).toBeGreaterThan(0);
-                    expect(m.deepest, `${i} deepest`).toBeLessThan(0.02);
-                    expect(poleIn(stage, i, 6, 13), `${i} pole`).toBeLessThan(
-                        0,
+                for (const path of [undefined, forward]) {
+                    const stage = swing(
+                        family,
+                        [
+                            {
+                                from: 8,
+                                to: 10,
+                                value: "toss",
+                                settings: { turns },
+                            },
+                        ],
+                        { path },
                     );
+                    for (const i of silksOf(family)) {
+                        const m = measure(stage, 6, 13, { i });
+                        expect(m.lowest, `${i} lowest`).toBeGreaterThan(0);
+                        expect(m.deepest, `${i} deepest`).toBeLessThan(0.02);
+                        expect(
+                            poleIn(stage, i, 6, 13),
+                            `${i} pole`,
+                        ).toBeLessThan(0);
+                    }
                 }
             });
 

@@ -658,14 +658,15 @@ per height class, loaded only for a show with percussion.
   `marchers/__test__/guardArms.test.ts`).
 - A swing flag is held in one hand. Two swing flags are one in each hand. At
   rest both wait at down 45, arms straight out and down at 45 degrees with
-  the pole along the arm, ready to start swinging; swings and other guard
-  work come later as animations (owner, 2026-10-09).
+  the pole along the arm, ready to start swinging (owner, 2026-10-09).
 - **Swing flags have positions and moves of their own** (first take,
   2026-12-19; the builder's call, not owner-ruled): down 45, up 45, side
   and front; front, side and overhead circles and a figure eight; and a
   toss, 1 or 2. A pair plays each circle mirrored, both hands at once, and
-  throws the right flag. The 6 ft flag's positions and moves don't fit a
-  swing flag. Details and what is for the owner to look at:
+  throws the right flag. The current pose bends the elbows slightly at
+  down 45. During a toss the left arm stays by the side for a single flag
+  or holds the second flag at down 45 for a pair. The 6 ft flag's
+  positions and moves don't fit a swing flag. Details and what is for the owner to look at:
   [guard/swing.md](guard/swing.md).
 - Flag and Color Guard sections carry the 6 ft flag and Rifle sections the
   rifle. The 3D window's Guard equipment preview puts any one piece in

@@ -25,7 +25,8 @@ they put the second pole of a pair through the body. A cue a show stored
 before this, such as a flag drop spin for a performer handed a swing flag,
 still loads: compile leaves it out for that performer with an
 `equipment_mismatch` note, the note any Position cue for other equipment
-gets, and the performer stays in down 45.
+gets. If it fits nobody, compile also flags `fits_nobody`. The performer
+keeps the position underneath, down 45 by default.
 
 One set of values serves both. In the 3D View they are two guard families,
 `swingFlag` and `doubleSwingFlag`, that share their values' prefix (`swing`,
@@ -95,9 +96,12 @@ every circle mirrored, both hands at once.
 | Figure eight    | `swing.figureEight`    | 2       | An eight on its side in front: out to the right, up over the outer loop, in across the front and round the inner loop. A single flag's crosses in front of the middle; a pair's don't |
 | Swing toss      | `swing.toss`           | —       | Thrown by its number, 1 or 2: the arm sweeps up the right side and lets the pole go above the shoulder turning over toward the left. Caught in down 45                                |
 
-A cue's default length is 4 counts for each circle: four front or overhead
-circles, two side circles or eights. A toss defaults to 1 count, as every
-toss does; its natural length at 120 bpm is 2 for a 1 and a 2.
+A cue's default length is 4 counts for each circle: from down 45 back
+to down 45, four front or overhead circles, two side circles or eights.
+The extra changes below take time out of the cue. For example, from up 45
+back to up 45 a four-count figure eight has room for one full eight; allow
+five counts for two. A toss defaults to 1 count, as every toss does; its
+natural length at 120 bpm is 2 for a 1 and a 2.
 
 Where each departs from the plain blend:
 
@@ -112,11 +116,13 @@ Where each departs from the plain blend:
   the middle.** The single flag's inner loop crosses in front of the middle;
   two of them mirrored would cross each other.
 - **The swing toss**: its prep is a count, from low and out to the right
-  (25 degrees below level) half a count before the release, through level a
-  quarter count before, to 45 degrees up on the release. It turns in the
+  (25 degrees below level) half a count before the release, to 10
+  degrees above level a quarter count before, to 45 degrees up on the
+  release. It turns in the
   plane across the body, about the middle of the pole (0.6 m from the fist,
   `TOSS_BALANCE`), to 8 ft for a 1 and 11 ft for a 2 (`TOSS_PEAKS`). A pair
-  throws the right flag and keeps the left at down 45 all through. A single
+  throws the right flag and brings the left to down 45 during the prep.
+  With no prep, both arms start in the position underneath. A single
   flag's free arm stays by the side while the flag is up, where every other
   toss raises the left arm straight up (`READY_ARMS`): for a one-count toss
   it went up and back down and the hand turned 63 degrees in a sample on the

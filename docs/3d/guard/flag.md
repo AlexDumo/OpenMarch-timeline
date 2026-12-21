@@ -22,7 +22,8 @@ performer's own: "right" is the performer's right.
 - `flag.toss1` is now `flag.toss`, thrown as a 1.
 - Swing flags and pairs of swing flags play no flag move or position: they
   have positions and moves of their own ([swing.md](swing.md), 2026-12-19),
-  and a flag cue stored for one of them plays down 45.
+  and a flag cue stored for one of them is skipped, leaving down 45 unless
+  another swing cue applies.
 
 ## Positions
 

@@ -142,7 +142,7 @@ describe("the swing flags' moves", () => {
                     to,
                     turns: [1, 2],
                     // with its whole prep and every shorter one (`shortPreps`)
-                    lengths: [...new Set([2, 3, 4, natural])],
+                    lengths: [...new Set([1, 2, 3, 4, natural])],
                 });
             }
         });
@@ -169,20 +169,16 @@ describe("the swing flags' moves", () => {
                             );
                             // the left pole rides the left fist: from the wrist along the fingers
                             const left = poleAt(h.left.wrist, h.left.fingers);
-                            for (const p of [
-                                ...(s.inAir ? [] : right),
-                                ...left,
-                            ]) {
+                            for (const p of [...right, ...left]) {
                                 nearest = Math.min(nearest, clearOfBody(p));
                                 lowest = Math.min(lowest, p[1]);
                             }
-                            if (!s.inAir)
-                                for (const p of right)
-                                    for (const q of left)
-                                        apart = Math.min(
-                                            apart,
-                                            Math.hypot(...sub(p, q)),
-                                        );
+                            for (const p of right)
+                                for (const q of left)
+                                    apart = Math.min(
+                                        apart,
+                                        Math.hypot(...sub(p, q)),
+                                    );
                             samples++;
                         }
                     }
@@ -193,6 +189,25 @@ describe("the swing flags' moves", () => {
         expect(nearest).toBeGreaterThan(0.05);
         expect(lowest).toBeGreaterThan(0.15);
         expect(apart).toBeGreaterThan(0.3);
+    });
+
+    it("keeps the left wrist at rest through the right flag's drive and follow-through", () => {
+        for (const family of FAMILIES) {
+            const move = guardMoveIn("swing.toss", family)!;
+            const down = holdOf(family, "up");
+            for (const turns of [1, 2]) {
+                const ctx = { from: down, to: down, length: 1, turns };
+                let most = 0;
+                for (let frame = -60; frame <= 60; frame++) {
+                    const { hold } = sampleMove(move, ctx, frame / 60);
+                    most = Math.max(
+                        most,
+                        Math.hypot(...sub(hold.left.wrist, down.left.wrist)),
+                    );
+                }
+                expect(most, family).toBeLessThan(0.001);
+            }
+        }
     });
 
     it("puts a pair's left hand on the mirror image of the right's path, at the same instant", () => {
