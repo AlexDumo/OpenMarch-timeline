@@ -80,14 +80,16 @@ export async function getMarchers({
 /**
  * Every marchers row, items (props and equipment) included: for the field, which draws and
  * selects items, item writes, history and repair. Anything that means performers uses
- * {@link getMarchers}.
+ * {@link getMarchers}. In id order: commands write in the order they read (a section's
+ * members placed in a shape), and a collaborative session's clients must agree on it (ADR 0026
+ * §13); a table scan reads in id order anyway, so this costs no sort.
  */
 export async function getMarcherRowsIncludingItems({
     db,
 }: {
     db: DbConnection;
 }): Promise<DatabaseMarcher[]> {
-    return await db.select().from(schema.marchers);
+    return await db.select().from(schema.marchers).orderBy(schema.marchers.id);
 }
 
 export async function createMarchersInTransaction({

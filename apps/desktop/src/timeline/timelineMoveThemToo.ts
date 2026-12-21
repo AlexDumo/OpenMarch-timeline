@@ -9,6 +9,7 @@ import {
     shiftSlotDestinations,
     type SlotShift,
     type TimelineAfterWrite,
+    type TimelineFinishWrite,
     type TimelineEditTarget,
     type TimelineMarcherMove,
     type TimelineMoveResult,
@@ -309,6 +310,7 @@ export async function moveMarchersAndOfferFollowUp({
     keepLaterPages,
     setUnmovedFrom,
     afterWrite,
+    finishWrite,
     writesShapes = false,
     setAll = false,
     quiet = false,
@@ -339,6 +341,8 @@ export async function moveMarchersAndOfferFollowUp({
     setAll?: boolean;
     /** App data written in the same edit (`moveMarchersInTarget`), once per move written */
     afterWrite?: TimelineAfterWrite;
+    /** App data written once in the same edit, after `afterWrite` (`moveMarchersInTarget`) */
+    finishWrite?: TimelineFinishWrite;
     /**
      * The edit saves shape recipes itself (the Shape tool's Place, filling a box), so placed
      * boxes aren't kept up to date around it
@@ -406,6 +410,7 @@ export async function moveMarchersAndOfferFollowUp({
                   return own || boxes;
               }
             : afterWrite,
+        finishWrite,
         onStart: () => {
             beforeWrite?.();
             start = readEditStart(target, marcherIds);

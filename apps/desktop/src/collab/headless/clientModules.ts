@@ -7,7 +7,10 @@ export {
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
+    useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+export { readShowTiming } from "@/timeline/showTiming";
+export { pageFlags } from "@/timeline/timelinePlayhead";
 export { resetHistorySteps } from "@/db-functions/historySteps";
 export {
     blockEverySessionWrite,
