@@ -185,12 +185,13 @@ export class SilkNets {
             writeSilkNet(this.data, i * this.floats, net, ends, this.more);
         });
         this.texture.needsUpdate = true;
-        this.kept = silks.map(({ bare, values: { aSilk } }) => ({
+        this.kept = silks.map(({ bare, loose, values: { aSilk } }) => ({
             replay: this.springs.replay(),
             cloth: {
                 fly: aSilk[0],
                 header: aSilk[1],
                 bare,
+                loose,
                 body,
                 arms: arms !== null,
             },

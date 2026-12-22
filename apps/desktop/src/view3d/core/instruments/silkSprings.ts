@@ -577,6 +577,8 @@ export interface SilkCloth {
     fly: number;
     header: number;
     bare: number;
+    /** Whether its sleeve rolls over on its pole in a spin (`SilkSpec.loose`). */
+    loose?: boolean;
     body: number;
     arms?: boolean;
 }
@@ -1196,9 +1198,20 @@ export class SilkSprings {
             lean > 1e-6
                 ? (Math.max(Xy, 0) * ramp(P.leans[0], P.leans[1], lean)) / lean
                 : 0;
-        const ownX = Xx + climbs * Yy * Yx;
-        const ownY = Xy - climbs * lean;
-        const ownZ = Xz + climbs * Yy * Yz;
+        let ownX = Xx + climbs * Yy * Yx;
+        let ownY = Xy - climbs * lean;
+        let ownZ = Xz + climbs * Yy * Yz;
+        // a loose sleeve whose own side leads the way round rolls over on its
+        // pole, to the side the cloth trails on
+        const Rx = Ny * Yz - Nz * Yy;
+        const Ry = Nz * Yx - Nx * Yz;
+        const Rz = Nx * Yy - Ny * Yx;
+        const rolls = cloth.loose
+            ? 2 * planar * Math.max(ownX * Rx + ownY * Ry + ownZ * Rz, 0)
+            : 0;
+        ownX -= rolls * Rx;
+        ownY -= rolls * Ry;
+        ownZ -= rolls * Rz;
         const { pulls } = this;
         // how much the travel has of the air there is, over its own square:
         // the pole's sweep stirs up the rest

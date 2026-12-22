@@ -60,9 +60,17 @@ angles, so they join without a change of arm.
 - **The silk's face** points to the front all the way round. The right
   flag's pole rolls in the fist to keep it there. Near down 45 the silk is
   rolled a little behind the pole (`HANGS_BACK`): hanging straight in, it lay
-  in front of the feet and a performer marching at rest walked into it. The left one of a pair is
-  fixed to the hand (`leftOn`) and rolls with the arm: held to the front,
-  the wrist would wind up a whole turn each circle.
+  in front of the feet and a performer marching at rest walked into it. The
+  left one of a pair is fixed to the hand. In a position the hand is turned to
+  face its silk to the front (`leftHeld`); in a figure it rolls with the arm
+  (`leftOn`), since held to the front the wrist would wind up a whole turn
+  each circle, and the cloth finds its own side (below).
+- **The silk flies open and flat** in the plane the pole turns in, trailing
+  it (owner, 2026-12-21, of a pair's: the flags' animation was messed up). Each
+  figure says so (`GuardMove.silkInPlane`), as the 6 ft flag's drop spin does.
+  Without it the cloth folded up edge on and wound round the pole. When the
+  pole turns back the other way, the sleeve rolls over on it and the silk
+  trails on its other side (`rolls` in `silkSprings.ts`).
 
 A single flag's free arm (`FREE_LEFT`) is out to the side, below the
 shoulder, with a soft elbow. The flag passes in front of it.
@@ -84,25 +92,29 @@ position straight ahead: a pole pointed at the audience hides its silk.
 
 ## Moves
 
-| Move           | Id                    | A loop   | One flag                                                               | Two flags                                                                   |
-| -------------- | --------------------- | -------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Circle         | `swing.circle`        | 2 counts | From down 45 out, up, over the head, in across the front, down and out | A windmill: the right goes up and over as the left goes down and under      |
-| Reverse circle | `swing.reverseCircle` | 2        | The same wheel the other way, down and in across the front first       | The windmill the other way                                                  |
-| Low sweep      | `swing.lowSweep`      | 2        | A pendulum from down 45 to down 45 on the other side and back          | Both swing the same way, side by side                                       |
-| Over the top   | `swing.overTop`       | 4        | From down 45 up and over to down 45 on the other side, and back over   | From both out to the sides, one goes over as the other goes under, and back |
-| Swing toss     | `swing.toss`          | —        | Thrown by its number, 1 or 2, from up 45; caught in down 45            | The right flag is thrown; the left holds down 45                            |
+| Move           | Id                    | A loop   | One flag                                                               | Two flags                                                                             |
+| -------------- | --------------------- | -------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Circle         | `swing.circle`        | 2 counts | From down 45 out, up, over the head, in across the front, down and out | The same way round, the left a quarter turn behind the right                          |
+| Reverse circle | `swing.reverseCircle` | 2        | The same wheel the other way, down and in across the front first       | The other way, the right a quarter turn behind the left                               |
+| Low sweep      | `swing.lowSweep`      | 2        | A pendulum from down 45 to down 45 on the other side and back          | Their V rocks from side to side, 45 degrees each way                                  |
+| Over the top   | `swing.overTop`       | 4        | From down 45 up and over to down 45 on the other side, and back over   | Their V goes over: the right to down 45 on the left side, the left to up 45, and back |
+| Swing toss     | `swing.toss`          | —        | Thrown by its number, 1 or 2, from up 45; caught in down 45            | The right flag is thrown; the left holds down 45                                      |
 
 Each figure is a spin: it loops from its first click and settles over its
 last quarter count. A cue's default length is 4 counts for each: two circles
 or low sweeps, one trip over the top and back.
 
-- **A pair's poles are always parallel**, pointing opposite ways in the
-  circles and over the top, and the same way in the low sweep. So they pass
-  and never cross. As both hands come past the chest the right goes 7 cm
-  further to the front and the left 9 cm closer to the body (`PARTED`).
-- **A pair's figures start away from down 45**: circles and over the top from
-  both flags out to the sides, the low sweep from both straight down. The
-  first quarter count takes them there.
+- **A pair's flags follow each other**, a quarter turn apart in every figure
+  and going the same way. That is the V they wait in at down 45, so a figure
+  starts and ends in it. The first take had them half a turn apart: both
+  forearms crossed the chest at once and both silks hung in front of the
+  performer.
+- **The flag that leads passes in front.** The two poles cross once a circle,
+  overhead. There the leading hand is up to 7 cm further to the front and the
+  following one up to 12 cm nearer the body (`PARTED`), and their poles lean
+  apart a little (`LEANS_APART`). The other way about, the leading silk trailed
+  through the head and the other arm. Going over the top and back they trade
+  as they turn round.
 - **Into or out of up 45 and high** a circle or low sweep changes over half a
   count, and a low sweep three quarters out of high (`entersFor`). In a
   quarter count the pole turned 17 degrees or more in a sample, the checks'
@@ -131,25 +143,26 @@ or low sweeps, one trip over the top and back.
   4 and 8 counts between any two positions, in both families, and the toss
   out of every position as a 1 and a 2 with every prep; the pole stays within
   about 20 degrees of the audience's plane; a circle folds and opens the arm;
-  a pair's poles stay parallel, and both stay out of the body, off the ground
-  and apart through every move between any two positions (measured: 0.11 m
-  from the body at the nearest, 0.04 m off the ground, the poles 0.14 m apart).
+  a pair's poles stay a quarter turn apart, the leading one in front, and both
+  stay out of the body, off the ground and apart through every move between
+  any two positions (the poles 6.5 cm apart at the nearest).
 - The registry tests (`positions.test.ts`, `guardArms.test.ts`,
   `hornRows.test.ts`) take both families in with the others. On the real
   body the fastest bone turns 36 degrees in a sample (the limit is 40).
 - `window/performers/__test__/swingSilks.test.ts`: through the real bake,
   standing and marching, each silk of a swing flag and of a pair stays out
   of the body and the ground, and each pole out of the body, in every
-  figure and the toss; a pair's two silks draw the same at a count jumped to
+  figure and the toss; round the circles each silk flies at least 65% open and
+  behind its pole; a pair's two silks draw the same at a count jumped to
   as played.
-- The two silks of a pair don't know of each other: where they cross in front
-  of the chest one can pass through the other.
+- The two silks of a pair don't know of each other: where the leading one
+  trails over the other it can pass through it.
 
 ## For the owner to look at
 
 - The vocabulary: whether circle, reverse circle, low sweep and over the top
   are the names a guard uses, and what's missing.
 - The circle's speed (2 counts) and size.
-- A pair in opposition as the default, not mirrored.
+- A pair following each other a quarter turn apart, not mirrored or in opposition.
 - The single flag's free arm: how high, and whether it should move.
 - The toss's heights, and whether a swing flag is thrown higher than a 2.

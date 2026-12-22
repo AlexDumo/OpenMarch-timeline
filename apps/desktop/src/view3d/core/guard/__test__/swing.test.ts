@@ -15,6 +15,10 @@ import { SWING_POLE } from "../swing";
 import { familyHornEvents } from "../../marchers/equipmentSpans";
 import type { HornEvent } from "../../marchers/hornChannel";
 import { checkMove } from "./checkMove";
+import type { HandKey } from "../move";
+
+/** A hand off the piece. */
+type Free = Extract<HandKey, { wrist: Vec3 }>;
 
 const FAMILIES = ["swingFlag", "doubleSwingFlag"] as const;
 const FIGURES = [
@@ -183,11 +187,11 @@ describe("the swing flags' moves", () => {
                     }
                 }
         expect(samples).toBeGreaterThan(10000);
-        // measured 2026-12-21, over 139,750 samples: 0.11 m from the body,
-        // 0.04 m off the ground, the two poles 0.14 m apart
+        // measured 2026-12-21: the poles 0.065 m apart at the nearest, as
+        // the following one passes behind the leading fist overhead
         expect(nearest).toBeGreaterThan(0.05);
         expect(lowest).toBeGreaterThan(0.03);
-        expect(apart).toBeGreaterThan(0.1);
+        expect(apart).toBeGreaterThan(0.055);
     });
 
     it("keeps a pair's left flag at rest through the right flag's toss", () => {
@@ -226,17 +230,44 @@ describe("the swing flags' moves", () => {
         }
     });
 
-    it("keeps a pair's two poles parallel through every figure, in opposition round the circles", () => {
-        for (const id of FIGURES)
-            for (const k of guardMoveIn(id, "doubleSwingFlag")!.keys) {
+    it("keeps a pair's second flag a quarter turn from the first through every figure, out of the V they wait in", () => {
+        for (const id of FIGURES) {
+            const { keys } = guardMoveIn(id, "doubleSwingFlag")!;
+            for (const k of keys) {
                 const [r, l] = [k.piece.bellAxis, k.left.fingers!];
-                const cross = r[0] * l[1] - r[1] * l[0];
-                expect(Math.abs(cross), id).toBeLessThan(0.05);
-                const along = r[0] * l[0] + r[1] * l[1];
-                // the low sweep's two swing side by side
-                if (id === "swing.lowSweep") expect(along).toBeGreaterThan(0);
-                else expect(along).toBeLessThan(0);
+                // the left is the one behind as the right goes out and up
+                expect(r[0] * l[1] - r[1] * l[0], id).toBeGreaterThan(0.85);
+                expect(Math.abs(r[0] * l[0] + r[1] * l[1]), id).toBeLessThan(
+                    0.05,
+                );
             }
+            // both start and end where a pair waits: nothing to change into
+            const down = holdOf("doubleSwingFlag", "up");
+            const start = keys[0];
+            const gap = Math.hypot(
+                ...sub(start.piece.origin, down.instrument.origin),
+            );
+            expect(gap, id).toBeLessThan(0.001);
+        }
+    });
+
+    it("has the flag that leads the way round pass in front of the other", () => {
+        const between = (id: string) =>
+            guardMoveIn(id, "doubleSwingFlag")!
+                .keys.filter(
+                    ({ piece, left }) =>
+                        piece.bellAxis[0] > 0.6 && left.fingers![0] < -0.6,
+                )
+                .map((k) => k.piece.origin[2] - (k.left as Free).wrist[2]);
+        const circle = between("swing.circle");
+        const reverse = between("swing.reverseCircle");
+        expect(circle.length).toBeGreaterThan(0);
+        for (const z of circle) expect(z).toBeGreaterThan(0.08);
+        for (const z of reverse) expect(z).toBeLessThan(-0.08);
+        // over the top the right leads over, and the left back
+        const over = between("swing.overTop");
+        expect(over[0]).toBeGreaterThan(0.08);
+        expect(over.at(-1)).toBeLessThan(-0.08);
     });
 
     it("turns whole figures in the counts the planner takes for them", () => {

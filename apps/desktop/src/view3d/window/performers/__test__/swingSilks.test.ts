@@ -69,6 +69,39 @@ function poleIn(stage: SilkStage, i: number, from: number, to: number): number {
     return most;
 }
 
+/**
+ * How silk `i` flies over the counts, at its worst: how far across its pole
+ * the middle of its fly edge is, as a share of the fly; how far any corner of
+ * that edge is out of its pole's own depth, m; and how squarely it is behind
+ * the way its pole goes (1 straight behind, -1 ahead).
+ */
+function flight(stage: SilkStage, i: number, from: number, to: number) {
+    const worst = { open: Infinity, off: 0, trails: Infinity };
+    let last: THREE.Vector3 | null = null;
+    for (let c = from; c <= to; c += FRAME) {
+        stage.set(c);
+        const s = stage.silk(i);
+        const [top, bottom] = [s.point(0, 1), s.point(0, 0)];
+        const up = top.clone().sub(bottom).normalize();
+        const middle = top.clone().add(bottom).multiplyScalar(0.5);
+        const out = s.point(1, 0.5).sub(middle);
+        out.addScaledVector(up, -out.dot(up));
+        worst.open = Math.min(worst.open, out.length() / s.fly);
+        for (const v of [0, 1])
+            worst.off = Math.max(
+                worst.off,
+                Math.abs(s.point(1, v).z - s.point(0, v).z),
+            );
+        const goes = last && up.clone().sub(last);
+        if (goes) {
+            goes.addScaledVector(up, -goes.dot(up)).normalize();
+            worst.trails = Math.min(worst.trails, -out.normalize().dot(goes));
+        }
+        last = up;
+    }
+    return worst;
+}
+
 describe("swing flags playing their circles", () => {
     for (const family of FAMILIES)
         for (const name of FIGURES)
@@ -83,6 +116,26 @@ describe("swing flags playing their circles", () => {
                             poleIn(stage, i, 7, 14),
                             `${i} pole`,
                         ).toBeLessThan(0);
+                    }
+                }
+            });
+
+    // The owner, 2026-12-21: a pair's silks folded up edge on and wound round
+    // their poles. Each is open, flat to the audience and behind its pole.
+    for (const family of FAMILIES)
+        for (const name of ["circle", "reverseCircle"] as const)
+            it(`${family} ${name}: every silk flies open, flat to the audience, trailing its pole`, () => {
+                for (const path of [undefined, forward]) {
+                    const stage = swing(family, figure(name, 4), { path });
+                    for (const i of silksOf(family)) {
+                        const f = flight(stage, i, 9, 11.5);
+                        const where = `${i} ${path ? "marching" : "standing"}`;
+                        expect(f.open, `${where} open`).toBeGreaterThan(0.65);
+                        // (the pole itself leans to the front, 20 degrees at the bottom)
+                        expect(f.off, `${where} off`).toBeLessThan(0.8);
+                        expect(f.trails, `${where} trails`).toBeGreaterThan(
+                            0.8,
+                        );
                     }
                 }
             });

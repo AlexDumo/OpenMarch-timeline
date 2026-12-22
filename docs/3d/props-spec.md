@@ -735,6 +735,12 @@ How it is built:
   The cloth can't tell from the pole alone: a carve and a slam start as a spin does. Every
   other move is as it was. The page that scrubs one move reads the same
   (`silkInPlaneAt`).
+- **A swing flag's sleeve rolls over when the spin turns the other way** (2026-12-21;
+  `SilkSpec.loose`). The pull to the
+  fly's own side of the pole, on a pole that leads with that side, is turned to the side
+  the cloth trails on (`rolls`), as far as the spin holds the cloth in its plane. Without
+  it a swing flag's reverse circle folded its silk back under the pole. The 6 ft
+  flag's silk is fixed to its pole and keeps its side.
 - **At rest.** In still air the sleeve lets the cloth fall down its pole: in carry it
   hangs 55 degrees below level in soft folds. Air across the sleeve opens it, as the
   square of its speed, so a walk lifts it (42 degrees at 1.3 ft/s, 31 at 2.6, 22 marching

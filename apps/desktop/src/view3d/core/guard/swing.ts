@@ -18,14 +18,14 @@
  * instruments/guard.ts), so the left hand's targets are its pole's place:
  * the mirror image of the same wheel, at an angle of its own.
  */
-import { elbowFor, sub, unit } from "../instruments/arm";
+import { dot, elbowFor, sub, unit } from "../instruments/arm";
 import type { ArmTargets, Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
-import { across, axisAngle, rotate } from "./frame";
+import { across, axisAngle, cross, rotate } from "./frame";
 import type { GuardFamily, HoldRef } from "./index";
 import { FOOT } from "./arc";
 import type { GuardFamilyId, GuardMove, HandKey, MoveKey } from "./move";
-import { PALM, SHOULDER, holdOfPose, poseOfKey } from "./pose";
+import { PALM, SHOULDER, eased, holdOfPose, palmOf, poseOfKey } from "./pose";
 
 const INCH = 0.0254;
 /**
@@ -241,6 +241,19 @@ const leftOn = ({ wrist, pole, out }: SwingPose): HandKey => ({
     fingers: mirror(pole),
     out: mirror(out),
 });
+/** The left palm at down 45, seen from its pole and its silk's face there: degrees round the pole from the one to the other. */
+const LEFT_PALM = (() => {
+    const { fingers, ...arm } = leftArm(DOWN45_POSE);
+    const palm = palmOf("left", { ...arm, fingers });
+    const face = mirror(DOWN45_POSE.caps);
+    return Math.atan2(dot(cross(face, palm), fingers), dot(face, palm));
+})();
+/** {@link leftOn} for a flag held still: the hand turned so the silk faces the front as the right one's does. */
+const leftHeld = (pose: SwingPose): HandKey => {
+    const pole = mirror(pose.pole);
+    const palm = rotate(axisAngle(pole, LEFT_PALM), mirror(pose.caps));
+    return { ...leftOn(pose), palm };
+};
 /** A key: the right flag's pose at `at`, the fist on its pole, and the left hand. */
 const swingKey = (at: number, pose: SwingPose, left: HandKey): MoveKey => ({
     at,
@@ -256,31 +269,48 @@ const KEYS_PER_LOOP = 32;
 interface Figure {
     /** One flag. */
     single: (phase: number) => number;
-    /** Two: the right's and the left's, each seen from its own side (0 out, 180 across the front). */
+    /** Two: the right's and the left's, each seen from its own side (0 out, 180 across the front). One's going up as the other's goes down is both turning the same way to the audience. */
     pair: (phase: number) => [number, number];
+    /** How far the right flag of the two is the one that leads, 0 to 1. Absent: 1. */
+    rightLeads?: (phase: number) => number;
     entersFor?: GuardMove["entersFor"];
 }
 
 /**
- * How far a pair's hands part, the right to the front and the left to the
- * body, as both poles come across the middle: the forearms pass one in
- * front of the other. None out to the sides. Meters.
+ * How far a pair's hands part as their poles come across the middle, meters:
+ * the flag that leads the way round goes to the front and the one that
+ * follows nearer the body. The other way about, the leading silk trailed
+ * back through the performer's head and the other arm. None out to the
+ * sides.
  */
-const PARTED = { right: 0.07, left: -0.09 };
-function parted(angle: number, side: "right" | "left"): SwingPose {
+const PARTED = { leads: 0.07, follows: -0.12 };
+/** And how far their poles lean apart overhead, where they cross: the leading one's to the front, of a unit way. */
+const LEANS_APART = 0.06;
+/** The wheel at `angle` for a pair's hand that leads (1), follows (0) or is changing from the one to the other. */
+function parted(angle: number, leads: number): SwingPose {
     const pose = wheelAt(angle);
-    const inward = Math.max(0, -Math.cos(angle * DEG));
+    // from a little before straight up: they cross overhead, on the way in
+    const inward = (0.45 - Math.cos(angle * DEG)) / 0.8;
     const [x, y, z] = pose.wrist;
-    const ease = inward * inward * (3 - 2 * inward);
-    return { ...pose, wrist: [x, y, z + PARTED[side] * ease] };
+    const by = PARTED.follows + (PARTED.leads - PARTED.follows) * leads;
+    const [px, py, pz] = pose.pole;
+    const over = Math.max(0, Math.sin(angle * DEG)) * eased(inward);
+    return {
+        ...pose,
+        wrist: [x, y, z + by * eased(inward)],
+        pole: unit([px, py, pz + (2 * leads - 1) * LEANS_APART * over]),
+    };
 }
+
+/** Counts a silk takes to come round to the side it trails on, and flat to the audience. */
+const SILK_COMES_ROUND = 0.5;
 
 /** A spin that plays `at` once a loop of `loop` counts. */
 function figure(
     id: string,
     family: GuardFamilyId,
     loop: number,
-    { single, pair, entersFor }: Figure,
+    { single, pair, rightLeads = () => 1, entersFor }: Figure,
 ): GuardMove {
     const keys = Array.from({ length: KEYS_PER_LOOP + 1 }, (_, i) => {
         const phase = i / KEYS_PER_LOOP;
@@ -291,10 +321,11 @@ function figure(
                 armKey(FREE_LEFT),
             );
         const [right, left] = pair(phase);
+        const leads = rightLeads(phase);
         return swingKey(
             loop * phase,
-            parted(right, "right"),
-            leftOn(parted(left, "left")),
+            parted(right, leads),
+            leftOn(parted(left, 1 - leads)),
         );
     });
     return {
@@ -304,6 +335,7 @@ function figure(
         lead: 0,
         loop,
         plane: "toaster",
+        silkInPlane: SILK_COMES_ROUND,
         keys,
         ...(entersFor ? { entersFor } : {}),
     };
@@ -321,11 +353,12 @@ const FROM_HIGH: GuardMove["entersFor"] = {
 
 const TURN = 2 * Math.PI;
 /**
- * The figures. A pair works in opposition, one flag high while the other is
- * low (a windmill), out of both flags held to the sides: the two poles are
- * always parallel, so they pass and never cross. One flag's angle going up
- * while the other's goes down is both turning the same way as the audience
- * sees it.
+ * The figures. A pair works the same way round, one flag a quarter turn
+ * behind the other, out of the V both wait in at down 45: the V turns as
+ * one, so neither flag has to change into a figure or out of it. Each silk
+ * trails back over the flag that follows. (Half a turn apart, both forearms
+ * crossed the chest at once and both silks hung in front of the performer;
+ * owner, 2026-12-21.)
  */
 const FIGURES: Readonly<Record<string, { loop: number; figure: Figure }>> = {
     /** Out, up, over the head, in across the front and down. */
@@ -333,7 +366,7 @@ const FIGURES: Readonly<Record<string, { loop: number; figure: Figure }>> = {
         loop: 2,
         figure: {
             single: (p) => DOWN45 + 360 * p,
-            pair: (p) => [360 * p, -360 * p],
+            pair: (p) => [DOWN45 + 360 * p, DOWN45 - 360 * p],
             entersFor: FROM_HIGH,
         },
     },
@@ -342,32 +375,36 @@ const FIGURES: Readonly<Record<string, { loop: number; figure: Figure }>> = {
         loop: 2,
         figure: {
             single: (p) => DOWN45 - 360 * p,
-            pair: (p) => [-360 * p, 360 * p],
+            pair: (p) => [DOWN45 - 360 * p, DOWN45 + 360 * p],
+            rightLeads: () => 0,
             entersFor: FROM_HIGH,
         },
     },
-    /** A pendulum: down 45 on one side, through the bottom, to down 45 on the other and back. A pair's two swing together, side by side. */
+    /** A pendulum: down 45 on one side, through the bottom, to down 45 on the other and back. A pair's V rocks from side to side, neither flag crossing the other's side. */
     "swing.lowSweep": {
         loop: 2,
         figure: {
             single: (p) => -90 + 45 * Math.cos(TURN * p),
             pair: (p) => {
                 const swing = 45 * Math.sin(TURN * p);
-                return [-90 + swing, -90 - swing];
+                return [DOWN45 + swing, DOWN45 - swing];
             },
             // from straight up it is half a turn down
             entersFor: { ...FROM_HIGH, "swing.high": 0.75 },
         },
     },
-    /** From down 45 up and over the head to down 45 on the other side, and back over. A pair's go one over, one under, and trade back. */
+    /** From down 45 up and over the head to down 45 on the other side, and back over. A pair's V goes over with it, and back. */
     "swing.overTop": {
         loop: 4,
         figure: {
             single: (p) => 90 - 135 * Math.cos(TURN * p),
             pair: (p) => {
-                const over = 90 - 90 * Math.cos(TURN * p);
-                return [over, -over];
+                const over = 135 - 135 * Math.cos(TURN * p);
+                return [DOWN45 + over, DOWN45 - over];
             },
+            // they trade as the two turn back, the left's hand up and out
+            rightLeads: (p) =>
+                1 - eased((p - 0.35) / 0.3) + eased((p - 0.95) / 0.05),
         },
     },
 };
@@ -417,7 +454,7 @@ function swingToss(family: GuardFamilyId): GuardMove {
 function swingPosition(id: string, family: GuardFamilyId, angle: number): Hold {
     const pose = wheelAt(angle);
     const pair = family === "doubleSwingFlag";
-    const key = swingKey(0, pose, pair ? leftOn(pose) : armKey(FREE_LEFT));
+    const key = swingKey(0, pose, pair ? leftHeld(pose) : armKey(FREE_LEFT));
     return holdOfPose(poseOfKey(key), { family, state: id as HoldRef });
 }
 

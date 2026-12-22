@@ -686,7 +686,10 @@ per height class, loaded only for a show with percussion.
 - Swing flags have positions and moves of their own (the builder's names
   and counts, 2026-12-21): down 45, up 45, side and high; a circle, a
   reverse circle, a low sweep and over the top; and a toss, 1 or 2. A pair
-  circles in opposition, one flag high while the other is low. The 6 ft
+  goes the same way round, one flag a quarter turn behind the other.
+  (The owner, 2026-12-21, turned down the pair in opposition and the way its
+  flags moved.) Both silks fly open and flat to the audience, behind their
+  poles, and never fold up edge on or wind round them. The 6 ft
   flag's positions and moves don't fit a swing flag. Details and what is for
   the owner to look at: [guard/swing.md](guard/swing.md).
 - Flag and Color Guard sections carry the 6 ft flag and Rifle sections the
