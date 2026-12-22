@@ -657,17 +657,23 @@ per height class, loaded only for a show with percussion.
   one grip to the next (owner, 2026-12-11; checked for every move in
   `marchers/__test__/guardArms.test.ts`).
 - A swing flag is held in one hand. Two swing flags are one in each hand. At
-  rest both wait at down 45, arms straight out and down at 45 degrees with
-  the pole along the arm, ready to start swinging (owner, 2026-10-09).
-- **Swing flags have positions and moves of their own** (first take,
-  2026-12-19; the builder's call, not owner-ruled): down 45, up 45, side
-  and front; front, side and overhead circles and a figure eight; and a
-  toss, 1 or 2. A pair plays each circle mirrored, both hands at once, and
-  throws the right flag. The current pose bends the elbows slightly at
-  down 45. During a toss the left arm stays by the side for a single flag
-  or holds the second flag at down 45 for a pair. The 6 ft flag's
-  positions and moves don't fit a swing flag. Details and what is for the owner to look at:
-  [guard/swing.md](guard/swing.md).
+  rest both wait at down 45, arms out and down at 45 degrees with the pole
+  running on from the hand, ready to start swinging (owner, 2026-10-09).
+- **Swing flag work is circular and flat to the audience, and the arms bend**
+  (owner, 2026-12-21, on the first take: "the arms are straight the whole
+  time"; it is "typically more circular parallel to the front sideline so
+  the audience sees the flag"). The pole turns in the plane parallel to the
+  front sideline. The arm is long as the flag goes out and folds as it comes
+  over and across the body.
+- **A swing flag is as often one as two** (owner, 2026-12-21). One flag has
+  work of its own, not half of a pair's: it crosses to the other side of the
+  body, and the free arm finishes the line out to the side.
+- Swing flags have positions and moves of their own (the builder's names
+  and counts, 2026-12-21): down 45, up 45, side and high; a circle, a
+  reverse circle, a low sweep and over the top; and a toss, 1 or 2. A pair
+  circles in opposition, one flag high while the other is low. The 6 ft
+  flag's positions and moves don't fit a swing flag. Details and what is for
+  the owner to look at: [guard/swing.md](guard/swing.md).
 - Flag and Color Guard sections carry the 6 ft flag and Rifle sections the
   rifle. The 3D window's Guard equipment preview puts any one piece in
   every guard section's hands, to see the others; it is never saved, starts

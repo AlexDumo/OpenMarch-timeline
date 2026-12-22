@@ -13,11 +13,11 @@ const IDS = [
     "builtin:swing.down45",
     "builtin:swing.up45",
     "builtin:swing.side",
-    "builtin:swing.front",
-    "builtin:swing.frontCircle",
-    "builtin:swing.sideCircle",
-    "builtin:swing.overheadCircle",
-    "builtin:swing.figureEight",
+    "builtin:swing.high",
+    "builtin:swing.circle",
+    "builtin:swing.reverseCircle",
+    "builtin:swing.lowSweep",
+    "builtin:swing.overTop",
     "builtin:swing.toss",
 ];
 
@@ -45,10 +45,10 @@ describe("the swing flags' cue values", () => {
     it("the circles are moves, four counts unless the cue says; the toss is thrown by its number, 1 or 2", () => {
         const moves = values.filter((v) => v.natural === "momentary");
         expect(moves.map((v) => [v.id, v.defaultLength])).toEqual([
-            ["builtin:swing.frontCircle", 4],
-            ["builtin:swing.sideCircle", 4],
-            ["builtin:swing.overheadCircle", 4],
-            ["builtin:swing.figureEight", 4],
+            ["builtin:swing.circle", 4],
+            ["builtin:swing.reverseCircle", 4],
+            ["builtin:swing.lowSweep", 4],
+            ["builtin:swing.overTop", 4],
             ["builtin:swing.toss", 1],
         ]);
         expect(SWING_TOSS_TURNS).toMatchObject({

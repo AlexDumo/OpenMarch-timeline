@@ -589,7 +589,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
                     "builtin:equipment.doubleSwingFlag",
                     [8],
                 ),
-                cue(12, "position", 0, "builtin:swing.frontCircle", ids, {
+                cue(12, "position", 0, "builtin:swing.circle", ids, {
                     length: 4,
                 }),
                 cue(13, "position", 0, "builtin:flag.dropSpin", ids, {
@@ -599,7 +599,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
                     length: 2,
                 }),
                 cue(15, "silk", 3, "builtin:silk.plain", ids),
-                cue(16, "position", 31, "builtin:swing.figureEight", [7, 8], {
+                cue(16, "position", 31, "builtin:swing.overTop", [7, 8], {
                     length: 4,
                 }),
             ],
@@ -615,10 +615,10 @@ describe("where a value applies (ADR 0015 D-3)", () => {
             expect(compiled.segments(id, "silk").at(-1)?.cueId).toBe(15);
         for (const id of [7, 8])
             expect(shape(compiled.segments(id, "position"))).toEqual([
-                [0, 2, "momentary", "builtin:swing.frontCircle"],
+                [0, 2, "momentary", "builtin:swing.circle"],
                 [2, 4, "momentary", "builtin:swing.toss"],
                 [4, 31, "default", "builtin:swing.down45"],
-                [31, 32, "momentary", "builtin:swing.figureEight"],
+                [31, 32, "momentary", "builtin:swing.overTop"],
             ]);
         expect(compiled.flags).toEqual([
             { kind: "momentary_overlap", cueIds: [12, 14], marcherIds: [7, 8] },
@@ -638,14 +638,14 @@ describe("where a value applies (ADR 0015 D-3)", () => {
             cue(11, "position", 12, "builtin:flag.dropSpin", [5], {
                 length: 2,
             }),
-            cue(12, "position", 16, "builtin:swing.frontCircle", [5], {
+            cue(12, "position", 16, "builtin:swing.circle", [5], {
                 length: 4,
             }),
         ]);
         expect(shape(compiled.segments(5, "position"))).toEqual([
             [0, 8, "default", "builtin:flag.carry"],
             [8, 16, "default", "builtin:swing.down45"],
-            [16, 20, "momentary", "builtin:swing.frontCircle"],
+            [16, 20, "momentary", "builtin:swing.circle"],
             [20, 32, "default", "builtin:swing.down45"],
         ]);
         expect(compiled.notes).toEqual([

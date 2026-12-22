@@ -10,6 +10,7 @@ import {
     type HoldRef,
 } from "../index";
 import { naturalCounts, sampleMove, wholeLoopCounts } from "../sample";
+import { SHOULDER } from "../pose";
 import { SWING_POLE } from "../swing";
 import { familyHornEvents } from "../../marchers/equipmentSpans";
 import type { HornEvent } from "../../marchers/hornChannel";
@@ -17,10 +18,10 @@ import { checkMove } from "./checkMove";
 
 const FAMILIES = ["swingFlag", "doubleSwingFlag"] as const;
 const FIGURES = [
-    "swing.frontCircle",
-    "swing.sideCircle",
-    "swing.overheadCircle",
-    "swing.figureEight",
+    "swing.circle",
+    "swing.reverseCircle",
+    "swing.lowSweep",
+    "swing.overTop",
 ];
 const refsOf = (family: (typeof FAMILIES)[number]): HoldRef[] => [
     "up",
@@ -103,12 +104,10 @@ describe("the swing flags' registry", () => {
                 [],
             );
             expect(
-                familyHornEvents([work("swing.frontCircle")], family),
+                familyHornEvents([work("swing.circle")], family),
             ).toHaveLength(1);
         }
-        expect(familyHornEvents([work("swing.frontCircle")], "flag")).toEqual(
-            [],
-        );
+        expect(familyHornEvents([work("swing.circle")], "flag")).toEqual([]);
     });
 });
 
@@ -184,15 +183,15 @@ describe("the swing flags' moves", () => {
                     }
                 }
         expect(samples).toBeGreaterThan(10000);
-        // measured 2026-12-19, over 139,750 samples: 0.12 m from the body,
-        // 0.21 m off the ground, the two poles 0.40 m apart
+        // measured 2026-12-21, over 139,750 samples: 0.11 m from the body,
+        // 0.04 m off the ground, the two poles 0.14 m apart
         expect(nearest).toBeGreaterThan(0.05);
-        expect(lowest).toBeGreaterThan(0.15);
-        expect(apart).toBeGreaterThan(0.3);
+        expect(lowest).toBeGreaterThan(0.03);
+        expect(apart).toBeGreaterThan(0.1);
     });
 
-    it("keeps the left wrist at rest through the right flag's drive and follow-through", () => {
-        for (const family of FAMILIES) {
+    it("keeps a pair's left flag at rest through the right flag's toss", () => {
+        for (const family of ["doubleSwingFlag"] as const) {
             const move = guardMoveIn("swing.toss", family)!;
             const down = holdOf(family, "up");
             for (const turns of [1, 2]) {
@@ -210,29 +209,42 @@ describe("the swing flags' moves", () => {
         }
     });
 
-    it("puts a pair's left hand on the mirror image of the right's path, at the same instant", () => {
-        for (const id of FIGURES) {
-            const move = guardMoveIn(id, "doubleSwingFlag")!;
-            for (const k of move.keys) {
-                expect("on" in k.right).toBe(true);
-                if ("on" in k.left)
-                    throw new Error("the left holds its own pole");
-                expect(k.left.wrist[0]).toBeCloseTo(-k.piece.origin[0], 6);
-                expect(k.left.wrist[1]).toBeCloseTo(k.piece.origin[1], 6);
-                expect(k.left.fingers[0]).toBeCloseTo(
-                    -unit(k.piece.bellAxis)[0],
-                    6,
-                );
-            }
+    it("keeps the pole in the plane the audience sees, and folds and opens the arm once round a circle", () => {
+        for (const family of FAMILIES)
+            for (const id of FIGURES)
+                for (const { piece, left } of guardMoveIn(id, family)!.keys) {
+                    expect(Math.abs(piece.bellAxis[2])).toBeLessThan(0.35);
+                    expect(Math.abs(left.fingers![2])).toBeLessThan(0.35);
+                }
+        for (const id of ["swing.circle", "swing.reverseCircle"]) {
+            const reach = guardMoveIn(id, "swingFlag")!.keys.map((k) =>
+                Math.hypot(...sub(k.piece.origin, SHOULDER.right)),
+            );
+            // an elbow at about 80 degrees, then at about 150
+            expect(Math.min(...reach)).toBeLessThan(0.32);
+            expect(Math.max(...reach)).toBeGreaterThan(0.44);
         }
+    });
+
+    it("keeps a pair's two poles parallel through every figure, in opposition round the circles", () => {
+        for (const id of FIGURES)
+            for (const k of guardMoveIn(id, "doubleSwingFlag")!.keys) {
+                const [r, l] = [k.piece.bellAxis, k.left.fingers!];
+                const cross = r[0] * l[1] - r[1] * l[0];
+                expect(Math.abs(cross), id).toBeLessThan(0.05);
+                const along = r[0] * l[0] + r[1] * l[1];
+                // the low sweep's two swing side by side
+                if (id === "swing.lowSweep") expect(along).toBeGreaterThan(0);
+                else expect(along).toBeLessThan(0);
+            }
     });
 
     it("turns whole figures in the counts the planner takes for them", () => {
         const loops: Record<string, number> = {
-            "swing.frontCircle": 1,
-            "swing.sideCircle": 2,
-            "swing.overheadCircle": 1,
-            "swing.figureEight": 2,
+            "swing.circle": 2,
+            "swing.reverseCircle": 2,
+            "swing.lowSweep": 2,
+            "swing.overTop": 4,
         };
         for (const id of FIGURES) {
             const move = guardMoveIn(id, "swingFlag")!;

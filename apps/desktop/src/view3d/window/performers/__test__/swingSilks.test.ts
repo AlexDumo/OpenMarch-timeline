@@ -35,12 +35,7 @@ function stageOf(o: Omit<StageOptions, "assets">): SilkStage {
     return s;
 }
 
-const FIGURES = [
-    "frontCircle",
-    "sideCircle",
-    "overheadCircle",
-    "figureEight",
-] as const;
+const FIGURES = ["circle", "reverseCircle", "lowSweep", "overTop"] as const;
 const FAMILIES: StageFamily[] = ["swingFlag", "doubleSwingFlag"];
 const swing = (family: StageFamily, cues: StageCue[], o = {}) =>
     stageOf({
@@ -136,8 +131,8 @@ describe("swing flags playing their circles", () => {
             family: "doubleSwingFlag" as const,
             look: flagLook("doubleSwingFlag"),
             cues: [
-                ...figure("sideCircle", 4),
-                { from: 14, to: 18, value: "figureEight" },
+                ...figure("circle", 4),
+                { from: 14, to: 18, value: "overTop" },
             ],
             path: forward,
         };

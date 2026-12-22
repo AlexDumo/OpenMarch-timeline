@@ -15,8 +15,8 @@ drop spin, its toss by number (`flag.toss`, 1 to 4), its pop
 (`flag.pop`), double time, cone, carve, flutter, 45 toss and parallel toss (`flag.parallelToss`, 1 to 3; [flag.md](flag.md)); and the sabre's right flat, left flat and
 vertical, its drop spin, left spin and flourish, its hilt toss by number
 (`sabre.toss`, 1 to 10) and its blade toss (`sabre.bladeToss`, 1 to 3;
-[sabre.md](sabre.md)); and the swing flags' down 45, up 45, side and front,
-their front, side and overhead circles and figure eight, and their toss
+[sabre.md](sabre.md)); and the swing flags' down 45, up 45, side and high,
+their circle, reverse circle, low sweep and over the top, and their toss
 (`swing.toss`, 1 or 2), for a swing flag and for double swing flags
 ([swing.md](swing.md)). Counts and technique rules are in
 [technique.md](../technique.md); the channel and bake are in

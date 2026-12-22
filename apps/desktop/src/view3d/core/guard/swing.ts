@@ -3,27 +3,29 @@
  * its end, and double swing flags, one in each hand. Two guard families
  * (`swingFlag`, `doubleSwingFlag`) that share their Position cue values
  * (`swing.*`), so a cue reads the same on one flag or two: each family
- * plays it with its own hands. Frame and landmarks as in `holds.ts`. Pure:
- * no three.js. The technique these follow, and what is a first take, is
- * in docs/3d/guard/swing.md.
+ * plays it its own way. Frame and landmarks as in `holds.ts`. Pure: no
+ * three.js. The technique these follow, and what is a first take, is in
+ * docs/3d/guard/swing.md.
  *
- * Every pose here is the right hand's: where its wrist is, which way the
- * pole points from the fist, and which way the silk's fly trails. The
- * silk's face and the fist's roll follow from those (`swingKey`). A
- * single swing flag's left arm hangs relaxed by the side. Double swing
- * flags put the left hand on the mirror image of the right's path at the
- * same instant (mirrored; `figure` says why not in canon): the second pole
- * rides the left hand (`doubleSwingFlag` in instruments/guard.ts),
- * so the left hand's targets are its pole's place.
+ * Swing flag work is flat to the audience (owner, 2026-12-21): the pole
+ * turns in the plane across the body, so the whole silk shows, and the arm
+ * is long on the outside and folds as the pole comes in. So every pose here
+ * is one place on one wheel (`WHEEL`): the pole's angle in that plane says
+ * where the wrist is and which way the elbow bends, and a position, a
+ * circle and a sweep are the wheel held, turned and swung.
+ *
+ * A pair's second pole rides the left hand (`doubleSwingFlag` in
+ * instruments/guard.ts), so the left hand's targets are its pole's place:
+ * the mirror image of the same wheel, at an angle of its own.
  */
-import { add, dot, elbowFor, mul, sub, unit } from "../instruments/arm";
+import { elbowFor, sub, unit } from "../instruments/arm";
 import type { ArmTargets, Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
-import { across, axisAngle, cross, rotate, type Quat } from "./frame";
+import { across, axisAngle, rotate } from "./frame";
 import type { GuardFamily, HoldRef } from "./index";
 import { FOOT } from "./arc";
 import type { GuardFamilyId, GuardMove, HandKey, MoveKey } from "./move";
-import { PALM, SHOULDER, holdOfPose, poseOfKey, type Side } from "./pose";
+import { PALM, SHOULDER, holdOfPose, poseOfKey } from "./pose";
 
 const INCH = 0.0254;
 /**
@@ -37,66 +39,180 @@ export const SWING_POLE = {
     tip: 52 * INCH - 0.06,
 } as const;
 
-/** The other side of the body's center plane. */
-const mirror = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
-const mirrorArm = (a: ArmTargets): ArmTargets => ({
-    elbow: mirror(a.elbow),
-    wrist: mirror(a.wrist),
-    fingers: mirror(a.fingers),
+/** One place on the wheel: the right wrist, how far the pole leans to the front (its unit direction's +Z) and the side the elbow bends to. */
+interface Spoke {
+    wrist: Vec3;
+    lean: number;
+    out: Vec3;
+}
+const spoke = (wrist: Vec3, lean: number, out: Vec3): Spoke => ({
+    wrist,
+    lean,
+    out,
 });
+const DEG = Math.PI / 180;
+/** Down 45's angle on the wheel, where a swing flag waits. */
+const DOWN45 = -45;
+/** Degrees between two of the wheel's spokes. */
+const SPOKE = 22.5;
+/**
+ * The right arm for each angle of its pole, `SPOKE` apart from 0. The angle
+ * is in the plane across the body: 0 out to the performer's right, 90
+ * straight up, 180 across the front to their left, 270 straight down.
+ *
+ * Out to the side the arm is long with a soft elbow (140 degrees) that
+ * sits back and down. Going over, the hand is above and in front of the
+ * head; as the pole comes across the front the elbow folds (103 degrees)
+ * and the hand passes the chest; at the bottom it is folded the most (80),
+ * the hand near its own shoulder so the tip clears the turf, and it opens
+ * again on the way out. The pole leans to the front, the most at the
+ * bottom, clear of the legs. From footage of swing flag work, by eye; a
+ * first take (2026-12-21).
+ */
+const WHEEL: readonly Spoke[] = [
+    // out
+    spoke([-0.615, 1.41, 0.1], 0.14, [-0.19, -0.71, -0.68]),
+    spoke([-0.586, 1.565, 0.115], 0.128, [-0.42, -0.83, -0.36]),
+    // up 45
+    spoke([-0.485, 1.67, 0.13], 0.12, [-0.63, -0.77, -0.05]),
+    spoke([-0.385, 1.73, 0.16], 0.12, [-0.78, -0.6, -0.1]),
+    // straight up
+    spoke([-0.27, 1.74, 0.2], 0.12, [-0.85, -0.5, -0.08]),
+    spoke([-0.17, 1.71, 0.262], 0.12, [-0.85, -0.5, 0.15]),
+    spoke([-0.1, 1.645, 0.31], 0.12, [-0.78, -0.5, 0.36]),
+    spoke([-0.061, 1.568, 0.332], 0.115, [-0.76, -0.48, 0.42]),
+    // across the front
+    spoke([-0.05, 1.47, 0.33], 0.12, [-0.81, -0.41, 0.42]),
+    spoke([-0.077, 1.408, 0.324], 0.154, [-0.91, -0.26, 0.32]),
+    spoke([-0.13, 1.38, 0.31], 0.2, [-0.98, -0.09, 0.17]),
+    spoke([-0.229, 1.395, 0.283], 0.28, [-0.98, 0.17, -0.14]),
+    // straight down
+    spoke([-0.35, 1.38, 0.25], 0.34, [-0.78, 0.4, -0.48]),
+    spoke([-0.43, 1.32, 0.2], 0.33, [-0.61, 0.16, -0.77]),
+    // down 45
+    spoke([-0.49, 1.1, 0.1], 0.2, [-0.28, -0.2, -0.93]),
+    spoke([-0.58, 1.25, 0.09], 0.161, [-0.12, -0.33, -0.94]),
+];
+
+/** One pose of a right arm and its flag, in body space. */
+interface SwingPose {
+    wrist: Vec3;
+    /** The way the pole points, and the silk's face: toward the front, square to the pole. */
+    pole: Vec3;
+    caps: Vec3;
+    /** The side the elbow bends to. */
+    out: Vec3;
+}
 
 /**
- * Swing flags wait at down 45 (owner, 2026-10-09), ready to start
- * swinging: the arm straight, out and down at 45 degrees from the shoulder
- * and a little forward, the pole running on along the arm from a short tab
- * in the fist. The silk trails back from the pole and a little down, so its
- * fly clears the ground. One swing flag rides the right hand with the left
- * arm relaxed at the side; a pair puts one in each hand, mirrored.
+ * How far the pole rolls in the fist at down 45 so the silk hangs a little
+ * behind it, degrees: hanging straight in, it lay in front of the feet and
+ * a performer marching at rest walked into it. It eases out within a quarter
+ * turn, and the silk faces the front square on.
  */
-const DOWN45_WRIST: Vec3 = [-0.5, 1.082, 0.086];
+const HANGS_BACK = 40;
+
+/** The wheel at `angle` degrees, any number of turns: a smooth closed path through its spokes (Catmull-Rom). */
+function wheelAt(angle: number): SwingPose {
+    const x = angle / SPOKE;
+    const i = Math.floor(x);
+    const u = x - i;
+    const n = WHEEL.length;
+    const [a, b, c, d] = [-1, 0, 1, 2].map(
+        (k) => WHEEL[(((i + k) % n) + n) % n],
+    );
+    const through = (get: (s: Spoke) => number): number => {
+        const [p, q, r, s] = [get(a), get(b), get(c), get(d)];
+        return (
+            q +
+            0.5 *
+                u *
+                (r -
+                    p +
+                    u * (2 * p - 5 * q + 4 * r - s + u * (3 * (q - r) + s - p)))
+        );
+    };
+    const point = (get: (s: Spoke) => Vec3): Vec3 => [
+        through((s) => get(s)[0]),
+        through((s) => get(s)[1]),
+        through((s) => get(s)[2]),
+    ];
+    const lean = through((s) => s.lean);
+    const flat = Math.sqrt(1 - lean * lean);
+    const a0 = angle * DEG;
+    const back = Math.max(0, Math.cos(a0 - DOWN45 * DEG)) ** 4;
+    const pole: Vec3 = [-Math.cos(a0) * flat, Math.sin(a0) * flat, lean];
+    return {
+        wrist: point((s) => s.wrist),
+        pole,
+        caps: rotate(
+            axisAngle(pole, -back * HANGS_BACK * DEG),
+            unit(across([0, 0, 1], pole)),
+        ),
+        out: unit(point((s) => s.out)),
+    };
+}
+
+/** The other side of the body's center plane. */
+const mirror = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
+
+const poleFrame = (pose: SwingPose): Hold["instrument"] => ({
+    origin: pose.wrist,
+    bellAxis: pose.pole,
+    capsAxis: pose.caps,
+});
+const rightArm = ({ wrist, pole, out }: SwingPose): ArmTargets => ({
+    elbow: elbowFor(SHOULDER.right, wrist, out),
+    wrist,
+    fingers: pole,
+});
+const leftArm = ({ wrist, pole, out }: SwingPose): ArmTargets => ({
+    elbow: elbowFor(SHOULDER.left, mirror(wrist), mirror(out)),
+    wrist: mirror(wrist),
+    fingers: mirror(pole),
+});
 /**
- * The elbow bends a little back, at the arm's own lengths. (Until
- * 2026-12-19 it sat on the straight line from shoulder to wrist with the
- * forearm 1.4 cm short, so nothing said which way the arm's bones rolled,
- * and a swing out of down 45 turned the upper arm 100 degrees in a sample.)
- */
-const DOWN45_RIGHT: ArmTargets = {
-    elbow: elbowFor(SHOULDER.right, DOWN45_WRIST, [0, 0, -1]),
-    wrist: DOWN45_WRIST,
-    fingers: unit([-0.69, -0.69, 0.2]),
-};
-const DOWN45_LEFT = mirrorArm(DOWN45_RIGHT);
-const SWING_INSTRUMENT: Hold["instrument"] = {
-    origin: DOWN45_WRIST,
-    // the pole along the arm; the silk's face, so its fly (+X) trails back
-    bellAxis: unit([-0.69, -0.69, 0.2]),
-    capsAxis: [0.719, -0.687, 0.109],
-};
-/**
- * A single swing flag's free left arm, relaxed at the side, the fingers a
- * touch out from straight down. (Straight down until 2026-12-19: that is
- * exactly away from a toss's waiting arm, straight up, and the hand flipped
- * over on the way, 168 degrees in a sample; a touch out, it turns out to
- * the side as the arm rises.)
+ * A single swing flag's free left arm at rest, relaxed at the side, the
+ * fingers a touch out from straight down.
  */
 const RELAXED_LEFT: ArmTargets = {
     elbow: [0.231, 1.202, -0.047],
     wrist: [0.25, 0.95, 0.03],
     fingers: unit([0.15, -1, 0.05]),
 };
+/**
+ * The same arm while the flag works: long out to the side, below the
+ * shoulder, the elbow soft. It finishes the line and stays out of the
+ * flag's way, behind the pole as it comes across.
+ */
+const FREE_WRIST: Vec3 = [0.55, 1.2, 0.05];
+const FREE_LEFT: ArmTargets = {
+    elbow: elbowFor(SHOULDER.left, FREE_WRIST, [0.1, -0.5, -0.8]),
+    wrist: FREE_WRIST,
+    fingers: unit([0.94, -0.3, 0.12]),
+};
+
+/**
+ * Swing flags wait at down 45 (owner, 2026-10-09), ready to start
+ * swinging: the arm out and down with a soft elbow, the pole on down and
+ * out from the fist and the silk hanging flat to the audience. One swing
+ * flag rides the right hand with the left arm relaxed at the side; a pair
+ * puts one in each hand, mirrored.
+ */
+const DOWN45_POSE = wheelAt(DOWN45);
 const SWING_FLAG = (state: HoldState): Hold => ({
     family: "swingFlag",
     state,
-    right: DOWN45_RIGHT,
+    right: rightArm(DOWN45_POSE),
     left: RELAXED_LEFT,
-    instrument: SWING_INSTRUMENT,
+    instrument: poleFrame(DOWN45_POSE),
 });
 const DOUBLE_SWING_FLAG = (state: HoldState): Hold => ({
     family: "doubleSwingFlag",
     state,
-    right: DOWN45_RIGHT,
-    left: DOWN45_LEFT,
-    instrument: SWING_INSTRUMENT,
+    right: rightArm(DOWN45_POSE),
+    left: leftArm(DOWN45_POSE),
+    instrument: poleFrame(DOWN45_POSE),
 });
 export const SWING_FLAG_HOLDS: Record<HoldState, Hold> = {
     up: SWING_FLAG("up"),
@@ -109,245 +225,76 @@ export const DOUBLE_SWING_FLAG_HOLDS: Record<HoldState, Hold> = {
     trail: DOUBLE_SWING_FLAG("trail"),
 };
 
-/** The normal of an arm's bend plane, as the arm solver takes it (`poseArm` in armPose.ts). */
-const bendNormal = (arm: ArmTargets, side: Side = "right"): Vec3 =>
-    cross(sub(arm.elbow, SHOULDER[side]), sub(arm.wrist, arm.elbow));
-/** The thumb side of a hand the arm solver leaves with no roll given: across the fingers, toward the bend plane's normal. */
-const thumbOf = (side: Side, arm: ArmTargets): Vec3 =>
-    unit(across(bendNormal(arm, side), unit(arm.fingers)));
-
-/**
- * One swing pose of the right arm and its flag, every direction a unit
- * vector in body space: the arm from the shoulder, the pole from the fist,
- * the silk's face (`capsAxis`), the side the elbow bends to and the fist's
- * thumb.
- */
-interface SwingAim {
-    arm: Vec3;
-    pole: Vec3;
-    caps: Vec3;
-    out: Vec3;
-    thumb: Vec3;
-}
-
-/** Down 45 as an aim: every other pose is turned from it. */
-const DOWN45: SwingAim = {
-    arm: unit(sub(DOWN45_RIGHT.wrist, SHOULDER.right)),
-    pole: unit(SWING_INSTRUMENT.bellAxis),
-    caps: SWING_INSTRUMENT.capsAxis,
-    // the side the elbow bends to, square to the arm, as the arm solver
-    // reads down 45's own elbow: its bend plane's normal is the bones'
-    // roll there, and so it is through every blend out of it
-    out: unit(
-        cross(
-            unit(sub(DOWN45_RIGHT.wrist, SHOULDER.right)),
-            bendNormal(DOWN45_RIGHT),
-        ),
-    ),
-    thumb: thumbOf("right", DOWN45_RIGHT),
-};
-
-/** The least turn that takes unit `a` to unit `b`. */
-function turnBetween(a: Vec3, b: Vec3): Quat {
-    const axis = cross(a, b);
-    const s = Math.hypot(...axis);
-    const c = dot(a, b);
-    if (s < 1e-9)
-        return c > 0
-            ? [0, 0, 0, 1]
-            : axisAngle(unit(across([0, 0, 1], a)), Math.PI);
-    return axisAngle(mul(axis, 1 / s), Math.atan2(s, c));
-}
-
-/**
- * The way every swing pose is turned from: out to the right. A right arm
- * and its pole point anywhere but to the performer's left, the one way
- * the least turn from here is not one turn, so each direction they point
- * has one roll: the same wherever the arm came from, and near for near
- * directions, so no blend from one pose to another turns the arm over.
- */
-const OUT_RIGHT: Vec3 = [-1, 0, 0];
-/** Down 45's elbow side, silk face and thumb, turned to point out to the right (`aimed` turns them back). */
-const AT_RIGHT = (() => {
-    const qa = turnBetween(DOWN45.arm, OUT_RIGHT);
-    const qp = turnBetween(DOWN45.pole, OUT_RIGHT);
-    return {
-        out: rotate(qa, DOWN45.out),
-        caps: rotate(qp, DOWN45.caps),
-        thumb: rotate(qp, DOWN45.thumb),
-    };
-})();
-
-/**
- * The aim with the arm along `arm` and the pole along `pole`, each turned
- * the least way from out to the right (`OUT_RIGHT`): the elbow's side with
- * the arm, the silk's face and the fist with the pole. Down 45 itself
- * comes out as it is. So the fist and the silk never turn apart, and the
- * arm's bones roll the same way every time it points one way.
- */
-function aimed(arm: Vec3, pole: Vec3): SwingAim {
-    const [a, p] = [unit(arm), unit(pole)];
-    const qa = turnBetween(OUT_RIGHT, a);
-    const qp = turnBetween(OUT_RIGHT, p);
-    return {
-        arm: a,
-        pole: p,
-        caps: rotate(qp, AT_RIGHT.caps),
-        out: rotate(qa, AT_RIGHT.out),
-        thumb: rotate(qp, AT_RIGHT.thumb),
-    };
-}
-/** `aim` turned by `q` as a whole, about the shoulder. */
-const turned = (aim: SwingAim, q: Quat): SwingAim => ({
-    arm: rotate(q, aim.arm),
-    pole: rotate(q, aim.pole),
-    caps: rotate(q, aim.caps),
-    out: rotate(q, aim.out),
-    thumb: rotate(q, aim.thumb),
-});
-
-/** How far the wrist is from the shoulder when the arm swings: bent 40 degrees, so its bend plane stays put. */
-const REACH = 0.45;
-
-/** The pole's frame for an aim: in the fist at the wrist. */
-const poleFrame = (aim: SwingAim): Hold["instrument"] => ({
-    origin: add(SHOULDER.right, mul(aim.arm, REACH)),
-    bellAxis: aim.pole,
-    capsAxis: aim.caps,
-});
-
-/** The right hand of an aim, on its pole: the fist at the wrist, the fingers along the pole. */
-const rightOn = (aim: SwingAim): HandKey => ({
-    on: PALM,
-    fingers: aim.pole,
-    out: aim.out,
-    // the thumb lies along fingers × palm on the right hand
-    palm: cross(aim.thumb, aim.pole),
-});
-/**
- * A pair's left hand for the right's aim: on the mirror image of its
- * pole, the left pole fixed to it as at down 45. The left fist's thumb is
- * the mirror's opposite (a mirror turns the bend plane's normal over, so
- * mirrored targets put the left arm half a turn from the right's mirror
- * image: holds.ts, `ArmTargets.palm`).
- */
-function leftMirror(aim: SwingAim): HandKey {
-    const fingers = mirror(aim.pole);
-    const thumb = mul(mirror(aim.thumb), -1);
-    return {
-        wrist: mirror(poleFrame(aim).origin),
-        fingers,
-        out: mirror(aim.out),
-        // palm × fingers is the thumb on the left hand
-        palm: cross(fingers, thumb),
-    };
-}
-/** A left arm at rest as a move's key: its own targets, whatever the right hand does. */
-const leftAtRest = (arm: ArmTargets): HandKey => ({
+/** An arm as a move's key: its own targets, whatever the other hand does. */
+const armKey = (arm: ArmTargets): HandKey => ({
     wrist: arm.wrist,
     fingers: arm.fingers,
     out: sub(arm.elbow, SHOULDER.left),
 });
-/** A single flag's free left arm in its moves: as it hangs. */
-const RELAXED_LEFT_KEY = leftAtRest(RELAXED_LEFT);
-
-/** A key: the right's aim at `at`, and the left's (relaxed for a single flag, the mirrored aim for a pair). */
-const swingKey = (
-    at: number,
-    aim: SwingAim,
-    left: SwingAim | null,
-): MoveKey => ({
+/**
+ * A pair's left flag. The hand's roll is left to the arm: the pole is
+ * fixed in this fist, and a palm held to the silk's face would wind the
+ * wrist up once a circle.
+ */
+const leftOn = ({ wrist, pole, out }: SwingPose): HandKey => ({
+    wrist: mirror(wrist),
+    fingers: mirror(pole),
+    out: mirror(out),
+});
+/** A key: the right flag's pose at `at`, the fist on its pole, and the left hand. */
+const swingKey = (at: number, pose: SwingPose, left: HandKey): MoveKey => ({
     at,
-    piece: poleFrame(aim),
-    right: rightOn(aim),
-    left: left ? leftMirror(left) : RELAXED_LEFT_KEY,
+    piece: poleFrame(pose),
+    right: { on: PALM, fingers: pose.pole, out: pose.out },
+    left,
 });
 
-/** A direction: up from level by `up` degrees, round to the performer's left of straight ahead by `left` degrees. */
-function heading(up: number, left: number): Vec3 {
-    const [u, l] = [(up * Math.PI) / 180, (left * Math.PI) / 180];
-    return [Math.cos(u) * Math.sin(l), Math.sin(u), Math.cos(u) * Math.cos(l)];
-}
-const DEG = Math.PI / 180;
-
-/**
- * A circle: the arm and the pole swing round cones about `axis` from the
- * shoulder, the arm `arm` degrees off it and the pole, flaring from the
- * fist, `pole` degrees. It starts at its lowest point, the nearest to
- * down 45, and the whole arm and flag turn about the axis from there, so
- * the silk keeps trailing the pole and the fist keeps its roll. `sign` 1
- * turns right-handed about the axis.
- */
-function circleAim(
-    axis: Vec3,
-    armDeg: number,
-    poleDeg: number,
-    sign: 1 | -1,
-): (phase: number) => SwingAim {
-    const z = unit(axis);
-    const low = unit(across([0, -1, 0], z));
-    const cone = (deg: number) =>
-        add(mul(z, Math.cos(deg * DEG)), mul(low, Math.sin(deg * DEG)));
-    const start = aimed(cone(armDeg), cone(poleDeg));
-    return (phase) => turned(start, axisAngle(z, sign * 2 * Math.PI * phase));
-}
-
-/**
- * A figure eight lying on its side in front of the performer: the arm and
- * the pole sweep out to the right, up over the outer loop's top, back in
- * across the front under the middle, round the inner loop and back out.
- * Half its width and its height, degrees, for the arm and for the pole.
- */
-function eightAim(
-    axis: Vec3,
-    arm: [number, number],
-    pole: [number, number],
-): (phase: number) => SwingAim {
-    const z = unit(axis);
-    const out = unit(across([-1, 0, 0], z));
-    const up = cross(z, out);
-    const sweep = ([w, h]: [number, number], a: number) =>
-        add(
-            z,
-            add(
-                mul(out, Math.tan(w * DEG * Math.cos(a))),
-                mul(up, Math.tan(h * DEG * Math.sin(2 * a) * 0.5)),
-            ),
-        );
-    return (phase) => {
-        const a = 2 * Math.PI * phase;
-        return aimed(sweep(arm, a), sweep(pole, a));
-    };
-}
-
-/** Keys a figure plays a loop with: this many, so the piece cuts no corner worth seeing (3 mm at most). */
+/** Keys a figure plays a loop with: enough that the piece cuts no corner worth seeing. */
 const KEYS_PER_LOOP = 32;
 
+/** The angle of each flag on its own side of the wheel, a share of the way round the loop (0 to 1). */
+interface Figure {
+    /** One flag. */
+    single: (phase: number) => number;
+    /** Two: the right's and the left's, each seen from its own side (0 out, 180 across the front). */
+    pair: (phase: number) => [number, number];
+    entersFor?: GuardMove["entersFor"];
+}
+
 /**
- * A spin that plays `aimAt` (the right's aim a share of the way round, 0
- * to 1) once a loop of `loop` counts. For a pair, the left plays its
- * mirror image at the same instant.
- *
- * Not in canon (one hand half a figure behind the other): a spin's loop
- * starts and ends both hands at its first key, so the hand behind would
- * start and end half a figure from down 45, over a quarter count. Out of
- * down 45 into a windmill in canon that turned the left upper arm 111
- * degrees in a sample on the real body (the limit is 40).
+ * How far a pair's hands part, the right to the front and the left to the
+ * body, as both poles come across the middle: the forearms pass one in
+ * front of the other. None out to the sides. Meters.
  */
+const PARTED = { right: 0.07, left: -0.09 };
+function parted(angle: number, side: "right" | "left"): SwingPose {
+    const pose = wheelAt(angle);
+    const inward = Math.max(0, -Math.cos(angle * DEG));
+    const [x, y, z] = pose.wrist;
+    const ease = inward * inward * (3 - 2 * inward);
+    return { ...pose, wrist: [x, y, z + PARTED[side] * ease] };
+}
+
+/** A spin that plays `at` once a loop of `loop` counts. */
 function figure(
     id: string,
     family: GuardFamilyId,
     loop: number,
-    aimAt: (phase: number) => SwingAim,
-    entersFor?: GuardMove["entersFor"],
+    { single, pair, entersFor }: Figure,
 ): GuardMove {
     const keys = Array.from({ length: KEYS_PER_LOOP + 1 }, (_, i) => {
         const phase = i / KEYS_PER_LOOP;
-        const aim = aimAt(phase);
+        if (family === "swingFlag")
+            return swingKey(
+                loop * phase,
+                wheelAt(single(phase)),
+                armKey(FREE_LEFT),
+            );
+        const [right, left] = pair(phase);
         return swingKey(
             loop * phase,
-            aim,
-            family === "doubleSwingFlag" ? aim : null,
+            parted(right, "right"),
+            leftOn(parted(left, "left")),
         );
     });
     return {
@@ -363,42 +310,67 @@ function figure(
 }
 
 /**
- * A position: the arm out along `arm` from the shoulder with the pole on
- * along it, turned from down 45 (`aimed`). Built as a key, so it is the
- * hold a figure's keys would make of it.
+ * The positions with the flag up are a quarter turn or more from where a
+ * figure starts low or out to the side: they take half a count into it and
+ * out of it, where the quarter-count blend would snap the pole round.
  */
-function swingPosition(state: HoldRef, family: GuardFamilyId, arm: Vec3): Hold {
-    const aim = aimed(arm, arm);
-    const key = swingKey(0, aim, family === "doubleSwingFlag" ? aim : null);
-    const hold = holdOfPose(poseOfKey(key), { family, state });
-    // the single flag's free arm keeps its own hang
-    return family === "swingFlag" ? { ...hold, left: RELAXED_LEFT } : hold;
-}
+const FROM_HIGH: GuardMove["entersFor"] = {
+    "swing.up45": 0.5,
+    "swing.high": 0.5,
+};
 
+const TURN = 2 * Math.PI;
 /**
- * The front circle: forward and out to the right, a little up, so the
- * pole stays well on its own side of the middle and a pair's two silks,
- * trailing in over the top, don't meet (at 30 degrees out they did);
- * clockwise as the performer sees it (in under the bottom, up the inside,
- * out over the top).
+ * The figures. A pair works in opposition, one flag high while the other is
+ * low (a windmill), out of both flags held to the sides: the two poles are
+ * always parallel, so they pass and never cross. One flag's angle going up
+ * while the other's goes down is both turning the same way as the audience
+ * sees it.
  */
-const FRONT_CIRCLE = circleAim(heading(10, -45), 25, 28, 1);
-/**
- * The side circle (a forward windmill): out to the right, tipped up, so
- * the pole clears the turf at the bottom. Back past the hip and up behind,
- * forward over the top and down in front.
- */
-const SIDE_CIRCLE = circleAim(heading(30, -90), 55, 55, -1);
-/**
- * The overhead circle: the pole circles over the right side of the head,
- * never past straight up, so a pair's two never meet. Out, forward, up
- * over the head and back.
- */
-const OVERHEAD_CIRCLE = circleAim(heading(68, -90), 20, 22, 1);
-/** The figure eight: in front, a little to the right, starting out to the right; its inner loop crosses in front of the middle. */
-const EIGHT = eightAim(heading(5, -20), [30, 40], [40, 60]);
-/** A pair's figure eights: each on its own side of the middle, narrower, so the two poles never cross. */
-const PAIR_EIGHT = eightAim(heading(5, -30), [20, 40], [25, 60]);
+const FIGURES: Readonly<Record<string, { loop: number; figure: Figure }>> = {
+    /** Out, up, over the head, in across the front and down. */
+    "swing.circle": {
+        loop: 2,
+        figure: {
+            single: (p) => DOWN45 + 360 * p,
+            pair: (p) => [360 * p, -360 * p],
+            entersFor: FROM_HIGH,
+        },
+    },
+    /** The same wheel the other way: down and in across the front first. */
+    "swing.reverseCircle": {
+        loop: 2,
+        figure: {
+            single: (p) => DOWN45 - 360 * p,
+            pair: (p) => [-360 * p, 360 * p],
+            entersFor: FROM_HIGH,
+        },
+    },
+    /** A pendulum: down 45 on one side, through the bottom, to down 45 on the other and back. A pair's two swing together, side by side. */
+    "swing.lowSweep": {
+        loop: 2,
+        figure: {
+            single: (p) => -90 + 45 * Math.cos(TURN * p),
+            pair: (p) => {
+                const swing = 45 * Math.sin(TURN * p);
+                return [-90 + swing, -90 - swing];
+            },
+            // from straight up it is half a turn down
+            entersFor: { ...FROM_HIGH, "swing.high": 0.75 },
+        },
+    },
+    /** From down 45 up and over the head to down 45 on the other side, and back over. A pair's go one over, one under, and trade back. */
+    "swing.overTop": {
+        loop: 4,
+        figure: {
+            single: (p) => 90 - 135 * Math.cos(TURN * p),
+            pair: (p) => {
+                const over = 90 - 90 * Math.cos(TURN * p);
+                return [over, -over];
+            },
+        },
+    },
+};
 
 /** A swing toss's heights, the balance point above the floor: 8 and 11 ft for a 1 and a 2 (a first take). */
 const TOSS_PEAKS = [8, 11].map((feet) => feet * FOOT);
@@ -406,33 +378,25 @@ const TOSS_PEAKS = [8, 11].map((feet) => feet * FOOT);
 const TOSS_BALANCE = 0.6;
 
 /**
- * The swing toss: the arm sweeps up the right side from low and out,
- * through level, and lets the pole go above the shoulder with it turning
- * up and over toward the performer's left (counterclockwise as they see
- * it), in the plane across the body. Caught in down 45, the hand already
- * there. A pair throws the right flag and keeps the left at down 45; a
- * single flag's free arm stays by the side.
+ * The swing toss: the arm dips in toward the bottom of the wheel, folded,
+ * and swings out and up to let the pole go at up 45, turning up and over
+ * toward the performer's left (counterclockwise as they see it), in the
+ * plane across the body. Caught in down 45. The throwing hand waits out to
+ * the side, open, on the way to the catch. A pair throws the right flag
+ * and keeps the left at down 45.
  */
 function swingToss(family: GuardFamilyId): GuardMove {
-    const key = (at: number, up: number) => {
-        const d = heading(up, -85);
-        return swingKey(at, aimed(d, d), null);
-    };
-    const keys = [key(-0.5, -25), key(-0.25, 10), key(0, 45)];
-    // the left hand keeps what it has: a pair's left flag at down 45, a
-    // single flag's free arm by the side (raised straight up, as every
-    // other toss's waits, it went up and back down for a one-count toss
-    // and the hand turned 63 degrees in a sample on the real body)
     const left =
-        family === "doubleSwingFlag"
-            ? leftAtRest(DOWN45_LEFT)
-            : RELAXED_LEFT_KEY;
+        family === "doubleSwingFlag" ? leftOn(DOWN45_POSE) : armKey(FREE_LEFT);
+    const key = (at: number, angle: number) =>
+        swingKey(at, wheelAt(angle), left);
+    const { wrist, out } = wheelAt(-10);
     return {
         id: "swing.toss",
         family,
         kind: "toss",
         lead: 1,
-        keys: keys.map((k) => ({ ...k, left })),
+        keys: [key(-0.6, -70), key(-0.4, -50), key(-0.2, -10), key(0, 45)],
         ends: "swing.down45",
         air: {
             turns: "setting",
@@ -440,9 +404,21 @@ function swingToss(family: GuardFamilyId): GuardMove {
             plane: "toaster",
             balance: TOSS_BALANCE,
             peaks: TOSS_PEAKS,
-            ready: { left, head: { pitch: 25, roll: 0 } },
+            ready: {
+                left,
+                right: { wrist, fingers: unit([-0.9, 0.3, 0.3]), out },
+                head: { pitch: 25, roll: 0 },
+            },
         },
     };
+}
+
+/** A position: the wheel held at `angle`, both flags of a pair mirrored. Built as a key, so it is the hold a figure's keys would make of it. */
+function swingPosition(id: string, family: GuardFamilyId, angle: number): Hold {
+    const pose = wheelAt(angle);
+    const pair = family === "doubleSwingFlag";
+    const key = swingKey(0, pose, pair ? leftOn(pose) : armKey(FREE_LEFT));
+    return holdOfPose(poseOfKey(key), { family, state: id as HoldRef });
 }
 
 function swingFamily(family: "swingFlag" | "doubleSwingFlag"): GuardFamily {
@@ -450,33 +426,20 @@ function swingFamily(family: "swingFlag" | "doubleSwingFlag"): GuardFamily {
         family === "swingFlag"
             ? SWING_FLAG_HOLDS.up
             : DOUBLE_SWING_FLAG_HOLDS.up;
-    const position = (id: string, arm: Vec3) =>
-        swingPosition(id as HoldRef, family, arm);
+    const position = (id: string, angle: number) =>
+        swingPosition(id, family, angle);
     const moves = [
-        figure("swing.frontCircle", family, 1, FRONT_CIRCLE),
-        figure("swing.sideCircle", family, 2, SIDE_CIRCLE),
-        // front is far below the circle: a quarter count turns the upper
-        // arm 71 degrees in a sample on the real body, half a count less
-        figure("swing.overheadCircle", family, 1, OVERHEAD_CIRCLE, {
-            "swing.front": 0.5,
-        }),
-        // up 45's silk trails the other way from the eight's start: a
-        // quarter count turns the pole 20 degrees in a sample, half a count 12
-        figure(
-            "swing.figureEight",
-            family,
-            2,
-            family === "swingFlag" ? EIGHT : PAIR_EIGHT,
-            { "swing.up45": 0.5 },
+        ...Object.entries(FIGURES).map(([id, { loop, figure: f }]) =>
+            figure(id, family, loop, f),
         ),
         swingToss(family),
     ];
     return {
         positions: {
             "swing.down45": up,
-            "swing.up45": position("swing.up45", heading(45, -45)),
-            "swing.side": position("swing.side", heading(0, -85)),
-            "swing.front": position("swing.front", heading(0, -15)),
+            "swing.up45": position("swing.up45", 45),
+            "swing.side": position("swing.side", 0),
+            "swing.high": position("swing.high", 90),
         },
         moves: Object.fromEntries(moves.map((m) => [m.id, m])),
         defaultPosition: "swing.down45",

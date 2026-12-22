@@ -6,7 +6,7 @@ describe("the scrub page's toss readout", () => {
     const plan = (search: string) => planOf(parseState(search));
 
     it("uses the single swing flag for the sheet command's swing prefix", () => {
-        expect(plan("?piece=swing&move=swing.sideCircle").move?.family).toBe(
+        expect(plan("?piece=swing&move=swing.circle").move?.family).toBe(
             "swingFlag",
         );
     });

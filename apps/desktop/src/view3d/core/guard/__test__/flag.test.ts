@@ -224,7 +224,7 @@ describe("the flag's positions", () => {
     it("swing flags keep down 45 whatever flag position is asked for", () => {
         for (const family of ["swingFlag", "doubleSwingFlag"] as const) {
             const down45 = hold(family, "up");
-            expect(down45.right.wrist).toEqual([-0.5, 1.082, 0.086]);
+            expect(down45.right.wrist).toEqual([-0.49, 1.1, 0.1]);
             for (const id of Object.keys(POSITIONS))
                 expect(holdOf(family, id as HoldRef)).toBe(down45);
         }
