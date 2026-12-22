@@ -550,6 +550,16 @@ per height class, loaded only for a show with percussion.
   total and that some silk lying on the ground in a flat is fine. This is
   the flag's rule only: "leave rifle and sabre flats where they are" (owner,
   2026-12-15), at the waist.
+- **A spin flings the silk out** (owner, 2026-12-21): with the flag on the
+  performer's right, "the top of the flag is falling down and the momentum
+  should apply centripetal force". In a spin the cloth stands out from the
+  pole and trails it all the way round; its weight hardly shows
+  ([props-spec.md](props-spec.md) section 7).
+- **In profile, a drop spin's silk is parallel to the sideline** (owner,
+  2026-12-21: "from the profile view it should be pretty much entirely
+  parallel with the sideline"). The silk stays in the plane the pole turns
+  in, a line from the side and open from the front. Double time does the
+  same (the builder's reading).
 - **A flag's silk has momentum** (owner, 2026-12-15): it "needs some
   movement and should have some physics". It carries on past a stop, swings
   back and settles, and it isn't to look "a bit stiff". "If it ever hits the
@@ -645,6 +655,11 @@ per height class, loaded only for a show with percussion.
   `core/guard/pose.ts`). It goes there as the hand lets go and comes back
   only to take the piece again. `rifle.leftSpin` does the same with the
   other arm; that is the builder's reading, not the owner's words.
+- **A flag drop spin slides in to the choke** (first take, 2026-12-19; not
+  owner-ruled, pending the owner). The pole turns from the first click and
+  the right hand slides along it to the choke over the first two counts,
+  nearly there by count 1, or over the first count of a 2-count spin
+  ([guard/flag.md](guard/flag.md)).
 - **The same is applied beyond the two spins the owner named** (first
   take, 2026-12-14; not owner-ruled, pending the owner): the pushing hand
   of `sabre.dropSpin` and `sabre.leftSpin`, the free arm of the rifle's

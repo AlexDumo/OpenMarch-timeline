@@ -369,6 +369,8 @@ export class SilkStage {
             feetPlayAt: (s: number, c: number) => this.motion.feetPlayAt(s, c),
             heldPlayAt: (s: number, c: number) =>
                 pole ? pole(c) : this.motion.heldPlayAt(s, c),
+            inPlaneAt: (s: number, c: number) =>
+                pole ? 0 : this.motion.inPlaneAt(s, c),
             pastKey: (s: number) => this.motion.pastKey(s),
             switches: (s: number) => this.motion.switches(s),
         };
