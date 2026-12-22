@@ -9,7 +9,7 @@ import {
     TEXTURE_FONT,
 } from "../../environment";
 import type { FieldCenterArt } from "../../field";
-import { HELMET } from "./helmet";
+import { HELMET, type Ring } from "./helmet";
 import { MARCHER_MARK, OPENMARCH_LOGO } from "../../field/brandMark";
 import type { ShowCredits, VenueParams } from "../../types";
 
@@ -29,8 +29,8 @@ import type { ShowCredits, VenueParams } from "../../types";
  * - the app icon: the marcher (`MARCHER_MARK`) in white on a violet rounded
  *   square, cut off at the bottom, as in `apps/desktop/build/icon.png`: the
  *   drape's logo panel;
- * - the marcher itself (`MARCHER_MARK`): the roof flags and the midfield
- *   helmet;
+ * - the marcher itself (`MARCHER_MARK`): the roof flags; its head alone
+ *   (`MARCHER_HEAD`) on the midfield helmet;
  * - the On The Move logo (`drawOtmLogo`), OpenMarch's other app, on one
  *   back sideline board and, turn about with OpenMarch's, on the field
  *   wall's pads.
@@ -786,15 +786,22 @@ export function paintMonument(g: G, w: number, h: number): void {
     });
 }
 
-/** The face mask's gray-blue, as the turf drawings color it. */
-const HELMET_MASK = "#a2c2d1";
+/**
+ * The marcher's head on its own (the shako, its brim and the chin strap):
+ * the first three paths of `MARCHER_MARK`, down to the chin strap's foot.
+ */
+export const MARCHER_HEAD: Mark = {
+    width: MARCHER_MARK.width,
+    height: 11.64,
+    paths: MARCHER_MARK.paths.slice(0, 3),
+};
 
 /**
  * The paint at midfield: the turf drawings' helmet (`helmet.ts`), traced
- * line for line, with the OpenMarch marcher where the drawings have the
- * team's horseshoe and OpenMarch violet for its blue, in the box the
- * drawings give the midfield logo (27 ft across, 13 ft 6 in each side of
- * the 50; `FieldSurfaceInput.centerArt`).
+ * line for line, in OpenMarch violet with white line work and face mask,
+ * and the marcher's head in white on the shell where the drawings have the
+ * team's horseshoe, in the box the drawings give the midfield logo (27 ft
+ * across, 13 ft 6 in each side of the 50; `FieldSurfaceInput.centerArt`).
  */
 export const dieselFieldArt: FieldCenterArt = {
     aspect: HELMET.aspect,
@@ -810,7 +817,7 @@ export function paintHelmet(g: G, w: number, h: number): void {
     g.save();
     g.translate((w - u * HELMET.aspect) / 2, (h - u) / 2);
     g.scale(u, u);
-    const fill = (rings: typeof HELMET.shell, color: string) => {
+    const fill = (rings: readonly Ring[], color: string) => {
         g.beginPath();
         for (const ring of rings) {
             ring.forEach(([x, y], i) =>
@@ -821,20 +828,16 @@ export function paintHelmet(g: G, w: number, h: number): void {
         g.fillStyle = color;
         g.fill("evenodd");
     };
-    fill(HELMET.shell, OM.white);
-    fill(HELMET.lines, OM.violet);
-    fill(HELMET.mask, HELMET_MASK);
-    // The OpenMarch marcher, as tall as the horseshoe, centered where it was.
-    const [left, top, right, bottom] = HELMET.logoBox;
-    const markHeight = bottom - top;
-    const markWidth = (markHeight * MARCHER_MARK.width) / MARCHER_MARK.height;
-    paintMarcher(
-        g,
-        (left + right) / 2 - markWidth / 2,
-        top,
-        markHeight,
-        OM.violet,
-    );
+    fill(HELMET.shell, OM.violet);
+    fill([HELMET.bumper], OM.violet);
+    fill(HELMET.lines, OM.white);
+    fill(HELMET.mask, OM.white);
+    // The marcher's head, leaning with the shell like a decal.
+    const { x, y, height, tilt } = HELMET.logo;
+    const width = (height * MARCHER_HEAD.width) / MARCHER_HEAD.height;
+    g.translate(x, y);
+    g.rotate((tilt * Math.PI) / 180);
+    fillMark(g, MARCHER_HEAD, -width / 2, -height / 2, height, OM.white);
     g.restore();
 }
 
