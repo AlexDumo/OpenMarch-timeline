@@ -11,3 +11,4 @@ e2e/_temp/
 vite.config.mjs
 vite.config.d.mts
 tsconfig.node.tsbuildinfo
+view3d-web/dist-embed
