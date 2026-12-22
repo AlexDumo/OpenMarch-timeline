@@ -722,8 +722,19 @@ How it is built:
   (`fling`) and trails its own way round (`trail`), and its swings die toward the spin,
   not toward still (`carried`): the fly's spring alone can't keep up with a drop spin,
   and hung back and down from it. The cloth gathers a spin over about a tenth of a second
-  (`gathers`) and is let go as soon as the pole stops, so it sails on. As the pole comes
-  up to upright its top corner is 13% of the fly down the pole, where it was 36%.
+  (`gathers`) and is let go as soon as the pole stops, so it sails on. As a drop spin's
+  pole comes up to upright on its last count, the silk's top corner is 8% of the fly down
+  the pole, where it was 19%.
+- **Flat in the spin's plane** (owner, 2026-12-21: in profile a drop spin's silk is
+  parallel to the sideline). A drop spin and double time say so themselves
+  (`GuardMove.silkInPlane`, in counts: how long the silk takes to get there while it comes
+  round to the side it trails on), and each read of the pole carries it. What leaves the
+  plane the pole sweeps then dies (`flat`, `flattens`), the two made-up pulls below act
+  only along that plane, and the cloth is flung out twice as hard (`steady`). From a
+  count in, no cloth is more than 10 inches from the pole's plane; it was up to 2.8 ft.
+  The cloth can't tell from the pole alone: a carve and a slam start as a spin does. Every
+  other move is as it was. The page that scrubs one move reads the same
+  (`silkInPlaneAt`).
 - **At rest.** In still air the sleeve lets the cloth fall down its pole: in carry it
   hangs 55 degrees below level in soft folds. Air across the sleeve opens it, as the
   square of its speed, so a walk lifts it (42 degrees at 1.3 ft/s, 31 at 2.6, 22 marching
@@ -811,7 +822,7 @@ How it is built:
   holds every move to them, out of carry at twenty ways of marching, stepping off and
   halting on each count, and out of nine other positions standing and marching. Where the
   pole itself turns faster than a bar right over its own silk the test names the case and
-  what it takes there (four of them, out of a slam or the overhead flat). Standing, out of
+  what it takes there (five of them, out of a slam, flat left or the overhead flat). Standing, out of
   carry:
 
   | Move                 | Most turn (degrees a frame) |
@@ -819,8 +830,8 @@ How it is built:
   | Into flat right      | 4.4                         |
   | Into flat left       | 7.6                         |
   | Into a slam          | 9.1                         |
-  | Drop spin            | 11.8                        |
-  | Double time          | 19.7                        |
+  | Drop spin            | 12.0                        |
+  | Double time          | 20.7                        |
   | Cone                 | 9.3                         |
   | Carve                | 11.5                        |
   | Flutter              | 11.5                        |

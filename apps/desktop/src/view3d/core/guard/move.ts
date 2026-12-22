@@ -145,6 +145,14 @@ export interface GuardMove {
     /** spin only: the plane it turns in, for the silk. Absent: toaster. */
     plane?: Plane;
     /**
+     * spin only: its pole keeps to one plane and turns one way all through,
+     * and so its silk is flung out flat in that plane: seen from the side, a
+     * drop spin's is in line with the pole. The counts it takes to get
+     * there from the move's start, while the cloth comes round to the side
+     * it trails on.
+     */
+    silkInPlane?: number;
+    /**
      * spin only: for a spin whose first key is a position's own grips (the
      * rifle's drop spin: right flat's). Counts the performer takes to
      * change from another position into those grips before the spin starts

@@ -41,6 +41,7 @@ import { MAX_TOSS } from "@/view3d/core/guard/arc";
 import { SKIN_TONES, sectionUniform } from "@/view3d/core/marchers/looks";
 import {
     hornPlay,
+    silkInPlaneAt,
     hornRowsOf,
 } from "@/view3d/window/performers/marchers/hornRows";
 import type {
@@ -353,6 +354,8 @@ export function ScrubPage() {
             hornAt: bodies
                 ? (count) => playOf(plan, bodies, count - BASE_COUNT)
                 : undefined,
+            inPlaneAt: (count) =>
+                silkInPlaneAt(eventAt(plan, count - BASE_COUNT), count),
         };
     }, []);
 

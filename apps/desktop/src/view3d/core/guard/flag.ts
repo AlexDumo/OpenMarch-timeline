@@ -967,6 +967,7 @@ const DROP_SPIN: GuardMove = {
     lead: 0,
     loop: 2,
     plane: "toaster",
+    silkInPlane: 0.5,
     // The arms come down from over the head: too far for the quarter-count
     // blend (an arm bone turned 57 degrees in a sample), so it has ways
     // (`ways`). Too short for them, half a count to the choke.
@@ -1123,6 +1124,7 @@ const DOUBLE_TIME: GuardMove = {
     lead: 0,
     loop: 1,
     plane: "toaster",
+    silkInPlane: 1,
     entersFor: DOUBLE_FAR,
     keys: DOUBLE_TIME_KEYS,
     ways: waysOf(DOUBLE_TIME_KEYS, DOUBLE_WAYS, (position, way) => ({

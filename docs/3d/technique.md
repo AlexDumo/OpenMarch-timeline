@@ -555,6 +555,11 @@ per height class, loaded only for a show with percussion.
   should apply centripetal force". In a spin the cloth stands out from the
   pole and trails it all the way round; its weight hardly shows
   ([props-spec.md](props-spec.md) section 7).
+- **In profile, a drop spin's silk is parallel to the sideline** (owner,
+  2026-12-21: "from the profile view it should be pretty much entirely
+  parallel with the sideline"). The silk stays in the plane the pole turns
+  in, a line from the side and open from the front. Double time does the
+  same (the builder's reading).
 - **A flag's silk has momentum** (owner, 2026-12-15): it "needs some
   movement and should have some physics". It carries on past a stop, swings
   back and settles, and it isn't to look "a bit stiff". "If it ever hits the
