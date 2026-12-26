@@ -141,6 +141,7 @@ import FieldLayer from "./layers/FieldLayer";
 import BackgroundImageLayer from "./layers/BackgroundImageLayer";
 import VenueUnderlayLayer from "./venueUnderlay/VenueUnderlayLayer";
 import CameraMarkerLayer from "./venueUnderlay/CameraMarkerLayer";
+import StickyNotesLayer from "@/stickyNotes/StickyNotesLayer";
 import CameraHandle from "./venueUnderlay/CameraHandle";
 import CameraSwitcher from "./venueUnderlay/CameraSwitcher";
 import DirectorPanel from "@/cameraLane/DirectorPanel";
@@ -1103,6 +1104,13 @@ function ThreeFieldView() {
                         floor={orderFloor}
                     />
                 )}
+                {/* The sticky notes, over everything drawn on the field (ADR 0029) */}
+                {fieldProperties &&
+                    !preview &&
+                    !fieldEditing &&
+                    !recordMode && (
+                        <StickyNotesLayer fieldProperties={fieldProperties} />
+                    )}
                 {fieldProperties && (
                     <ShapeEditor stepPx={fieldProperties.pixelsPerStep} />
                 )}

@@ -3,6 +3,7 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import tolgee from "@/global/singletons/Tolgee";
 import { toggleFacingArrows } from "@/cues/useFieldFacing";
 import { toggleHiddenOnField } from "@/cues/useFieldPresence";
+import { setStickyNotesShown } from "@/stickyNotes/stickyNotesShown";
 import { isFieldShown, toggleFieldShown } from "./fieldShow";
 
 const settings = () => useUiSettingsStore.getState().uiSettings;
@@ -103,6 +104,21 @@ export function useFieldShowActionHandlers() {
                     : "actions.ui.showShapeOutlines",
             ),
     });
+    // The sticky notes on the field (ADR 0029)
+    const notesOn = useUiSettingsStore((s) => s.uiSettings.stickyNotes);
+    useActionHandler(
+        "toggleStickyNotes",
+        () => setStickyNotesShown(!settings().stickyNotes),
+        {
+            checked: notesOn,
+            label: () =>
+                tolgee.t(
+                    settings().stickyNotes
+                        ? "actions.ui.hideStickyNotes"
+                        : "actions.ui.showStickyNotes",
+                ),
+        },
+    );
     // Where the 3D View looks (#1207), while it's open
     const cameraOn = useUiSettingsStore(
         (s) => s.uiSettings.view3dCameraOnField === true,

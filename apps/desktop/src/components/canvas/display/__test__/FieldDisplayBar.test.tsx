@@ -173,6 +173,7 @@ describe("FieldDisplayBar", () => {
             "Facing",
             "Hidden",
             "Figures",
+            "Sticky notes",
             "Shape outlines",
             "Line order",
             "Venue",

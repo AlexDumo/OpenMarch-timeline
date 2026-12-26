@@ -281,6 +281,8 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
         dropTriggers(db);
         db.exec("ALTER TABLE marchers DROP COLUMN locked");
     },
+    // Sticky notes on the field (ADR 0029): a new table only
+    33: (db) => dropTables(db, ["sticky_notes"]),
 };
 
 /**

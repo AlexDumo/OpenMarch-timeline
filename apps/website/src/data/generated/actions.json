@@ -702,6 +702,11 @@
         "category": "timeline",
         "bindings": []
     },
+    "toggleNotesLane": {
+        "label": "Show or hide the Sticky notes lane",
+        "category": "timeline",
+        "bindings": []
+    },
     "facingFront": {
         "label": "Facing: Front",
         "category": "batchEdit",
@@ -1216,6 +1221,21 @@
     },
     "toggleHiddenOnField": {
         "label": "Show or hide marchers and props off the field",
+        "category": "ui",
+        "bindings": []
+    },
+    "addStickyNote": {
+        "label": "Add a sticky note",
+        "category": "field",
+        "bindings": []
+    },
+    "deleteStickyNote": {
+        "label": "Delete sticky note",
+        "category": "field",
+        "bindings": []
+    },
+    "toggleStickyNotes": {
+        "label": "Show or hide sticky notes",
         "category": "ui",
         "bindings": []
     },

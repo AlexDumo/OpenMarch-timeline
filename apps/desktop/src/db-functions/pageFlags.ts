@@ -23,6 +23,7 @@ import {
     type DatabasePage,
 } from "./page";
 import { moveTagAppearancesOffPagesInTransaction } from "./tagAppearancePageDelete";
+import { takeNotesOffPagesInTransaction } from "./stickyNotes";
 import {
     splitMovesAtBeatInTransaction,
     type SplitMovesResult,
@@ -230,6 +231,11 @@ export async function addPageFlagInTransaction({
                 },
             ],
         });
+        // The new page is the split page's first half: a note there shows on both
+        await tx
+            .update(schema.sticky_notes)
+            .set({ first_page_id: created!.id })
+            .where(eq(schema.sticky_notes.first_page_id, page.id));
         // Keep the last flag where it was, even where the show's beats end before it
         if (plan.last)
             await updateLastPageCounts({
@@ -326,6 +332,7 @@ export async function deletePageFlagsInTransaction({
             tx,
             pageIds: new Set([id]),
         });
+        await takeNotesOffPagesInTransaction({ tx, pageIds: new Set([id]) });
         // The page goes before the next one takes its start: `pages.start_beat` is unique.
         await tx.delete(schema.pages).where(eq(schema.pages.id, id));
 

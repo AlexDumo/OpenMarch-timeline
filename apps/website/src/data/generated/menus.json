@@ -208,6 +208,9 @@
                     "label": "Line order"
                 },
                 {
+                    "label": "Sticky notes"
+                },
+                {
                     "label": "Venue"
                 },
                 {
@@ -523,6 +526,9 @@
                 },
                 {
                     "label": "Line order"
+                },
+                {
+                    "label": "Sticky notes"
                 },
                 {
                     "label": "Venue"

@@ -91,6 +91,7 @@ export const SHOW_ON_FIELD_MENU_ACTIONS: readonly MenuAction[] = [
     { action: "togglePerformerFigures", labelKey: "fieldDisplay.figures" },
     { action: "toggleShapeOutlines", labelKey: "fieldDisplay.shapes" },
     { action: "toggleMarcherOrder", labelKey: "fieldDisplay.lineOrder" },
+    { action: "toggleStickyNotes", labelKey: "fieldDisplay.stickyNotes" },
     { action: "toggleFieldVenue", labelKey: "toolbar.view.venue" },
 ];
 

@@ -61,6 +61,7 @@ import {
 import { snapEdgeBeat } from "@/components/timeline/timelineEdgeSnap";
 import { clipHandleWidth } from "@/components/timeline/TimelineClipResize";
 import { TouchHitArea } from "@/components/timeline/TouchHitArea";
+import { useNotesLaneParts } from "./NotesLane";
 import { useLaneBeats } from "./useLaneBeats";
 import {
     clipEdgeHitInside,
@@ -212,6 +213,7 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
     const facing = useFacingLaneParts();
     const show = useShowCues();
     const beats = useTimingObjects()?.beats;
+    const notes = useNotesLaneParts(beats);
     const lane = useMemo(
         () => (show ? laneOf("equipment", show, () => []) : null),
         [show],
@@ -230,11 +232,13 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
         const visibleHeight = visibleShown
             ? equipmentLaneHeight(visible, visibleFolded)
             : 0;
-        const lanesHeight = equipmentHeight + facingHeight + visibleHeight;
+        const lanesHeight =
+            equipmentHeight + facingHeight + visibleHeight + notes.height;
         return {
             height: lanesHeight,
             // Only a shown cue lane keeps the playhead and start flag above it
-            takesPresses: shown || facingHeight > 0 || visibleShown,
+            takesPresses:
+                shown || facingHeight > 0 || visibleShown || notes.height > 0,
             render: (geometry) => (
                 <>
                     {shown && (
@@ -267,6 +271,14 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
                             folded={visibleFolded}
                         />
                     )}
+                    {notes.render({
+                        ...geometry,
+                        top:
+                            geometry.top +
+                            equipmentHeight +
+                            facingHeight +
+                            visibleHeight,
+                    })}
                 </>
             ),
             corner: <LanesButton />,
@@ -281,6 +293,7 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
         show,
         beats,
         facing,
+        notes,
     ]);
 }
 

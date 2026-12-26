@@ -27,6 +27,8 @@ export interface UiSettings {
     isPlaying: boolean;
     /** Whether to show the full database path in the title bar */
     showFullDatabasePath: boolean;
+    /** Show on field's Sticky notes (ADR 0029) */
+    stickyNotes: boolean;
     /** Boolean to view next page's paths/dots */
     nextPaths: boolean;
     /** Start flag positions (#331): what the field draws normally, and while N is held */
@@ -260,6 +262,7 @@ export const defaultSettings: UiSettings = {
     lockY: false,
     snap: true,
     showFullDatabasePath: false,
+    stickyNotes: true,
     nextPaths: false,
     startFlagPositions: DEFAULT_START_FLAG_POSITIONS,
     stepSizeWarnings: false,

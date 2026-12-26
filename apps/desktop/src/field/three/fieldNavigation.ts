@@ -24,6 +24,7 @@ import {
 import { SpringValue } from "@react-spring/web";
 import type { ZoomControlsCanvas } from "@/components/canvas/CanvasZoomControls";
 import { isMacPlatform } from "@/shortcuts/platform";
+import { FIELD_NOTE_ATTRIBUTE } from "@/stickyNotes/stickyNotesStore";
 import {
     elementToField,
     shownArea,
@@ -542,13 +543,14 @@ export const onControl = (event: Event) =>
     ) !== null;
 
 /**
- * Presses on the floating shape editor: a finger there is the editor's, even off its buttons
+ * Presses on the floating shape editor, or on a sticky note (ADR 0029): a finger there is the editor's, even off its buttons
  * (#878), unless a second finger makes it a pinch (`fieldGestures.ts`). Not a control: the
  * wheel, a trackpad, pan drags and the press that stops a glide still reach the field over it.
  */
 export const onShapeEditor = (event: Event) =>
     event.target instanceof Element &&
-    event.target.closest("[data-shape-editor]") !== null;
+    event.target.closest(`[data-shape-editor], [${FIELD_NOTE_ATTRIBUTE}]`) !==
+        null;
 
 type Local = (clientX: number, clientY: number) => ElementPoint;
 

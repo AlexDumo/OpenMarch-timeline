@@ -11,6 +11,7 @@ import { realDatabaseBeatToDatabaseBeat } from "./rowMappers";
 import { carryItemChangesPastDeletedBeatsInTransaction } from "./itemBeatRemap";
 import { carryCuesPastDeletedBeatsInTransaction } from "./cues";
 import { carryCameraCutsPastDeletedBeatsInTransaction } from "./cameraCuts";
+import { carryNotesPastDeletedBeatsInTransaction } from "./stickyNotes";
 
 export const FIRST_BEAT_ID = 0;
 
@@ -545,6 +546,7 @@ export const deleteBeatsCarryingItemChangesInTransaction = async ({
     await carryItemChangesPastDeletedBeatsInTransaction({ tx, beatIds });
     await carryCuesPastDeletedBeatsInTransaction({ tx, beatIds });
     await carryCameraCutsPastDeletedBeatsInTransaction({ tx, beatIds });
+    await carryNotesPastDeletedBeatsInTransaction({ tx, beatIds });
     return await deleteBeatsInTransaction({ tx, beatIds });
 };
 

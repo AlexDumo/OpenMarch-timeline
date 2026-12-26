@@ -2,6 +2,7 @@ import { useFieldLayerRef } from "@/components/canvas/fieldLayers";
 import { useTranslate } from "@tolgee/react";
 import { TransportTooltipProvider } from "@/components/timeline/ShortcutTooltip";
 import { StartFlagPositionsButton } from "./StartFlagPositionsButton";
+import StickyNoteButton from "./StickyNoteButton";
 import SelectToolBar from "./SelectToolBar";
 import OverlaysButton from "./OverlaysButton";
 import { useShowsSelectTool } from "@/field/fieldSelectTool";
@@ -31,6 +32,7 @@ export default function FieldDisplayBar() {
                 className="pointer-events-none absolute top-6 right-6 z-10 flex flex-col items-center gap-6"
             >
                 {showsSelectTool && <SelectToolBar className={BAR_CLASS} />}
+                <StickyNoteButton className={BAR_CLASS} />
                 <div
                     role="group"
                     aria-label={t("fieldDisplay.label")}

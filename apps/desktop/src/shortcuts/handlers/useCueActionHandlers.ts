@@ -24,6 +24,7 @@ import {
     selectHoldingActionOf,
     type ActionId,
 } from "../definitions";
+import { useStickyNotes } from "@/stickyNotes/useNoteCommands";
 import { useActionHandler, useActionHandlerGroup } from "../useActionHandler";
 import { askActionParams } from "../palette/actionSource";
 import { useFieldProperties } from "@/field/editMode/useApplyFieldEdits";
@@ -210,13 +211,17 @@ const SELECT_ACTIONS = [...SELECT_VALUES.keys()];
 /** One lane's show/hide action, checked while it shows. Moves has move tracks only in Expert. */
 function useLaneToggle(lane: TimelineLaneDefinition, basic: boolean) {
     const shown = useLaneShown(lane.id);
+    const noNotes = useStickyNotes().length === 0;
+    const refusal =
+        lane.id === "moves" && basic
+            ? tolgee.t("cues.reason.movesBasic")
+            : lane.id === "notes" && noNotes
+              ? tolgee.t("stickyNotes.reason.none")
+              : undefined;
     useActionHandler(lane.toggleAction, () => setLaneShown(lane.id, !shown), {
         checked: shown,
-        enabled: !(lane.id === "moves" && basic),
-        disabledReason:
-            lane.id === "moves" && basic
-                ? tolgee.t("cues.reason.movesBasic")
-                : undefined,
+        enabled: refusal === undefined,
+        disabledReason: refusal,
     });
 }
 

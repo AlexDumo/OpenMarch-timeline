@@ -48,3 +48,4 @@ Use this template:
 - [0025: A field remembers its template by id](0025-field-template-id.md)
 - [0026: The main process owns the wait for a browser sign-in](0026-desktop-sign-in-wait.md)
 - [0028: The web editor keeps a version of itself on the device](0028-web-editor-offline-versions.md)
+- [0029: Sticky notes sit on the field for a count, a run of pages or the whole show](0029-sticky-notes-on-the-field.md)

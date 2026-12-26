@@ -278,6 +278,7 @@ function MainRows() {
             equipment: onValue(state.uiSettings, "equipmentIcons"),
             facing: state.uiSettings.facingArrows === true,
             hidden: state.uiSettings.showHiddenOnField === true,
+            notes: state.uiSettings.stickyNotes,
             figures: onValue(state.uiSettings, "performerFigures"),
             shapes: onValue(state.uiSettings, "shapes"),
             order: onValue(state.uiSettings, "lineOrder"),
@@ -361,6 +362,15 @@ function MainRows() {
                     checked={s.figures !== null}
                     action="togglePerformerFigures"
                     testId="field-display-figures-on"
+                />
+            </Row>
+            {/* The notes written on the field (ADR 0029) */}
+            <Row name={t("fieldDisplay.stickyNotes")}>
+                <OnOff
+                    name={t("fieldDisplay.stickyNotes")}
+                    checked={s.notes}
+                    action="toggleStickyNotes"
+                    testId="field-display-sticky-notes"
                 />
             </Row>
             {/* Placed boxes' outlines (docs/timeline/research/shapes/07-placed-boxes.md) */}

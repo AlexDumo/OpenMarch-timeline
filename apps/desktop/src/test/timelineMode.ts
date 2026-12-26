@@ -73,7 +73,10 @@ export const timelineHistoryTables = (): Table[] => [
 let pageEraBlank: string | undefined;
 
 /** Later migrations that only create tables (`IF NOT EXISTS`) which page-era edits read. */
-const TABLES_PAGE_ERA_EDITS_READ = new Set(["0031_camera_lane"]);
+const TABLES_PAGE_ERA_EDITS_READ = new Set([
+    "0031_camera_lane",
+    "0033_sticky_notes",
+]);
 
 /**
  * Adds, without recording them, the columns that the timeline-only migrations after the page-era

@@ -17,11 +17,11 @@ import {
 describe("file-format version", () => {
     it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14), exact paths (19), order marks (21), prop Facing (22), Visible (24) and camera lane cuts (25)", () => {
         expect(MIN_SUPPORTED_USER_VERSION).toBe(7);
-        expect(MAX_SUPPORTED_USER_VERSION).toBe(25);
+        expect(MAX_SUPPORTED_USER_VERSION).toBe(27);
         expect(NEW_FILE_USER_VERSION).toBe(8);
     });
 
-    it("says a skipped number (15 to 18, 20, 23) is unknown rather than below the newest", () => {
+    it("says a skipped number (15 to 18, 20, 23, 26) is unknown rather than below the newest", () => {
         expect(fileTooNewMessage(16)).toContain(
             "file format 16, which this version doesn't know",
         );
@@ -32,7 +32,10 @@ describe("file-format version", () => {
             "file format 23, which this version doesn't know",
         );
         expect(fileTooNewMessage(26)).toContain(
-            "file format 26; this version supports up to 25",
+            "file format 26, which this version doesn't know",
+        );
+        expect(fileTooNewMessage(28)).toContain(
+            "file format 28; this version supports up to 27",
         );
     });
 
@@ -44,7 +47,7 @@ describe("file-format version", () => {
             });
         });
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 24, 25])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 24, 25, 27])(
             "accepts an existing file at %i",
             (version) => {
                 expect(decideFileVersion(version, false)).toEqual({

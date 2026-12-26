@@ -56,6 +56,8 @@ export const tablesWithHistory = [
     // Camera sequences and their shots: the camera lane's cuts (ADR 0021 D-5)
     schema.cinema_sequences,
     schema.cinema_shots,
+    // Sticky notes on the field (ADR 0029)
+    schema.sticky_notes,
 ];
 
 /**

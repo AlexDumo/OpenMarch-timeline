@@ -1,5 +1,6 @@
 import { withTimelinePageRipple } from "@/db-functions/timelineRipple";
 import { remapCameraCutsOntoReplacementBeatsInTransaction } from "@/db-functions/cameraCuts";
+import { remapNotesOntoReplacementBeatsInTransaction } from "@/db-functions/stickyNotes";
 import {
     FIRST_BEAT_ID,
     remapCuesOntoReplacementBeatsInTransaction,
@@ -224,6 +225,10 @@ export const _importMusicXmlFile = async ({
                         beatIds,
                     });
                     await remapCameraCutsOntoReplacementBeatsInTransaction({
+                        tx,
+                        beatIds,
+                    });
+                    await remapNotesOntoReplacementBeatsInTransaction({
                         tx,
                         beatIds,
                     });

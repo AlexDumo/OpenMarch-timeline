@@ -30,6 +30,7 @@ import {
 } from "@/components/music/TempoGroup/TempoGroup";
 import { FIRST_PAGE_ID, realDatabasePageToDatabasePage } from "./rowMappers";
 import { moveTagAppearancesOffPagesInTransaction } from "./tagAppearancePageDelete";
+import { takeNotesOffPagesInTransaction } from "./stickyNotes";
 
 export { FIRST_PAGE_ID, realDatabasePageToDatabasePage };
 
@@ -511,6 +512,7 @@ export const deletePagesInTransaction = async ({
 
     // Before the rows go: their tag appearances would cascade away with them
     await moveTagAppearancesOffPagesInTransaction({ tx, pageIds });
+    await takeNotesOffPagesInTransaction({ tx, pageIds });
 
     const deletedPages = await tx
         .delete(schema.pages)

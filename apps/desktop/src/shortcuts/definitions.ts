@@ -837,6 +837,13 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: [],
     },
+    toggleNotesLane: {
+        labelKey: "actions.cues.toggleNotesLane",
+        keywordsKey: "actions.cues.laneKeywords",
+        category: "timeline",
+        scope: "global",
+        defaultBindings: [],
+    },
     // Facing cues (fork #993): where the selected performers face from the paused playhead, one
     // lasting cue that turns each from their own angle (`cues/facing.ts`). The field menu's Facing
     // submenu runs these; the sides' labels follow the field's side names (the handlers)
@@ -1106,6 +1113,32 @@ const STATIC_ACTIONS = {
         keywordsKey: "actions.ui.toggleHiddenOnFieldKeywords",
         toggleOnKey: "actions.ui.showHiddenOnField",
         toggleOffKey: "actions.ui.hideHiddenOnField",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    // Sticky notes on the field (ADR 0029). Unbound. A selected note also takes Enter, Delete and
+    // Escape (`stickyNotes/useNoteActionHandlers.ts`)
+    addStickyNote: {
+        labelKey: "actions.ui.addStickyNote",
+        keywordsKey: "actions.ui.stickyNoteKeywords",
+        category: "field",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
+    },
+    deleteStickyNote: {
+        labelKey: "actions.ui.deleteStickyNote",
+        keywordsKey: "actions.ui.stickyNoteKeywords",
+        category: "field",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    toggleStickyNotes: {
+        labelKey: "actions.ui.toggleStickyNotes",
+        keywordsKey: "actions.ui.stickyNoteKeywords",
+        toggleOnKey: "actions.ui.showStickyNotes",
+        toggleOffKey: "actions.ui.hideStickyNotes",
         category: "ui",
         scope: "canvas",
         defaultBindings: [],

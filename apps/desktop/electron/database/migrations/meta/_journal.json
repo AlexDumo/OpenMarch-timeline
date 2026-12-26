@@ -232,6 +232,13 @@
             "when": 1798181505585,
             "tag": "0032_marcher_lock",
             "breakpoints": true
+        },
+        {
+            "idx": 33,
+            "version": "6",
+            "when": 1798304159517,
+            "tag": "0033_sticky_notes",
+            "breakpoints": true
         }
     ]
 }

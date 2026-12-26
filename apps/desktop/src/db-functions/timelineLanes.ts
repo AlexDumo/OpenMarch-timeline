@@ -37,6 +37,7 @@ import {
     PROP_FACING_USER_VERSION,
     VISIBLE_USER_VERSION,
     CAMERA_SHOT_USER_VERSION,
+    STICKY_NOTE_USER_VERSION,
 } from "@om-electron/database/fileVersion";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbConnection, DbTransaction } from "./types";
@@ -285,6 +286,10 @@ export const markVisibleModelInTransaction = (tx: DbTransaction) =>
 /** Writes the camera-shot file version (25) with a file's first camera lane cut (ADR 0021 D-10) */
 export const markCameraShotModelInTransaction = (tx: DbTransaction) =>
     raiseFileVersion(tx, CAMERA_SHOT_USER_VERSION);
+
+/** Writes the sticky-note file version (27) with a file's first note on the field (ADR 0029) */
+export const markStickyNoteModelInTransaction = (tx: DbTransaction) =>
+    raiseFileVersion(tx, STICKY_NOTE_USER_VERSION);
 
 /**
  * EP-T retime (ADR 0018 §5, spec M.4a) after a range edit: every exact path walked through a lane

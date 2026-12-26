@@ -343,7 +343,13 @@
             "toggleInspector": "Show or hide inspector",
             "toggleInspectorKeywords": "inspector side panel drawer details selected marchers page",
             "toolbarTab": "{item} tab",
-            "toolbarTabKeywords": "toolbar tab switch tools open"
+            "toolbarTabKeywords": "toolbar tab switch tools open",
+            "addStickyNote": "Add a sticky note",
+            "deleteStickyNote": "Delete sticky note",
+            "toggleStickyNotes": "Show or hide sticky notes",
+            "showStickyNotes": "Show sticky notes",
+            "hideStickyNotes": "Hide sticky notes",
+            "stickyNoteKeywords": "sticky note post-it comment text label annotation reminder"
         },
         "items": {
             "edit": "Edit selected prop, equipment or locked marcher",
@@ -418,7 +424,8 @@
             "moveToCount": "Move to count…",
             "moveEarlier": "Move a count earlier",
             "moveLater": "Move a count later",
-            "moveKeywords": "cue turn facing keyframe diamond count move nudge earlier later"
+            "moveKeywords": "cue turn facing keyframe diamond count move nudge earlier later",
+            "toggleNotesLane": "Show or hide the Sticky notes lane"
         },
         "path": {
             "record": "Record path",
@@ -1369,7 +1376,8 @@
             "performers": "Seen from the performers: the front sideline is at the top",
             "side1": "Seen from the side 1 end",
             "side2": "Seen from the side 2 end"
-        }
+        },
+        "stickyNotes": "Sticky notes"
     },
     "fieldSelectTool": {
         "label": "Select tool",
@@ -7422,6 +7430,46 @@
             "show_full_database_path": "Show full file path",
             "field_performance_mode": "Field performance mode",
             "view3d_auto_open": "Open 3D View with show"
+        }
+    },
+    "stickyNotes": {
+        "tool": "Sticky note",
+        "lane": "Sticky notes",
+        "bar": "Sticky note options",
+        "editText": "Edit sticky note text",
+        "bold": "Bold",
+        "italic": "Italic",
+        "list": "Bulleted list",
+        "color": "Color",
+        "colors": {
+            "yellow": "Yellow",
+            "blue": "Blue",
+            "pink": "Pink",
+            "green": "Green",
+            "white": "White"
+        },
+        "size": "Text size",
+        "sizes": {
+            "small": "Small",
+            "medium": "Medium",
+            "large": "Large"
+        },
+        "when": {
+            "label": "When it shows",
+            "count": "This count, when paused",
+            "pages": "Pages",
+            "show": "Whole show",
+            "pageRange": "Pages {first}–{last}",
+            "first": "First page",
+            "last": "Last page"
+        },
+        "reason": {
+            "playing": "Pause to add a sticky note",
+            "tool": "Finish the open shape or path first",
+            "none": "This show has no sticky notes"
+        },
+        "errors": {
+            "edit": "Couldn't change the sticky note"
         }
     }
 }

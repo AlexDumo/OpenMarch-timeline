@@ -1222,6 +1222,51 @@ export const cinema_shots = sqliteTable(
     ],
 );
 
+/**
+ * Sticky notes on the field (ADR 0029): text boxes placed on the field, beside the pages' own
+ * notes. Their place and size are in steps, so a note covers the same spot on every surface.
+ *
+ * When a note shows is one of three, by which columns are set:
+ * - `beat_id`: one count, only while the show is paused on it
+ * - `first_page_id` and `last_page_id`: those pages and the ones between, playing too
+ * - none of them: the whole show
+ */
+export const sticky_notes = sqliteTable(
+    "sticky_notes",
+    {
+        id: integer().primaryKey(),
+        /** The box's middle, in steps right of the field's center line as the audience sees it */
+        x: real().notNull(),
+        /** The box's middle, in steps behind the front sideline */
+        y: real().notNull(),
+        /** In steps */
+        width: real().notNull(),
+        /** In steps: as tall as its text needed when it was last edited */
+        height: real().notNull(),
+        /** HTML, as a page's notes: paragraphs, line breaks, bold, italic and lists */
+        text: text().notNull(),
+        /** small, medium, large; checked in code (a later build's draws medium) */
+        text_size: text().notNull().default("medium"),
+        /** yellow, blue, pink, green, white; checked in code (a later build's draws yellow) */
+        color: text().notNull().default("yellow"),
+        beat_id: integer().references(() => beats.id, { onDelete: "cascade" }),
+        first_page_id: integer().references(() => pages.id, {
+            onDelete: "cascade",
+        }),
+        last_page_id: integer().references(() => pages.id, {
+            onDelete: "cascade",
+        }),
+        ...timestamps,
+    },
+    () => [
+        check(
+            "sticky_notes_when_check",
+            sql`(first_page_id IS NULL) = (last_page_id IS NULL) AND (beat_id IS NULL OR first_page_id IS NULL)`,
+        ),
+        check("sticky_notes_size_check", sql`width > 0 AND height > 0`),
+    ],
+);
+
 /* =========================== VIEWS =========================== */
 /**
  * An ordered list of the beats, pages, and measures in the app.

@@ -23,6 +23,7 @@ describe("timeline lanes in use (#992)", () => {
             equipment: { inShow: false, shown: false },
             facing: { inShow: false, shown: false },
             visible: { inShow: false, shown: false },
+            notes: { inShow: false, shown: false },
         });
         expect(
             byId(
@@ -37,6 +38,7 @@ describe("timeline lanes in use (#992)", () => {
             equipment: { inShow: true, shown: true },
             facing: { inShow: false, shown: false },
             visible: { inShow: false, shown: false },
+            notes: { inShow: false, shown: false },
         });
     });
 
@@ -57,8 +59,30 @@ describe("timeline lanes in use (#992)", () => {
             equipment: { inShow: true, shown: false },
             facing: { inShow: false, shown: false },
             visible: { inShow: false, shown: false },
+            notes: { inShow: false, shown: false },
         });
         expect(hiddenLaneCount(hidden)).toBe(2);
+    });
+
+    it("has the Sticky notes lane while the show has notes, and never under Add a lane", () => {
+        const state = (noteCount: number, saved = {}) =>
+            byId(
+                laneStates({
+                    saved,
+                    cueCounts: counts(),
+                    expert: false,
+                    noteCount,
+                }),
+            ).notes;
+        expect(state(2)).toEqual({ inShow: true, shown: true });
+        expect(state(2, { notes: false })).toEqual({
+            inShow: true,
+            shown: false,
+        });
+        expect(state(0, { notes: true })).toEqual({
+            inShow: false,
+            shown: false,
+        });
     });
 
     it("sends a hidden lane with no cues back to Add a lane, uncounted", () => {

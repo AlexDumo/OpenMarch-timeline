@@ -35,6 +35,7 @@ import { cueKeys } from "@/hooks/queries/useCues";
 import { cameraCutKeys } from "@/hooks/queries/useCameraCuts";
 import { remapCuesOntoReplacementBeatsInTransaction } from "@/db-functions/cues";
 import { remapCameraCutsOntoReplacementBeatsInTransaction } from "@/db-functions/cameraCuts";
+import { remapNotesOntoReplacementBeatsInTransaction } from "@/db-functions/stickyNotes";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import tolgee from "@/global/singletons/Tolgee";
 
@@ -409,6 +410,10 @@ export const _performDatabaseOperationsInTransaction = async ({
             beatIds: beatIdsToDelete,
         });
         await remapCameraCutsOntoReplacementBeatsInTransaction({
+            tx,
+            beatIds: beatIdsToDelete,
+        });
+        await remapNotesOntoReplacementBeatsInTransaction({
             tx,
             beatIds: beatIdsToDelete,
         });

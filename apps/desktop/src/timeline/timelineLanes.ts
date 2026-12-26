@@ -23,8 +23,14 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { useIsBasicMode } from "@/stores/EditorModeStore";
 import { allCuesQueryOptions } from "@/hooks/queries/useCues";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
+import { useStickyNotes } from "@/stickyNotes/useNoteCommands";
 
-export type TimelineLaneId = "moves" | "equipment" | "facing" | "visible";
+export type TimelineLaneId =
+    | "moves"
+    | "equipment"
+    | "facing"
+    | "visible"
+    | "notes";
 
 export interface TimelineLaneDefinition {
     readonly id: TimelineLaneId;
@@ -66,6 +72,13 @@ export const TIMELINE_LANES: readonly TimelineLaneDefinition[] = [
         cueType: "visible",
         familyKey: "cues.laneFamily.visible",
     },
+    // When the sticky notes on the field show (ADR 0029). Not a cue lane: it's in the show while
+    // the show has notes, and "Add a lane" never lists it
+    {
+        id: "notes",
+        labelKey: "stickyNotes.lane",
+        toggleAction: "toggleNotesLane",
+    },
 ];
 
 /** One lane's state in this show. */
@@ -87,13 +100,23 @@ export function laneStates({
     saved,
     cueCounts,
     expert,
+    noteCount = 0,
 }: {
     saved: Readonly<Record<string, boolean>>;
     cueCounts: ReadonlyMap<string, number>;
     expert: boolean;
+    /** How many sticky notes the show has */
+    noteCount?: number;
 }): LaneState[] {
     return TIMELINE_LANES.map((lane) => {
         const choice = saved[lane.id];
+        if (lane.id === "notes")
+            return {
+                lane,
+                inShow: noteCount > 0,
+                shown: noteCount > 0 && choice !== false,
+                cueCount: null,
+            };
         if (!lane.cueType)
             return {
                 lane,
@@ -168,9 +191,10 @@ export function useLaneStates(): LaneState[] {
     const saved = useUiSettingsStore((s) => s.uiSettings.timelineLanes);
     const cueCounts = useCueCounts();
     const expert = !useIsBasicMode();
+    const noteCount = useStickyNotes().length;
     return useMemo(
-        () => laneStates({ saved, cueCounts, expert }),
-        [saved, cueCounts, expert],
+        () => laneStates({ saved, cueCounts, expert, noteCount }),
+        [saved, cueCounts, expert, noteCount],
     );
 }
 
